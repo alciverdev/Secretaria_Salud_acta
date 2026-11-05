@@ -19,14 +19,14 @@ export interface Campo {
   /** sugiere números de actas finalizadas de ese formato */
   sugerir?: string
 }
-export interface Item { codigo: string; texto: string; norma: string; ayuda?: string; na?: boolean; puntos: { A: number; AR: number | null; I: number } }
+export interface Item { codigo: string; texto: string; norma: string; ayuda?: string; na?: boolean; subtitulo?: string; critico?: boolean; puntos: { A: number; AR: number | null; I: number } }
 export interface Bloque { codigo: string; titulo: string; peso: number; columnaCritico?: boolean; items: Item[] }
 export interface GrupoFirmas { grupo: string; titulo: string; cantidad: number; campos: ('nombre' | 'documento' | 'cargo' | 'institucion' | 'correo' | 'telefono' | 'calidad')[]; requerida?: boolean }
 export interface TipoEstablecimiento { et: string; filas?: string[][]; cajas?: number[]; cual?: boolean; libre?: boolean }
 export interface Formulario {
   id: string
   familia: 'formulario' | 'inspeccion'
-  grupo: 'inspeccion' | 'diligencias' | 'capacitacion' | 'fichas'
+  grupo: 'inspeccion' | 'diligencias' | 'capacitacion' | 'fichas' | 'salud-ambiental'
   orden: number
   archivo: string
   titulo: string
@@ -52,6 +52,20 @@ export interface Formulario {
   observaciones?: string[]
   notificacionTitulo?: string
   firmasEstablecimiento?: { titulo: string; institucion: boolean }
+  // actas de Salud Ambiental
+  escala?: [string, string, string]
+  encabezado?: string[]
+  alto?: number
+  revision?: { titulo: string; docs: string[] }
+  radicado?: boolean
+  ultimaActa?: boolean
+  conceptoTitulo?: string
+  notaCritico?: string
+  muestrasEtiqueta?: string
+  medidaTipos?: string[]
+  plazoTitulo?: string
+  observacionesPrimero?: boolean
+  criteriosTitulo?: string
   bloques: Bloque[]
   firmas?: GrupoFirmas[]
 }
@@ -61,6 +75,8 @@ export interface Calificacion { porcentaje: number; concepto: string; criticoIna
 export const FORMULARIOS: Formulario[]
 export const GRUPOS: { id: string; titulo: string }[]
 export function formulario(id: string): Formulario | null
+export const FORMATOS_AMBIENTAL: Formulario[]
+export const GRUPO_AMBIENTAL: { id: string; titulo: string }
 export function calificar(def: Formulario, respuestas?: Record<string, Respuesta>): Calificacion
 export function camposIdentificacion(def: Formulario): Campo[]
 export const IDENTIFICACION: Campo[]

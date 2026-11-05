@@ -437,6 +437,14 @@ export const NOVEDADES = [
     desc: 'El Centro ve el estado propio de esta app (actas finalizadas en el mes, borradores, visitas del mes, personas activas, última acta y si el correo está listo) en vez de cifras de tienda, y cuenta las actas reales para el tope del plan. Al pausar el servicio desde el Centro, la web y la app del celular muestran «503 · Servicio no disponible» aunque ya estuvieran abiertas: lo revisan al volver a la pantalla, cada pocos minutos y en cuanto el servidor contesta que está en pausa; al reactivarlo, vuelven solas.',
     interna: true,
   },
+  {
+    id: 'actas-salud-ambiental',
+    modulo: 'Actas',
+    titulo: 'Actas nuevas de Salud Ambiental: general y vivienda transitoria',
+    desc: 'Dos formatos nuevos, iguales a los originales de documents/Componente Salud Ambiental: el «Acta general de inspección, vigilancia y control sanitario» (para todos los subcomponentes) y el «Acta de IVC para establecimientos de vivienda transitoria» (hoteles, hostales, moteles…; del subcomponente Respel). Se califican con C / CP / NC / NA y crítico (CR), con los conceptos Favorable (95-100 %), Favorable con requerimientos (50-94 %) y Desfavorable; traen revisión documental, número de radicado de la PQR, número del acta de la última visita, tipos de medida sanitaria de seguridad, plazo para cumplir los hallazgos y su PDF en hoja oficio larga. En Componentes, el acta general queda en todos los subcomponentes y la de vivienda transitoria se puede dar a cualquiera.',
+    requiere: ['actas-formatos-completos'],
+    pasos: [{ ruta: '/actas', objetivo: 'actas-nueva', titulo: 'Formatos de Salud Ambiental', texto: 'Al crear un acta aparece el grupo «Salud ambiental» con el acta general y, si eres de Respel, la de vivienda transitoria.' }],
+  },
 ]
 
 export const esBase = (content, id) => Array.isArray(content?.devBase) && content.devBase.includes(id)

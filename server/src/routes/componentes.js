@@ -6,7 +6,7 @@ import { actualizarComponente, actualizarSubcomponente, actualizarUsuario, compo
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError, hasDevKey } from '../security.js'
 import { readContent } from '../store.js'
-import { TODOS_LOS_FORMATOS, formatosDeSub } from '../../../shared/subcomponentes.js'
+import { formatosDeSub, formatosValidos } from '../../../shared/subcomponentes.js'
 
 // Componentes (novedad «componentes»): el administrador los crea —nombre y la sigla que sale en el número del acta (SSD-SA-2026-01)—
 // y asigna a qué componente pertenece cada persona. El consecutivo de las actas es de cada componente.
@@ -29,6 +29,8 @@ const siglaOk = (v) => {
 const conSub = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'evidencias')
 // «Equipo por subcomponente»: subcomponentes de apoyo, líder y formatos de cada subcomponente
 const conEquipo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'equipo-subcomponentes')
+// «Actas de Salud Ambiental»: el acta general y la de vivienda transitoria
+const conAmbiental = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'actas-salud-ambiental')
 const exigirEquipo = async (req) => {
   if (!(await conEquipo(req))) throw new HttpError(403, 'Esta opción no está disponible.', { code: 'NOVELTY_PENDING' })
 }
@@ -39,9 +41,10 @@ const exigirSub = async (req) => {
 router.get('/', h(async (req, res) => {
   const sub = await conSub(req)
   const equipo = await conEquipo(req)
+  const ambiental = equipo && (await conAmbiental(req))
   const usuarios = (await listarUsuarios()).map((u) => ({ id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol, activo: u.activo, componenteId: u.componenteId, ...(sub ? { subcomponenteId: u.subcomponenteId } : {}), ...(equipo ? { apoyo: u.apoyo, lider: u.lider } : {}) }))
-  const subs = sub ? (await listarSubcomponentes()).map((s) => (equipo ? { ...s, formatos: formatosDeSub(s) } : { id: s.id, componenteId: s.componenteId, nombre: s.nombre, activo: s.activo, creado: s.creado })) : null
-  res.json({ componentes: await listarComponentes(), usuarios, ...(subs ? { subcomponentes: subs } : {}), ...(equipo ? { equipo: true } : {}) })
+  const subs = sub ? (await listarSubcomponentes()).map((s) => (equipo ? { ...s, formatos: formatosDeSub(s, ambiental) } : { id: s.id, componenteId: s.componenteId, nombre: s.nombre, activo: s.activo, creado: s.creado })) : null
+  res.json({ componentes: await listarComponentes(), usuarios, ...(subs ? { subcomponentes: subs } : {}), ...(equipo ? { equipo: true } : {}), ...(ambiental ? { ambiental: true } : {}) })
 }))
 
 // { nombre } — subcomponente nuevo dentro del componente
@@ -63,14 +66,15 @@ router.put('/subcomponentes/:id', h(async (req, res) => {
   if (b.activo !== undefined && typeof b.activo !== 'boolean') throw new HttpError(400, 'activo debe ser true o false.')
   const nombre = b.nombre !== undefined ? String(b.nombre).trim().replace(/\s+/g, ' ') : undefined
   let formatos
+  const ambiental = await conAmbiental(req)
   if (b.formatos !== undefined) {
     await exigirEquipo(req)
-    if (!Array.isArray(b.formatos) || b.formatos.some((f) => !TODOS_LOS_FORMATOS.includes(f))) throw new HttpError(400, 'Formatos: alguno no existe.')
+    if (!Array.isArray(b.formatos) || b.formatos.some((f) => !formatosValidos(ambiental).includes(f))) throw new HttpError(400, 'Formatos: alguno no existe.')
     formatos = [...new Set(b.formatos)]
   }
   if (nombre !== undefined && (nombre.length < 2 || nombre.length > 80)) throw new HttpError(400, 'Escribe el nombre del subcomponente (2 a 80 caracteres).')
   const n = await actualizarSubcomponente(s.id, { nombre, activo: b.activo, formatos })
-  res.json({ subcomponente: { ...n, formatos: formatosDeSub(n) } })
+  res.json({ subcomponente: { ...n, formatos: formatosDeSub(n, ambiental) } })
 }))
 
 router.post('/', h(async (req, res) => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ChevronRight, Search } from 'lucide-react'
-import { FORMULARIOS, GRUPOS } from '../../shared/formularios/index.js'
+import { FORMATOS_AMBIENTAL, FORMULARIOS, GRUPO_AMBIENTAL, GRUPOS } from '../../shared/formularios/index.js'
 import Paginado from '../components/Paginado.tsx'
 import { api } from '../lib/api.ts'
 import { useNovedad } from '../lib/novedad.ts'
@@ -76,28 +76,33 @@ function EnLinea({ valor, etiqueta, max, mayusculas, alGuardar }: { valor: strin
 }
 
 /** «Equipo por subcomponente»: qué formatos usa el subcomponente (salen al crear un acta de ese subcomponente). */
-function Formatos({ s, guardar }: { s: Subcomponente; guardar: (formatos: string[]) => Promise<void> }) {
+// «Actas de Salud Ambiental» (ambiental): además el grupo Salud ambiental; el acta general va en todos los subcomponentes
+function Formatos({ s, guardar, ambiental }: { s: Subcomponente; guardar: (formatos: string[]) => Promise<void>; ambiental: boolean }) {
   const elegidos = s.formatos ?? []
+  const lista = ambiental ? [...FORMULARIOS, ...FORMATOS_AMBIENTAL] : FORMULARIOS
+  const grupos = ambiental ? [...GRUPOS, GRUPO_AMBIENTAL] : GRUPOS
+  const fijo = (id: string) => ambiental && id === 'acta-general'
   const poner = (id: string, si: boolean) => guardar(si ? [...elegidos, id] : elegidos.filter((x) => x !== id))
   return (
     <details className="group/f mt-2 rounded-lg bg-white ring-1 ring-black/5">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm">
         <ChevronRight aria-hidden className="size-4 transition-transform group-open/f:rotate-90" />
-        Formatos de actas · <span className="font-medium">{elegidos.length} de {FORMULARIOS.length}</span>
+        Formatos de actas · <span className="font-medium">{elegidos.length} de {lista.length}</span>
       </summary>
       <div className="space-y-3 border-t border-slate-100 p-3">
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => guardar(FORMULARIOS.map((f) => f.id))} className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-medium">Todos</button>
+          <button type="button" onClick={() => guardar(lista.map((f) => f.id))} className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-medium">Todos</button>
           <button type="button" onClick={() => guardar([])} className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-medium">Ninguno</button>
         </div>
-        {GRUPOS.map((g) => (
+        {grupos.map((g) => (
           <fieldset key={g.id}>
             <legend className="mb-1 text-xs font-semibold text-slate-600">{g.titulo}</legend>
             <div className="grid gap-x-4 sm:grid-cols-2">
-              {FORMULARIOS.filter((f) => f.grupo === g.id).map((f) => (
+              {lista.filter((f) => f.grupo === g.id).map((f) => (
                 <label key={f.id} className="flex min-h-10 items-center gap-2 text-sm">
-                  <input type="checkbox" className="size-4" checked={elegidos.includes(f.id)} onChange={(e) => poner(f.id, e.target.checked)} />
+                  <input type="checkbox" className="size-4" disabled={fijo(f.id)} checked={fijo(f.id) || elegidos.includes(f.id)} onChange={(e) => poner(f.id, e.target.checked)} />
                   {f.corto}
+                  {fijo(f.id) && <span className="text-xs text-slate-500">(va en todos)</span>}
                 </label>
               ))}
             </div>
@@ -109,7 +114,7 @@ function Formatos({ s, guardar }: { s: Subcomponente; guardar: (formatos: string
 }
 
 /** Los subcomponentes de un componente (solo ordenan las evidencias y, con «Equipo por subcomponente», las actas). */
-function Subcomponentes({ c, subs, personas, recargar, avisar, comodos, equipo }: { c: Componente; subs: Subcomponente[]; personas: Persona[]; recargar: () => void; avisar: (ok: boolean, t: string) => void; comodos: boolean; equipo: boolean }) {
+function Subcomponentes({ c, subs, personas, recargar, avisar, comodos, equipo, ambiental }: { c: Componente; subs: Subcomponente[]; personas: Persona[]; recargar: () => void; avisar: (ok: boolean, t: string) => void; comodos: boolean; equipo: boolean; ambiental: boolean }) {
   const [nombre, setNombre] = useState('')
   const propios = subs.filter((s) => s.componenteId === c.id)
   const crear = async (e: FormEvent) => {
@@ -156,7 +161,7 @@ function Subcomponentes({ c, subs, personas, recargar, avisar, comodos, equipo }
                 )}
                 <button type="button" onClick={() => cambiar(s, { activo: !s.activo }).catch(() => {})} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{s.activo ? 'Desactivar' : 'Activar'}</button>
               </div>
-              {equipo && <Formatos s={s} guardar={(f) => cambiar(s, { formatos: f })} />}
+              {equipo && <Formatos s={s} ambiental={ambiental} guardar={(f) => cambiar(s, { formatos: f })} />}
             </li>
           ))}
         </ul>
@@ -195,18 +200,20 @@ export default function Componentes() {
   const [componentes, setComponentes] = useState<Componente[]>([])
   const [subs, setSubs] = useState<Subcomponente[] | null>(null)
   const [equipo, setEquipo] = useState(false)
+  const [ambiental, setAmbiental] = useState(false)
   const [personas, setPersonas] = useState<Persona[]>([])
   const [form, setForm] = useState({ nombre: '', sigla: '' })
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null)
   const [buscar, setBuscar] = useState('')
 
   const cargar = useCallback(() => {
-    api<{ componentes: Componente[]; usuarios: Persona[]; subcomponentes?: Subcomponente[]; equipo?: boolean }>('/componentes')
+    api<{ componentes: Componente[]; usuarios: Persona[]; subcomponentes?: Subcomponente[]; equipo?: boolean; ambiental?: boolean }>('/componentes')
       .then((d) => {
         setComponentes(d.componentes)
         setPersonas(d.usuarios)
         setSubs(Array.isArray(d.subcomponentes) ? d.subcomponentes : null)
         setEquipo(Boolean(d.equipo))
+        setAmbiental(Boolean(d.ambiental))
       })
       .catch((e) => setMsg({ ok: false, t: e.message }))
   }, [])
@@ -296,7 +303,7 @@ export default function Componentes() {
                     <button type="button" onClick={() => cambiarSigla(c)} className="min-h-11 text-sm text-sky-800 underline">Cambiar sigla</button>
                   )}
                   <button type="button" onClick={() => cambiar(c, { activo: !c.activo }).catch(() => {})} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{c.activo ? 'Desactivar' : 'Activar'}</button>
-                  {subs && <Subcomponentes c={c} subs={subs} personas={personas} recargar={cargar} avisar={avisar} comodos={comodos} equipo={equipo} />}
+                  {subs && <Subcomponentes c={c} subs={subs} personas={personas} recargar={cargar} avisar={avisar} comodos={comodos} equipo={equipo} ambiental={ambiental} />}
                 </li>
               ))}
             </ul>

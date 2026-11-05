@@ -6,6 +6,7 @@
 // de la hoja oficio; sin wv la casilla llega hasta el borde. «*» = campo obligatorio (como en el formato).
 const c = (id, et, x, we, wv, extra = {}) => ({ t: 'campo', id, et, x, we, ...(wv ? { wv } : {}), ...extra })
 const doc = (et, tipo, num, etNum = 'Número de documento') => ({ t: 'doc', et, tipo, num, etNum })
+export { c as campoFila, doc as docFila }
 
 const ESTABLECIMIENTO = [
   { c: [c('razonSocial', 'RAZÓN SOCIAL', 14, 120)] },
@@ -100,6 +101,10 @@ const EXTRA = {
   trabajadores: { tipo: 'numero' },
   manipuladores: { tipo: 'numero' },
   telefonos: { tipo: 'telefono' },
+  // actas de Salud Ambiental (general y vivienda transitoria)
+  correoRepresentante: { tipo: 'correo', etiqueta: 'Correo electrónico del representante' },
+  direccionElectronica: { tipo: 'correo', etiqueta: 'Dirección de notificación electrónica' },
+  ...Object.fromEntries(['trabajadoresAdmin', 'trabajadoresOperativos', 'afiliadosRiesgos', 'afiliadosSeguridad', 'habitaciones', 'salones', 'estructurasAcuaticas', 'restaurantes'].map((k) => [k, { tipo: 'numero' }])),
 }
 const SIGLAS = ['NIT', 'UPZ', 'ETS', 'C.C.', 'C.E.']
 /** «*NÚMERO DE INSCRIPCIÓN» → «Número de inscripción» */
@@ -132,7 +137,7 @@ export function camposIdentificacion(def) {
       poner({ id: 'zonaCual', etiqueta: 'Cuál', tipo: 'texto', si: { zona: 'Otro' } })
     } else if (f.t === 'doc') {
       const quien = f.tipo.replace(/DocTipo$/, '')
-      const nombre = { propietario: 'del propietario', representante: 'del representante legal', conductor: 'del conductor' }[quien] ?? ''
+      const nombre = { propietario: 'del propietario', representante: 'del representante legal', conductor: 'del conductor', administrador: 'del administrador' }[quien] ?? ''
       poner({ id: f.tipo, etiqueta: `Tipo de documento ${nombre}`.trim(), tipo: 'opcion', opciones: TIPOS_DOC, obligatorio: obligatorio(f.et) })
       poner({ id: f.num, etiqueta: `Número de documento ${nombre}`.trim(), tipo: 'texto', obligatorio: obligatorio(f.et) || obligatorio(f.etNum) })
     } else if (f.t === 'casillas') {
@@ -145,7 +150,7 @@ export function camposIdentificacion(def) {
     } else if (f.t === 'sino') {
       poner({ id: f.id, etiqueta: etiquetaUI(f.et), tipo: 'sino', obligatorio: obligatorio(f.et) })
     } else {
-      for (const x of f.c) poner({ id: x.id, etiqueta: etiquetaUI(x.et), tipo: 'texto', obligatorio: obligatorio(x.et, x), ...EXTRA[x.id] })
+      for (const x of f.c) poner({ id: x.id, etiqueta: etiquetaUI(x.et), tipo: 'texto', obligatorio: obligatorio(x.et, x), ...EXTRA[x.id], ...(x.ui ?? {}) })
     }
   }
   return campos

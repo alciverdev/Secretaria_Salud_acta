@@ -215,21 +215,22 @@ function CampoForm({ c, valor, cambiar, sugerencias }: { c: Campo; valor: any; c
 }
 
 /** Un aspecto a evaluar: A / AR / I (y NA donde el formato trae la casilla), crítico y hallazgos. */
-function Aspecto({ it, r, cambiar, ajustes }: { it: Item; r: Datos; cambiar: (r: Datos) => void; ajustes: boolean }) {
+function Aspecto({ it, r, cambiar, ajustes, escala }: { it: Item; r: Datos; cambiar: (r: Datos) => void; ajustes: boolean; escala?: [string, string, string] }) {
   // «Ajustes a las actas»: obligatorios si es Inaceptable o Aceptable con requerimiento; opcionales si es Aceptable (vacíos, se rayan en el PDF final)
   const exigido = ajustes && (r.cal === 'I' || r.cal === 'AR')
-  const opciones: [string, string, number | null][] = [
-    ['A', 'Aceptable', it.puntos.A],
-    ['AR', 'Acept. con requerim.', it.puntos.AR],
-    ['I', 'Inaceptable', it.puntos.I],
-  ]
-  if (it.na) opciones.push(['NA', 'No aplica', null])
+  // «Actas de Salud Ambiental»: la escala del formato (C / CP / NC); por dentro se guarda igual (A / AR / I)
+  const [eA, eAR, eI] = escala ?? ['A', 'AR', 'I']
+  const opciones: [string, string, number | null, string][] = escala
+    ? [['A', 'Cumple', it.puntos.A, eA], ['AR', 'Cumple parcial', it.puntos.AR, eAR], ['I', 'No cumple', 0, eI]]
+    : [['A', 'Aceptable', it.puntos.A, 'A'], ['AR', 'Acept. con requerim.', it.puntos.AR, 'AR'], ['I', 'Inaceptable', it.puntos.I, 'I']]
+  if (it.na) opciones.push(['NA', 'No aplica', null, 'NA'])
   return (
     <li className="space-y-2 py-4 first:pt-0 last:pb-0">
+      {it.subtitulo && <p className="text-xs font-bold uppercase tracking-wide text-sky-900">{it.subtitulo}</p>}
       <p className="font-semibold">
         <span className="text-sky-800">{it.codigo}</span> {it.texto}
       </p>
-      <p className="text-xs italic text-slate-500">({it.norma})</p>
+      {it.norma && <p className="text-xs italic text-slate-500">({it.norma})</p>}
       {it.ayuda && (
         <details className="text-sm text-slate-700">
           <summary className="min-h-11 cursor-pointer py-2 text-sky-800">¿Qué revisar?</summary>
@@ -237,7 +238,7 @@ function Aspecto({ it, r, cambiar, ajustes }: { it: Item; r: Datos; cambiar: (r:
         </details>
       )}
       <div className={`grid grid-cols-2 gap-2 ${it.na ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`} role="group" aria-label={`Calificación ${it.codigo}`}>
-        {opciones.map(([k, nombre, pts]) => {
+        {opciones.map(([k, nombre, pts, sigla]) => {
           const noPermite = k === 'AR' && pts == null
           return (
             <button
@@ -248,7 +249,7 @@ function Aspecto({ it, r, cambiar, ajustes }: { it: Item; r: Datos; cambiar: (r:
               onClick={() => cambiar({ ...r, cal: k })}
               className="min-h-12 rounded-xl border border-slate-300 px-2 text-sm aria-pressed:border-sky-700 aria-pressed:bg-sky-700 aria-pressed:text-white disabled:cursor-not-allowed disabled:bg-slate-900 disabled:text-slate-500"
             >
-              <span className="block font-bold">{k}{pts != null ? ` · ${String(pts).replace('.', ',')}` : ''}</span>
+              <span className="block font-bold">{sigla}{pts != null ? ` · ${String(pts).replace('.', ',')}` : ''}</span>
               <span className="block text-[0.7rem] leading-tight">{noPermite ? 'No aplica en este aspecto' : nombre}</span>
             </button>
           )
@@ -256,13 +257,13 @@ function Aspecto({ it, r, cambiar, ajustes }: { it: Item; r: Datos; cambiar: (r:
       </div>
       <label className="flex min-h-11 items-center gap-3 text-sm">
         <input type="checkbox" className="size-5" checked={Boolean(r.critico)} onChange={(e) => cambiar({ ...r, critico: e.target.checked })} />
-        Crítico (C): el incumplimiento afecta la inocuidad y obliga a medida sanitaria
+        {escala ? 'Crítico (CR): el incumplimiento es un riesgo inminente para la salud pública y obliga a medida sanitaria' : 'Crítico (C): el incumplimiento afecta la inocuidad y obliga a medida sanitaria'}
       </label>
       <label className="block space-y-1">
         <span className="text-sm font-medium">
           Hallazgos
           {r.cal === 'NA' && <span className="text-red-700"> * (justifica el no aplica)</span>}
-          {exigido && <span className="text-red-700"> * (obligatorio: no es Aceptable)</span>}
+          {exigido && <span className="text-red-700"> * (obligatorio: no {escala ? 'cumple del todo' : 'es Aceptable'})</span>}
           {ajustes && r.cal === 'A' && <span className="font-normal text-slate-500"> (opcional)</span>}
         </span>
         <textarea
@@ -576,6 +577,7 @@ export default function EditorActa({ id }: { id: number }) {
                 <CampoForm c={{ id: 'ultimaFecha', etiqueta: 'Fecha de la última inspección', tipo: 'fecha' }} valor={datos.ultimaFecha} cambiar={(v) => cambiar('ultimaFecha', v)} />
                 <CampoForm c={{ id: 'ultimoConcepto', etiqueta: 'Concepto', tipo: 'opcion', opciones: def.ultimaConceptos ?? CONCEPTOS_ULTIMA }} valor={datos.ultimoConcepto} cambiar={(v) => cambiar('ultimoConcepto', v)} />
                 <CampoForm c={{ id: 'ultimoPorcentaje', etiqueta: '% de cumplimiento', tipo: 'numero' }} valor={datos.ultimoPorcentaje} cambiar={(v) => cambiar('ultimoPorcentaje', v)} />
+                {def.ultimaActa && <CampoForm c={{ id: 'ultimaActa', etiqueta: 'N° del acta de la última visita', tipo: 'texto' }} valor={datos.ultimaActa} cambiar={(v) => cambiar('ultimaActa', v)} />}
               </div>
             </Tarjeta>
             <Tarjeta titulo="Motivo de la visita *">
@@ -588,7 +590,40 @@ export default function EditorActa({ id }: { id: number }) {
                 ))}
               </div>
               {datos.motivo === 'OTRO' && <CampoForm c={{ id: 'motivoOtro', etiqueta: 'Especifique', tipo: 'texto' }} valor={datos.motivoOtro} cambiar={(v) => cambiar('motivoOtro', v)} />}
+              {def.radicado && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <CampoForm c={{ id: 'radicado', etiqueta: 'N° de radicado (solicitud del interesado o PQR)', tipo: 'texto' }} valor={datos.radicado} cambiar={(v) => cambiar('radicado', v)} />
+                  <CampoForm c={{ id: 'radicadoFecha', etiqueta: 'Fecha del radicado', tipo: 'fecha' }} valor={datos.radicadoFecha} cambiar={(v) => cambiar('radicadoFecha', v)} />
+                </div>
+              )}
             </Tarjeta>
+            {def.revision && (
+              <Tarjeta titulo={oracion(def.revision.titulo)}>
+                <ul className="divide-y divide-slate-100">
+                  {def.revision.docs.map((t, i) => {
+                    const r = (datos.revision ?? {})[i] ?? {}
+                    const poner = (x: Datos) => cambiar('revision', { ...(datos.revision ?? {}), [i]: { ...r, ...x } })
+                    return (
+                      <li key={i} className="space-y-2 py-3 first:pt-0 last:pb-0">
+                        <p className="text-sm">{t}</p>
+                        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`Documentado: ${t}`}>
+                          <span className="text-sm text-slate-600">Documentado</span>
+                          {['SI', 'NO'].map((k) => (
+                            <button key={k} type="button" aria-pressed={r.v === k} onClick={() => poner({ v: r.v === k ? '' : k })} className="min-h-11 min-w-16 rounded-xl border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-700 aria-pressed:bg-sky-700 aria-pressed:text-white">
+                              {k === 'SI' ? 'Sí' : 'No'}
+                            </button>
+                          ))}
+                        </div>
+                        <label className="block space-y-1">
+                          <span className="text-sm font-medium">Observaciones</span>
+                          <input value={r.obs ?? ''} onChange={(e) => poner({ obs: e.target.value })} className={inp} />
+                        </label>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </Tarjeta>
+            )}
 
             {cal && (
               <div className="sticky top-16 z-[900] flex flex-wrap items-center gap-2 rounded-2xl bg-white/95 p-3 shadow-md ring-1 ring-black/5 backdrop-blur md:top-4">
@@ -603,13 +638,13 @@ export default function EditorActa({ id }: { id: number }) {
             {def.bloques.map((b, bi) => (
               <Tarjeta key={b.codigo} titulo={`${b.codigo}. ${b.titulo} · ${String(cal?.bloques[bi]?.obtenido ?? 0).replace('.', ',')} de ${b.peso}`}>
                 <ul className="divide-y divide-slate-100">
-                  {b.items.map((it) => <Aspecto key={it.codigo} it={it} r={respuesta(it.codigo)} cambiar={(r) => ponerRespuesta(it.codigo, r)} ajustes={ajustes} />)}
+                  {b.items.map((it) => <Aspecto key={it.codigo} it={it} r={respuesta(it.codigo)} cambiar={(r) => ponerRespuesta(it.codigo, r)} ajustes={ajustes} escala={def.escala} />)}
                 </ul>
               </Tarjeta>
             ))}
             <Tarjeta titulo="Muestras tomadas">
               <div className="grid gap-3 sm:grid-cols-2">
-                <CampoForm c={{ id: 'muestrasTotal', etiqueta: 'Número total de muestras tomadas', tipo: 'numero' }} valor={datos.muestrasTotal} cambiar={(v) => cambiar('muestrasTotal', v)} />
+                <CampoForm c={{ id: 'muestrasTotal', etiqueta: def.muestrasEtiqueta ? oracion(def.muestrasEtiqueta) : 'Número total de muestras tomadas', tipo: 'numero' }} valor={datos.muestrasTotal} cambiar={(v) => cambiar('muestrasTotal', v)} />
                 <CampoForm c={{ id: 'muestrasActa', etiqueta: 'Número del acta de toma de muestras', tipo: 'texto' }} valor={datos.muestrasActa} cambiar={(v) => cambiar('muestrasActa', v)} />
               </div>
             </Tarjeta>
@@ -617,20 +652,46 @@ export default function EditorActa({ id }: { id: number }) {
               <p className="text-sm text-slate-700">{def.requerimientoFijo ?? REQUERIMIENTO_FIJO}</p>
               <CampoForm c={{ id: 'requerimientos', etiqueta: 'Requerimientos adicionales', tipo: 'parrafo' }} valor={datos.requerimientos} cambiar={(v) => cambiar('requerimientos', v)} />
             </Tarjeta>
-            <Tarjeta titulo="Aplicación de medida sanitaria de seguridad">
+            {def.observacionesPrimero && (
+              <Tarjeta titulo="Observaciones">
+                <div className="grid gap-3">
+                  <CampoForm c={{ id: 'observacionesAutoridad', etiqueta: obsAut.replace(/:$/, ''), tipo: 'parrafo' }} valor={datos.observacionesAutoridad} cambiar={(v) => cambiar('observacionesAutoridad', v)} />
+                  <CampoForm c={{ id: 'observacionesEstablecimiento', etiqueta: obsEst.replace(/:$/, ''), tipo: 'parrafo' }} valor={datos.observacionesEstablecimiento} cambiar={(v) => cambiar('observacionesEstablecimiento', v)} />
+                </div>
+              </Tarjeta>
+            )}
+            <Tarjeta titulo={def.medidaTipos ? 'Medida sanitaria de seguridad / preventiva' : 'Aplicación de medida sanitaria de seguridad'}>
               <CampoForm c={{ id: 'medida', etiqueta: '¿Se aplica medida sanitaria?', tipo: 'sino', obligatorio: true }} valor={datos.medida} cambiar={(v) => cambiar('medida', v)} />
-              {ajustes ? (
+              {def.medidaTipos ? (
+                datos.medida === 'SI' && (
+                  <>
+                    <CampoForm c={{ id: 'medidaTipos', etiqueta: 'Tipo de medida', tipo: 'casillas', opciones: def.medidaTipos }} valor={datos.medidaTipos} cambiar={(v) => cambiar('medidaTipos', v)} />
+                    <CampoForm c={{ id: 'medidaActa', etiqueta: 'N° del acta de la medida sanitaria', tipo: 'texto' }} valor={datos.medidaActa} cambiar={(v) => cambiar('medidaActa', v)} />
+                  </>
+                )
+              ) : ajustes ? (
                 <CampoForm c={{ id: 'medidaCual', etiqueta: 'Cuál (opcional)', tipo: 'texto', ayuda: 'Si se llena, sale en el PDF; si queda vacío, en el PDF final se anula con una raya.' }} valor={datos.medidaCual} cambiar={(v) => cambiar('medidaCual', v)} />
               ) : (
                 datos.medida === 'SI' && <CampoForm c={{ id: 'medidaCual', etiqueta: 'Cuál', tipo: 'texto' }} valor={datos.medidaCual} cambiar={(v) => cambiar('medidaCual', v)} />
               )}
             </Tarjeta>
-            <Tarjeta titulo="Observaciones">
-              <div className="grid gap-3">
-                <CampoForm c={{ id: 'observacionesAutoridad', etiqueta: obsAut.replace(/:$/, ''), tipo: 'parrafo' }} valor={datos.observacionesAutoridad} cambiar={(v) => cambiar('observacionesAutoridad', v)} />
-                <CampoForm c={{ id: 'observacionesEstablecimiento', etiqueta: obsEst.replace(/:$/, ''), tipo: 'parrafo' }} valor={datos.observacionesEstablecimiento} cambiar={(v) => cambiar('observacionesEstablecimiento', v)} />
-              </div>
-            </Tarjeta>
+            {!def.observacionesPrimero && (
+              <Tarjeta titulo="Observaciones">
+                <div className="grid gap-3">
+                  <CampoForm c={{ id: 'observacionesAutoridad', etiqueta: obsAut.replace(/:$/, ''), tipo: 'parrafo' }} valor={datos.observacionesAutoridad} cambiar={(v) => cambiar('observacionesAutoridad', v)} />
+                  <CampoForm c={{ id: 'observacionesEstablecimiento', etiqueta: obsEst.replace(/:$/, ''), tipo: 'parrafo' }} valor={datos.observacionesEstablecimiento} cambiar={(v) => cambiar('observacionesEstablecimiento', v)} />
+                </div>
+              </Tarjeta>
+            )}
+            {def.plazoTitulo && (
+              <Tarjeta titulo="Plazo para cumplir los hallazgos">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <CampoForm c={{ id: 'plazoDias', etiqueta: 'Días hábiles de plazo', tipo: 'numero' }} valor={datos.plazoDias} cambiar={(v) => cambiar('plazoDias', v)} />
+                  <CampoForm c={{ id: 'plazoInicio', etiqueta: 'Fecha de inicio del plazo', tipo: 'fecha' }} valor={datos.plazoInicio} cambiar={(v) => cambiar('plazoInicio', v)} />
+                  <CampoForm c={{ id: 'plazoFin', etiqueta: 'Fecha límite del plazo', tipo: 'fecha' }} valor={datos.plazoFin} cambiar={(v) => cambiar('plazoFin', v)} />
+                </div>
+              </Tarjeta>
+            )}
           </>
         )}
 

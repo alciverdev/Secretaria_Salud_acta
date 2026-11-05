@@ -189,3 +189,41 @@ test('«Equipo por subcomponente»: formatos por subcomponente, elegir el subcom
   assert.ok(per.subcomponentes.some((s) => s.nombre === 'Alimentos'))
   assert.equal(per.usuarios.find((u) => u.id === idAna).lider, true)
 })
+
+test('«Actas de Salud Ambiental»: el acta general (todos) y la de vivienda transitoria (Respel), con C / CP / NC y su PDF', async () => {
+  const comps = (await call('GET', '/componentes', { token: admin })).data
+  const comp = comps.componentes[0]
+  const respel = (await call('POST', `/componentes/${comp.id}/subcomponentes`, { token: admin, body: { nombre: 'Respel' } })).data.subcomponente
+  // sin aprobarla: no se ofrecen ni se pueden crear
+  let f = (await call('GET', '/actas/formularios', { token: luis })).data
+  assert.ok(!f.formularios.some((x) => x.id === 'acta-general'))
+  assert.equal(f.formularios.length, 22)
+  assert.ok(!f.subcomponentes.some((s) => s.formatos.includes('acta-general')))
+  assert.equal((await call('POST', '/actas', { token: luis, body: { tipo: 'acta-general', subcomponenteId: f.subcomponentes[0].id, ...VISITA } })).status, 400)
+  assert.equal((await call('PUT', `/componentes/subcomponentes/${respel.id}`, { token: admin, body: { formatos: ['vivienda-transitoria'] } })).status, 400, 'sin aprobarla no existe')
+  await aprobar({ 'actas-salud-ambiental': true })
+  await call('PUT', `/componentes/usuario/${idLuis}`, { token: admin, body: { apoyo: [respel.id] } })
+  f = (await call('GET', '/actas/formularios', { token: luis })).data
+  assert.ok(f.grupos.some((g) => g.id === 'salud-ambiental'))
+  assert.equal(f.formularios.length, 24)
+  const porNombre = Object.fromEntries(f.subcomponentes.map((s) => [s.nombre, s.formatos]))
+  assert.ok(porNombre.SQP.includes('acta-general') && !porNombre.SQP.includes('vivienda-transitoria'), 'el acta general va en todos')
+  assert.ok(porNombre.Respel.includes('vivienda-transitoria') && porNombre.Respel.includes('acta-general'), 'Respel tiene la de vivienda transitoria')
+  assert.equal((await call('POST', '/actas', { token: luis, body: { tipo: 'vivienda-transitoria', subcomponenteId: (f.subcomponentes.find((s) => s.nombre === 'SQP')).id, ...VISITA } })).status, 400, 'no es de SQP')
+  const acta = (await call('POST', '/actas', { token: luis, body: { tipo: 'vivienda-transitoria', subcomponenteId: respel.id, ...VISITA } })).data.acta
+  assert.ok(acta?.id)
+  // calificación: 95 % o más favorable; NC en un crítico, desfavorable
+  const { calificar } = await import('../shared/formularios/index.js')
+  const def = formulario('vivienda-transitoria')
+  const todas = (cal) => Object.fromEntries(def.bloques.flatMap((b) => b.items.map((it) => [it.codigo, { cal }])))
+  assert.equal(calificar(def, todas('A')).concepto, 'FAVORABLE')
+  assert.equal(calificar(def, { ...todas('A'), '1.1': { cal: 'AR' } }).concepto, 'FAVORABLE')
+  assert.equal(calificar(def, { ...todas('A'), '3.4.2': { cal: 'I', critico: true } }).concepto, 'DESFAVORABLE')
+  assert.equal(calificar(def, todas('AR')).porcentaje < 95, true)
+  // el PDF sale en hoja oficio larga (1008 pt) con la revisión documental y la escala C / CP / NC
+  const datos = { ...acta.datos, ciudad: 'Valledupar', fecha: `${ANIO}-11-05`, tipo: 'Hotel', revision: { 0: { v: 'SI', obs: 'Vigente' } }, medida: 'SI', medidaTipos: ['Decomiso'], plazoDias: '10' }
+  await call('PUT', `/actas/${acta.id}`, { token: luis, body: { datos } })
+  const pdf = await call('GET', `/actas/${acta.id}/pdf`, { token: luis })
+  assert.equal(pdf.status, 200)
+  assert.match(pdf.buf.toString('latin1'), /MediaBox \[0 0 612 1008\]/)
+})

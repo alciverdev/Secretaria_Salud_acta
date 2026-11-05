@@ -20,6 +20,8 @@ import vehiculosCarne from './inspeccion-vehiculos-carne.js'
 import viaPublica from './inspeccion-via-publica.js'
 import medidaAplicacion from './medida-aplicacion.js'
 import medidaLevantamiento from './medida-levantamiento.js'
+import actaGeneral from './inspeccion-general.js'
+import viviendaTransitoria from './inspeccion-vivienda.js'
 
 const INSPECCIONES = [preparacion, expendio, grandesSuperficies, plazas, ensamble, almacenamiento, expendioCarne, bebidas, viaPublica, almacenamientoTemporal, vehiculosCarne, vehiculosAlimentos].map(
   (d) => ({ ...d, grupo: 'inspeccion' }),
@@ -45,7 +47,13 @@ export const GRUPOS = [
   { id: 'capacitacion', titulo: 'Capacitación' },
   { id: 'fichas', titulo: 'Fichas de inscripción sanitaria' },
 ]
-export const formulario = (id) => FORMULARIOS.find((f) => f.id === id) ?? null
+/**
+ * «Actas de Salud Ambiental» (novedad actas-salud-ambiental): el acta general de IVC (para todos los subcomponentes) y la de
+ * vivienda transitoria (Respel), de documents/Componente Salud Ambiental. Van aparte de los 22 aprobados y solo se ofrecen con la novedad.
+ */
+export const FORMATOS_AMBIENTAL = [actaGeneral, viviendaTransitoria]
+export const GRUPO_AMBIENTAL = { id: 'salud-ambiental', titulo: 'Salud ambiental' }
+export const formulario = (id) => FORMULARIOS.find((f) => f.id === id) ?? FORMATOS_AMBIENTAL.find((f) => f.id === id) ?? null
 export { calificar, camposIdentificacion, IDENTIFICACION }
 
 /** Número del acta: SSD-SIGLA-AÑO-# (el consecutivo con al menos dos cifras). */

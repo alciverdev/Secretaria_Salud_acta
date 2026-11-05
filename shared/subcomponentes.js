@@ -1,7 +1,20 @@
-import { FORMULARIOS } from './formularios/index.js'
+import { FORMATOS_AMBIENTAL, FORMULARIOS } from './formularios/index.js'
 
 // «Equipo por subcomponente»: qué formatos usa cada subcomponente (documents/Componente Salud Ambiental/<subcomponente>).
 // Lo elige el administrador en Componentes; mientras no lo elija, el de Alimentos usa los 22 formatos que hay hoy y los demás ninguno.
+// Con «Actas de Salud Ambiental» (ambiental = true) hay además el acta general (de todos los subcomponentes) y la de vivienda
+// transitoria (Respel); sin esa novedad, esos dos no se ofrecen aunque estén guardados.
 export const TODOS_LOS_FORMATOS = FORMULARIOS.map((f) => f.id)
+export const FORMATOS_AMBIENTAL_IDS = FORMATOS_AMBIENTAL.map((f) => f.id)
 const sinTildes = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-export const formatosDeSub = (s) => (Array.isArray(s?.formatos) ? s.formatos.filter((id) => TODOS_LOS_FORMATOS.includes(id)) : /aliment/.test(sinTildes(s?.nombre)) ? [...TODOS_LOS_FORMATOS] : [])
+export const formatosValidos = (ambiental = false) => (ambiental ? [...TODOS_LOS_FORMATOS, ...FORMATOS_AMBIENTAL_IDS] : TODOS_LOS_FORMATOS)
+export function formatosDeSub(s, ambiental = false) {
+  const validos = formatosValidos(ambiental)
+  const nombre = sinTildes(s?.nombre)
+  const guardados = Array.isArray(s?.formatos) ? s.formatos.filter((id) => validos.includes(id)) : null
+  const base = guardados ?? (/aliment/.test(nombre) ? [...TODOS_LOS_FORMATOS] : [])
+  if (!ambiental) return base
+  // el acta general es de todos los subcomponentes; la de vivienda transitoria, de Respel mientras no se elija otra cosa
+  const extra = guardados ? [] : /respel/.test(nombre) ? ['vivienda-transitoria'] : []
+  return [...new Set([...base, ...extra, 'acta-general'])]
+}

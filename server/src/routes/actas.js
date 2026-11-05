@@ -31,10 +31,10 @@ const esAdmin = (u) => tiene(u, 'usuarios.admin')
 // sin «Equipo por subcomponente»: «Ver actas de todos» ve todas (como se aprobó)
 const veTodasGlobal = async (req) => tiene(req.user, 'actas.todas') && (hasDevKey(req) || novedadAprobada(await readContent(), 'actas-ver-todas'))
 /** «Equipo por subcomponente»: los subcomponentes de la persona con los formatos que tiene cada uno. */
-async function misSubcomponentes(req) {
+async function misSubcomponentes(req, ambiental = false) {
   const ids = subsDe(req.user)
   const todos = await listarSubcomponentes()
-  return ids.map((id) => todos.find((s) => s.id === id && s.activo)).filter(Boolean).map((s) => ({ id: s.id, nombre: s.nombre, principal: s.id === req.user.subcomponenteId, formatos: formatosDeSub(s) }))
+  return ids.map((id) => todos.find((s) => s.id === id && s.activo)).filter(Boolean).map((s) => ({ id: s.id, nombre: s.nombre, principal: s.id === req.user.subcomponenteId, formatos: formatosDeSub(s, ambiental) }))
 }
 const anioCO = () => Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric' }).format(new Date()))
 const nombreV1 = (datos) => datos.nombreComercial || datos.establecimiento || datos.razonSocial || ''
@@ -56,7 +56,9 @@ async function version(req) {
   const visitaObligatoria = evid && (dev || novedadAprobada(c, 'visita-obligatoria'))
   // «PDF sin espacios vacíos»: el contenido sigue en la misma hoja en vez de saltar a otra
   const continuo = dev || novedadAprobada(c, 'actas-pdf-continuo')
-  return { nueva, ajustes, evid, visitaObligatoria, F: V2, pdf: (a) => pdfV2(a, { ajustes, continuo }) }
+  // «Actas de Salud Ambiental»: el acta general y la de vivienda transitoria se ofrecen
+  const ambiental = dev || novedadAprobada(c, 'actas-salud-ambiental')
+  return { nueva, ajustes, evid, visitaObligatoria, ambiental, F: V2, pdf: (a) => pdfV2(a, { ajustes, continuo }) }
 }
 
 // la visita que se crea con el acta: qué se hizo y en qué tipo de establecimiento (para el mapa de visitas)
@@ -114,10 +116,11 @@ const formatoDe = (v, a) => {
 
 router.get('/formularios', h(async (req, res) => {
   const v = await version(req)
-  const formularios = v.F.FORMULARIOS.map((f) => ({ id: f.id, titulo: f.titulo, corto: f.corto, familia: f.familia, grupo: f.grupo, orden: f.orden }))
+  const lista = v.ambiental ? [...v.F.FORMULARIOS, ...V2.FORMATOS_AMBIENTAL] : v.F.FORMULARIOS
+  const formularios = lista.map((f) => ({ id: f.id, titulo: f.titulo, corto: f.corto, familia: f.familia, grupo: f.grupo, orden: f.orden }))
   // «Equipo por subcomponente»: cada quien elige su subcomponente y ve solo sus formatos (el administrador, todos)
-  const equipo = v.nueva && !esAdmin(req.user) && (await equipoActivo(req)) ? { subcomponentes: await misSubcomponentes(req) } : {}
-  res.json(v.nueva ? { grupos: V2.GRUPOS, formularios, ...equipo } : { formularios })
+  const equipo = v.nueva && !esAdmin(req.user) && (await equipoActivo(req)) ? { subcomponentes: await misSubcomponentes(req, v.ambiental) } : {}
+  res.json(v.nueva ? { grupos: v.ambiental ? [...V2.GRUPOS, V2.GRUPO_AMBIENTAL] : V2.GRUPOS, formularios, ...equipo } : { formularios })
 }))
 
 router.get('/', h(async (req, res) => {
@@ -152,11 +155,11 @@ router.get('/', h(async (req, res) => {
 router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h(async (req, res) => {
   const v = await version(req)
   const def = v.F.formulario(String(req.body?.tipo ?? ''))
-  if (!def) throw new HttpError(400, 'Ese formato no existe.')
+  if (!def || (V2.FORMATOS_AMBIENTAL.includes(def) && !v.ambiental)) throw new HttpError(400, 'Ese formato no existe.')
   // «Equipo por subcomponente»: el acta es de uno de sus subcomponentes y el formato tiene que ser de ese subcomponente
   let sub = req.user.subcomponenteId ?? null
   if (v.nueva && !esAdmin(req.user) && (await equipoActivo(req))) {
-    const mios = await misSubcomponentes(req)
+    const mios = await misSubcomponentes(req, v.ambiental)
     if (!mios.length) throw new HttpError(409, 'Todavía no tienes un subcomponente. Pídele al administrador que te asigne uno (Componentes).', { code: 'SIN_SUBCOMPONENTE' })
     const elegido = mios.find((s) => s.id === Number(req.body?.subcomponenteId)) ?? (mios.length === 1 ? mios[0] : null)
     if (!elegido) throw new HttpError(400, 'Elige el subcomponente del acta.', { code: 'ELIGE_SUBCOMPONENTE' })
