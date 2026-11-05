@@ -80,7 +80,7 @@ export const NOVEDADES = [
     id: 'diseno-ajustes',
     modulo: 'Apariencia',
     titulo: 'Ajustes al diseño con el escudo',
-    desc: 'Íconos de línea en el menú y en el inicio; la guía se abre con un botón «?» arriba (como en las tiendas) y sale de Ajustes; «Cerrar sesión» ya no se repite dentro de Mi cuenta; los textos dejan de decir «de Colombia» (la fecha y la hora siguen en formato colombiano); el escudo en la pestaña del navegador; en el celular, el botón para descargar la app en el inicio; y la barra de arriba con su margen en los celulares más angostos.',
+    desc: 'Íconos de línea en el menú y en el inicio; la guía se abre con un botón «?» arriba (como en las tiendas) y sale de Ajustes; «Cerrar sesión» ya no se repite dentro de Mi cuenta; los textos dejan de decir «de Colombia» (la fecha y la hora siguen en formato colombiano); el escudo en la pestaña del navegador; en el celular, el botón para descargar la app en el inicio; la barra de arriba con su margen en los celulares más angostos; y en la entrada del celular, la tarjeta «Bienvenido» ya no queda tapada por la franja del escudo.',
     requiere: ['diseno-escudo'],
     pasos: [
       { ruta: '/inicio', objetivo: 'boton-guia', titulo: 'La guía, cuando la necesites', texto: 'Este botón «?» te vuelve a mostrar, paso a paso, todo lo que tienes disponible.' },
@@ -122,6 +122,32 @@ export const NOVEDADES = [
       { ruta: '/usuarios', objetivo: 'usuarios-nuevo', titulo: 'Usuarios: solo las personas', texto: 'Aquí creas a cada persona, la desactivas o le pones una contraseña nueva. Lo que puede hacer se decide en Permisos.' },
       { ruta: '/permisos', objetivo: 'permisos-tabla', titulo: 'Permisos de cada persona', texto: 'En esta tabla marcas qué puede hacer cada quien. El cambio se guarda al instante.' },
     ],
+  },
+  {
+    id: 'identidad-verificacion',
+    modulo: 'Usuarios',
+    titulo: 'Validación de identidad',
+    desc: 'Al entrar por primera vez, cada persona (no el administrador) escribe su cédula dos veces —y desde ahí su usuario es la cédula—, una contraseña segura dos veces (mayúscula, minúscula, número, carácter especial, mínimo 8) y su correo dos veces; confirma el correo con un enlace; carga su cédula en PDF (se revisa que el número coincida y se toma la cara) y su foto con fondo blanco (tomada: el fondo se pone blanco solo; cargada: debe tenerlo). La foto se compara con la cara de la cédula con tolerancia y luego sale en su perfil; lo dudoso pasa a revisión del administrador. El análisis corre en el propio dispositivo con modelos abiertos, sin servicios externos. Los archivos se guardan cifrados. Necesita el correo configurado (modo desarrollador).',
+    requiere: ['usuarios-acceso'],
+    perm: 'usuarios.admin',
+    pasos: [
+      { ruta: '/usuarios', objetivo: 'usuarios-lista', titulo: 'La identidad de cada persona', texto: 'Junto a cada persona ves en qué va su validación. Las que dicen «En revisión» esperan que tú mires su cédula y su foto.' },
+      { ruta: '/usuarios', objetivo: 'usuarios-lista', titulo: 'Aprobar o rechazar', texto: 'Con «Revisar» ves la cara de la cédula y la foto lado a lado. Apruebas, o rechazas con el motivo para que la persona sepa qué corregir.' },
+    ],
+  },
+  {
+    id: 'notificaciones',
+    modulo: 'Notificaciones',
+    titulo: 'Campana de notificaciones',
+    desc: 'Una campana arriba a la derecha con los avisos de cada persona: al administrador, cuando hay una identidad por revisar; a la persona, cuando su identidad queda verificada o rechazada. El número rojo dice cuántos no ha leído.',
+    pasos: [{ ruta: '/inicio', objetivo: 'campana', titulo: 'Tus avisos', texto: 'Aquí te llegan los avisos. El número rojo dice cuántos no has leído; al tocar uno, te lleva a donde tienes que ir.' }],
+  },
+  {
+    id: 'modo-desarrollador',
+    modulo: 'Proveedor',
+    titulo: 'Modo desarrollador',
+    desc: 'Tocando 4 veces el título de Ajustes se abre el modo desarrollador (pide la clave del desarrollador, DEV_KEY). Ahí se configura la cuenta de correo de la app y se envía un correo de prueba.',
+    interna: true,
   },
   {
     id: 'visitas-ver-equipo',

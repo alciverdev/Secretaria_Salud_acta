@@ -10,6 +10,11 @@ const PORT = process.env.PORT || 4000
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist')
 
 if (fs.existsSync(path.join(dist, 'index.html'))) {
+  // la app móvil pide los modelos de la validación de identidad desde su propio origen
+  app.use('/modelos', (req, res, next) => {
+    res.set({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=604800' })
+    next()
+  })
   app.use(express.static(dist, { index: false, maxAge: '1h' }))
   app.get(/^\/(?!api\/|descargas\/).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')))
 }

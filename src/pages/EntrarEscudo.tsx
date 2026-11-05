@@ -9,6 +9,8 @@ const campo = 'min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 
 export default function EntrarEscudo() {
   const { entrar } = useSesion()
   const admin = useNovedad('admin-entrada-propia') && enEntradaAdmin()
+  // «Ajustes al diseño»: en el celular la tarjeta queda por encima del escudo (antes quedaba tapada arriba)
+  const ajustes = useNovedad('diseno-ajustes')
   const [usuario, setUsuario] = useState('')
   const [clave, setClave] = useState('')
   const [ver, setVer] = useState(false)
@@ -43,7 +45,7 @@ export default function EntrarEscudo() {
 
       {/* Formulario */}
       <section className="flex items-center justify-center p-5 md:p-10">
-        <form onSubmit={enviar} className="-mt-14 w-full max-w-sm space-y-5 rounded-3xl bg-white p-6 shadow-xl ring-1 ring-black/5 md:mt-0 md:p-8">
+        <form onSubmit={enviar} className={`${ajustes ? 'relative z-10 ' : ''}-mt-14 w-full max-w-sm space-y-5 rounded-3xl bg-white p-6 shadow-xl ring-1 ring-black/5 md:mt-0 md:p-8`}>
           <div>
             {admin && <p className="mb-2 inline-block rounded-full bg-escudo-amarillo px-3 py-1 text-xs font-bold text-escudo-noche">Panel del administrador</p>}
             <h2 className="text-2xl font-extrabold">Bienvenido</h2>

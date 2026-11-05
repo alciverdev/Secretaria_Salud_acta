@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
+import ModoDesarrollador from '../components/ModoDesarrollador.tsx'
 import { novedadAprobada } from '../../shared/control.js'
 import { api } from '../lib/api.ts'
 import { useControl } from '../lib/control.tsx'
@@ -10,7 +11,21 @@ const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
 export default function Ajustes() {
   const { usuario, salir, renovar } = useSesion()
   // con «Ajustes al diseño», «Cerrar sesión» está siempre a la vista (barra lateral y menú de la cuenta) y la guía se abre con el «?»: aquí no se repiten
-  const ajustes = novedadAprobada(useControl().content, 'diseno-ajustes')
+  const { content } = useControl()
+  const ajustes = novedadAprobada(content, 'diseno-ajustes')
+  // «Modo desarrollador» (interna): 4 toques seguidos en el título lo abren (pide la clave del desarrollador)
+  const conModoDev = novedadAprobada(content, 'modo-desarrollador')
+  const [modoDev, setModoDev] = useState(false)
+  const toques = useRef<number[]>([])
+  const tocarTitulo = () => {
+    if (!conModoDev) return
+    const ahora = Date.now()
+    toques.current = [...toques.current.filter((t) => ahora - t < 2500), ahora]
+    if (toques.current.length >= 4) {
+      toques.current = []
+      setModoDev(true)
+    }
+  }
   const salirAqui = !ajustes
   const { disponibles, iniciar } = useGuia()
   const [actual, setActual] = useState('')
@@ -33,7 +48,8 @@ export default function Ajustes() {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-xl font-bold sm:text-2xl">Ajustes</h2>
+      <h2 onClick={tocarTitulo} className="select-none text-xl font-bold sm:text-2xl">Ajustes</h2>
+      {modoDev && <ModoDesarrollador alCerrar={() => setModoDev(false)} />}
 
       {usuario && (
         <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">

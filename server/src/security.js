@@ -27,7 +27,8 @@ export function clientIp(req) {
 }
 
 // La web (cuando este mismo servidor la sirve, fuera de Vercel): solo lo propio, más las imágenes del mapa (https) y la ubicación.
-const WEB_CSP = "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+// la validación de identidad usa WebAssembly y procesos en segundo plano (lectura del PDF, rostros, fondo): 'wasm-unsafe-eval' y blob:
+const WEB_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 export function securityHeaders(req, res, next) {
   res.removeHeader('X-Powered-By')
@@ -38,7 +39,7 @@ export function securityHeaders(req, res, next) {
     'Referrer-Policy': esApi ? 'no-referrer' : 'strict-origin-when-cross-origin',
     'Cross-Origin-Resource-Policy': 'cross-origin', // la app móvil (Capacitor) llama desde otro origen
     'Content-Security-Policy': esApi ? "default-src 'none'; frame-ancestors 'none'" : WEB_CSP,
-    'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()',
+    'Permissions-Policy': 'geolocation=(self), camera=(self), microphone=()',
     'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   })
   // las respuestas de la API nunca se guardan; la web sí (los archivos llevan huella en el nombre)

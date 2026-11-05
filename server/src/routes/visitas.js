@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { novedadAprobada } from '../../../shared/control.js'
 import { ESTABLECIMIENTOS, TIPOS_VISITA, tiene } from '../../../shared/visitas.js'
-import { requireAuth, requirePerm } from '../auth.js'
+import { requireAuth, requireIdentidad, requirePerm } from '../auth.js'
 import { crearVisita, listarVisitas } from '../datos.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError, rateLimit } from '../security.js'
@@ -11,7 +11,7 @@ import { readContent } from '../store.js'
 // Cada quien ve las suyas; con la novedad «Ver las visitas del equipo» y el permiso visitas.ver, las de todos.
 const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
-router.use(requireNovedad('visitas-mapa'), requireModulo('visitas'), requireAuth)
+router.use(requireNovedad('visitas-mapa'), requireModulo('visitas'), requireAuth, requireIdentidad)
 
 const numero = (v, min, max, que) => {
   const n = Number(v)

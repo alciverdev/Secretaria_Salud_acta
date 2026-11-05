@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { LogOut, Smartphone, UserRound, type LucideIcon } from 'lucide-react'
 import { AvisoNovedades, BotonGuia } from '../lib/guia.tsx'
+import { useMiFoto } from '../lib/miFoto.ts'
 import { useNovedad } from '../lib/novedad.ts'
 import { useSesion } from '../lib/sesion.tsx'
+import Campana from './Campana.tsx'
 import DescargarApk from './DescargarApk.tsx'
 import type { ItemMenu } from './Layout.tsx'
 
@@ -43,13 +45,18 @@ function Escudo({ className = '' }: { className?: string }) {
 function Cuenta({ oscuro }: { oscuro?: boolean }) {
   const { usuario, salir } = useSesion()
   const lineas = useNovedad('diseno-ajustes')
+  const foto = useMiFoto()
   if (!usuario) return null
   return (
     <div data-guia="menu-cuenta" className={`rounded-2xl p-3 ${oscuro ? 'bg-white/10 text-white' : 'bg-white text-slate-900 ring-1 ring-black/5'}`}>
       <div className="flex items-center gap-3">
-        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-escudo-amarillo font-bold text-escudo-noche">
-          {iniciales(usuario.nombre)}
-        </span>
+        {foto ? (
+          <img src={foto} alt="" className="size-10 shrink-0 rounded-full bg-white object-cover object-top ring-2 ring-escudo-amarillo" />
+        ) : (
+          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-escudo-amarillo font-bold text-escudo-noche">
+            {iniciales(usuario.nombre)}
+          </span>
+        )}
         <div className="min-w-0">
           <p className="truncate font-semibold leading-tight">{usuario.nombre}</p>
           <p className={`truncate text-xs ${oscuro ? 'text-white/70' : 'text-slate-500'}`}>{usuario.rol === 'admin' ? 'Administrador' : usuario.usuario}</p>
@@ -73,6 +80,7 @@ function Cuenta({ oscuro }: { oscuro?: boolean }) {
 function MenuCelular({ items, ruta }: { items: ItemEscudo[]; ruta: string }) {
   const { usuario, salir } = useSesion()
   const lineas = useNovedad('diseno-ajustes')
+  const foto = useMiFoto()
   const [abierto, setAbierto] = useState(false)
   const caja = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -96,9 +104,9 @@ function MenuCelular({ items, ruta }: { items: ItemEscudo[]; ruta: string }) {
         aria-expanded={abierto}
         aria-label="Mi cuenta y cerrar sesión"
         onClick={() => setAbierto((v) => !v)}
-        className="grid size-11 place-items-center rounded-full bg-escudo-amarillo font-bold text-escudo-noche ring-2 ring-white/40"
+        className="grid size-11 place-items-center overflow-hidden rounded-full bg-escudo-amarillo font-bold text-escudo-noche ring-2 ring-white/40"
       >
-        {usuario ? iniciales(usuario.nombre) : '☰'}
+        {foto ? <img src={foto} alt="" className="size-full bg-white object-cover object-top" /> : usuario ? iniciales(usuario.nombre) : '☰'}
       </button>
       {abierto && (
         <div className="absolute right-0 top-13 z-[1100] w-72 rounded-2xl bg-white p-3 text-slate-900 shadow-2xl ring-1 ring-black/10">
@@ -185,11 +193,17 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
               <p className="text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-escudo-amarillo">Secretaría de</p>
               <p className="truncate text-lg font-extrabold">Salud</p>
             </div>
+            <Campana className="text-escudo-amarillo" />
             <BotonGuia className="border-escudo-amarillo/70 text-escudo-amarillo" />
             <MenuCelular items={items} ruta={ruta} />
           </div>
           <div className="franja-escudo h-1" />
         </header>
+
+        {/* Escritorio: arriba a la derecha, la campana (si no está aprobada, esta barra no ocupa nada) */}
+        <div className="sticky top-0 z-[1000] hidden justify-end px-8 pt-5 md:flex md:empty:hidden">
+          <Campana className="text-escudo-verde-oscuro" />
+        </div>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-28 sm:px-8 sm:py-8 md:pb-10">
           <AvisoNovedades />

@@ -4,6 +4,7 @@ import { PERMISOS } from '../../shared/visitas.js'
 import { api } from '../lib/api.ts'
 import { useControl } from '../lib/control.tsx'
 import type { Usuario } from '../lib/sesion.tsx'
+import RevisionIdentidad, { EstadoIdentidad } from '../components/RevisionIdentidad.tsx'
 
 const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
 
@@ -14,6 +15,9 @@ export default function Usuarios() {
   const aprobados = PERMISOS.filter((p) => novedadAprobada(content, p.novedad))
   // con «Usuarios y Permisos por separado», los permisos se dan en su propio módulo: aquí solo las personas
   const aparte = novedadAprobada(content, 'permisos-modulo')
+  // «Validación de identidad»: estado de cada persona y revisión del administrador
+  const conIdentidad = novedadAprobada(content, 'identidad-verificacion')
+  const [revisar, setRevisar] = useState<number | null>(null)
   const permisos = aparte ? [] : aprobados
   const [lista, setLista] = useState<Usuario[]>([])
   const [error, setError] = useState('')
@@ -115,6 +119,7 @@ export default function Usuarios() {
             <div className="min-w-48 flex-1">
               <p className="font-medium">{u.nombre} {u.rol === 'admin' && <span className="ml-1 rounded bg-sky-100 px-2 py-0.5 text-xs text-sky-900">Administrador</span>}</p>
               <p className="text-sm text-slate-600">{u.usuario}{u.activo ? '' : ' · desactivado'}</p>
+              {conIdentidad && u.rol !== 'admin' && <p className="mt-1"><EstadoIdentidad estado={u.identidad} /></p>}
             </div>
             {u.rol !== 'admin' && (
               <>
@@ -124,6 +129,11 @@ export default function Usuarios() {
                     {p.label}
                   </label>
                 ))}
+                {conIdentidad && ['en_revision', 'verificada', 'rechazada'].includes(u.identidad ?? '') && (
+                  <button type="button" onClick={() => setRevisar(u.id)} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${u.identidad === 'en_revision' ? 'bg-amber-500 text-black' : 'border border-slate-300'}`}>
+                    Revisar identidad
+                  </button>
+                )}
                 <button type="button" onClick={() => nuevaClave(u)} className="min-h-11 text-sm text-sky-800 underline">Contraseña nueva</button>
                 <button type="button" onClick={() => cambiar(u, { activo: !u.activo })} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">
                   {u.activo ? 'Desactivar' : 'Activar'}
@@ -133,6 +143,7 @@ export default function Usuarios() {
           </li>
         ))}
       </ul>
+      {revisar != null && <RevisionIdentidad id={revisar} alCerrar={(cambio) => { setRevisar(null); if (cambio) cargar() }} />}
     </div>
   )
 }

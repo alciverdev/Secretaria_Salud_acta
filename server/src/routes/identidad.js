@@ -1,0 +1,183 @@
+import crypto from 'node:crypto'
+import { Router } from 'express'
+import { CEDULA_OK, CORREO_OK, MISMA_PERSONA, claveSegura, distancia, limpiarCedula } from '../../../shared/identidad.js'
+import { cifrar, cifrarTexto, descifrar, descifrarTexto } from '../archivos.js'
+import { crearToken, hashClave, publico, requireAuth, requirePerm } from '../auth.js'
+import { enviarCorreo } from '../correo.js'
+import { actualizarUsuario, avisarAdmins, crearAviso, guardarArchivo, leerArchivo, listarUsuarios, usuarioPorId } from '../datos.js'
+import { requireNovedad } from '../guardNovedad.js'
+import { HttpError, rateLimit } from '../security.js'
+
+// Validación de identidad (novedad «identidad-verificacion»). Al entrar por primera vez con el usuario que le dio el administrador,
+// la persona: 1) escribe su cédula (dos veces), una contraseña segura (dos veces) y su correo (dos veces); su usuario pasa a ser la cédula;
+// 2) confirma el correo con el enlace que le llega; 3) carga la cédula en PDF (se revisa que el número coincida y se toma la cara);
+// 4) carga o toma su foto con fondo blanco (se compara con la cara de la cédula). El análisis corre en el dispositivo con modelos abiertos;
+// aquí se guardan los archivos cifrados, se calcula la distancia entre rostros y se decide: verificada, o en revisión del administrador.
+const router = Router()
+const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
+router.use(requireNovedad('identidad-verificacion'))
+
+const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
+const base = (req) => `${req.protocol}://${req.get('x-forwarded-host') || req.get('host')}`
+const estadoDe = (u) => u.identidad || 'pendiente'
+const b64 = (v, max, que) => {
+  const s = String(v ?? '').replace(/^data:[^,]*,/, '')
+  if (!s || !/^[A-Za-z0-9+/=]+$/.test(s)) throw new HttpError(400, `${que}: archivo no válido.`)
+  const buf = Buffer.from(s, 'base64')
+  if (buf.length > max) throw new HttpError(413, `${que}: el archivo pesa más de ${Math.round(max / 1048576)} MB.`)
+  return buf
+}
+const huella = (v) => (Array.isArray(v) && v.length === 128 && v.every((n) => Number.isFinite(n) && Math.abs(n) < 10) ? v.map(Number) : null)
+
+async function mandarEnlace(req, u, email) {
+  const token = crypto.randomBytes(32).toString('base64url')
+  const info = { ...u.identidadInfo, correoToken: sha(token), correoVence: Date.now() + 48 * 3600 * 1000 }
+  await actualizarUsuario(u.id, { identidadInfo: info })
+  const enlace = `${base(req)}/api/identidad/correo/verificar?t=${token}`
+  await enviarCorreo({
+    para: email,
+    asunto: 'Confirma tu correo — Secretaría de Salud',
+    texto: `Hola, ${u.nombre}.\n\nPara confirmar tu correo y seguir con la validación de tu identidad, abre este enlace (vence en 48 horas):\n\n${enlace}\n\nSi no fuiste tú, ignora este mensaje.`,
+  })
+}
+
+// Enlace del correo (se abre sin sesión, desde el correo)
+router.get('/correo/verificar', h(async (req, res) => {
+  const t = String(req.query.t ?? '')
+  const u = t ? (await listarUsuarios()).find((x) => x.identidadInfo?.correoToken === sha(t)) : null
+  const pagina = (titulo, texto) =>
+    `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${titulo}</title><body style="font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:1rem;text-align:center"><h1>${titulo}</h1><p>${texto}</p></body></html>`
+  res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
+  if (!u || !(u.identidadInfo.correoVence > Date.now())) return res.status(400).type('html').send(pagina('Enlace no válido', 'El enlace ya se usó o venció. Vuelve a la app y pide uno nuevo.'))
+  const { correoToken: _t, correoVence: _v, ...info } = u.identidadInfo
+  await actualizarUsuario(u.id, { identidadInfo: { ...info, correoVerificado: new Date().toISOString() }, identidad: estadoDe(u) === 'correo' ? 'cedula' : u.identidad })
+  res.type('html').send(pagina('Correo confirmado', 'Listo. Vuelve a la app para seguir con la validación de tu identidad.'))
+}))
+
+router.use(requireAuth)
+
+/** Dónde va la persona. */
+const vista = (u) => ({
+  estado: estadoDe(u),
+  email: u.email,
+  cuenta: u.usuario,
+  motivo: u.identidadInfo?.motivo || null,
+  numeroCoincide: u.identidadInfo?.numeroCoincide ?? null,
+})
+
+router.get('/', (req, res) => res.json(vista(req.user)))
+
+// 1) cédula, contraseña segura y correo (cada uno dos veces). El usuario pasa a ser la cédula.
+router.put('/datos', rateLimit({ name: 'id-datos', max: 20, windowSec: 900 }), h(async (req, res) => {
+  const u = req.user
+  if (u.rol === 'admin') throw new HttpError(400, 'El administrador no necesita validar su identidad.')
+  if (!['pendiente', 'correo'].includes(estadoDe(u))) throw new HttpError(409, 'Estos datos ya se registraron.')
+  const b = req.body ?? {}
+  const cedula = limpiarCedula(b.cedula)
+  if (!CEDULA_OK.test(cedula)) throw new HttpError(400, 'Escribe tu número de cédula: solo números, de 6 a 10 cifras.')
+  if (cedula !== limpiarCedula(b.cedula2)) throw new HttpError(400, 'Las dos cédulas no son iguales.')
+  if (b.acepto !== true) throw new HttpError(400, 'Para seguir debes autorizar el tratamiento de tus datos.')
+  const email = String(b.email ?? '').trim().toLowerCase()
+  if (!CORREO_OK.test(email)) throw new HttpError(400, 'Escribe un correo válido.')
+  if (email !== String(b.email2 ?? '').trim().toLowerCase()) throw new HttpError(400, 'Los dos correos no son iguales.')
+  const clave = String(b.clave ?? '')
+  if (!claveSegura(clave)) throw new HttpError(400, 'La contraseña debe tener mínimo 8 caracteres, una mayúscula, una minúscula, un número y un carácter especial.')
+  if (clave !== String(b.clave2 ?? '')) throw new HttpError(400, 'Las dos contraseñas no son iguales.')
+  let nuevo
+  try {
+    nuevo = await actualizarUsuario(u.id, { usuario: cedula, hash: await hashClave(clave), email, identidad: 'correo', identidadInfo: { ...u.identidadInfo, autorizacion: new Date().toISOString() } })
+  } catch (err) {
+    if (err.status === 409) throw new HttpError(409, 'Esa cédula ya está registrada con otro usuario. Habla con el administrador.')
+    throw err
+  }
+  await mandarEnlace(req, nuevo, email)
+  // la contraseña cambió: sesión nueva
+  res.json({ token: crearToken(nuevo), usuario: publico(nuevo), ...vista(await usuarioPorId(u.id)) })
+}))
+
+router.post('/correo/reenviar', rateLimit({ name: 'id-correo', max: 5, windowSec: 3600 }), h(async (req, res) => {
+  const u = req.user
+  if (estadoDe(u) !== 'correo' || !u.email) throw new HttpError(409, 'No hay un correo por confirmar.')
+  await mandarEnlace(req, u, u.email)
+  res.json({ ok: true })
+}))
+
+// 3) cédula en PDF + lo que el dispositivo encontró: si el número coincide, cómo lo leyó y la cara (recorte + huella)
+router.post('/cedula', rateLimit({ name: 'id-cedula', max: 20, windowSec: 3600 }), h(async (req, res) => {
+  const u = req.user
+  if (!['cedula', 'foto', 'rechazada'].includes(estadoDe(u))) throw new HttpError(409, 'Primero completa los pasos anteriores.')
+  const b = req.body ?? {}
+  const pdf = b64(b.pdf, 3 * 1048576, 'Cédula')
+  if (pdf.subarray(0, 5).toString() !== '%PDF-') throw new HttpError(400, 'La cédula debe ser un archivo PDF.')
+  const cara = b.cara ? b64(b.cara, 400 * 1024, 'Cara de la cédula') : null
+  const huellaCedula = huella(b.huella)
+  await guardarArchivo(u.id, 'cedula_pdf', 'application/pdf', cifrar(pdf))
+  if (cara) await guardarArchivo(u.id, 'cara_cedula', 'image/jpeg', cifrar(cara))
+  const { motivo: _m, ...info } = u.identidadInfo
+  await actualizarUsuario(u.id, {
+    identidad: 'foto',
+    identidadInfo: { ...info, numeroCoincide: b.numeroCoincide === true, metodoLectura: ['texto', 'ocr'].includes(b.metodo) ? b.metodo : 'ninguno', caraEnCedula: Boolean(huellaCedula), huellaCedula: huellaCedula ? cifrarTexto(JSON.stringify(huellaCedula)) : null },
+  })
+  res.json(vista(await usuarioPorId(u.id)))
+}))
+
+// 4) foto de perfil con fondo blanco + su huella facial → se decide
+router.post('/foto', rateLimit({ name: 'id-foto', max: 20, windowSec: 3600 }), h(async (req, res) => {
+  const u = req.user
+  if (estadoDe(u) !== 'foto') throw new HttpError(409, 'Primero carga la cédula.')
+  const b = req.body ?? {}
+  const foto = b64(b.foto, 1.5 * 1048576, 'Foto')
+  if (!(foto[0] === 0xff && foto[1] === 0xd8)) throw new HttpError(400, 'La foto debe ser JPG.')
+  if (b.fondoBlanco !== true) throw new HttpError(400, 'La foto debe tener fondo blanco.')
+  const huellaFoto = huella(b.huella)
+  if (!huellaFoto) throw new HttpError(400, 'No se encontró un rostro en la foto. Toma otra mirando de frente.')
+  await guardarArchivo(u.id, 'foto', 'image/jpeg', cifrar(foto))
+  const info = u.identidadInfo
+  const hc = info.huellaCedula ? JSON.parse(descifrarTexto(info.huellaCedula)) : null
+  const d = distancia(hc, huellaFoto)
+  const motivos = []
+  if (!info.numeroCoincide) motivos.push('no se pudo confirmar el número en el PDF de la cédula')
+  if (d == null) motivos.push('no se encontró la cara en la cédula')
+  else if (d > MISMA_PERSONA) motivos.push('el rostro no se parece lo suficiente al de la cédula')
+  const estado = motivos.length ? 'en_revision' : 'verificada'
+  await actualizarUsuario(u.id, { identidad: estado, identidadInfo: { ...info, distancia: d, fondoBlanco: true, fotoTomada: b.tomada === true, revision: motivos, decidido: new Date().toISOString() } })
+  if (estado === 'verificada') await crearAviso(u.id, { titulo: 'Tu identidad quedó verificada', texto: 'Ya puedes usar la app.', ruta: '/inicio' })
+  else await avisarAdmins({ titulo: `Revisar identidad de ${u.nombre}`, texto: motivos.join('; '), ruta: '/usuarios' })
+  res.json(vista(await usuarioPorId(u.id)))
+}))
+
+router.get('/mi-foto', h(async (req, res) => {
+  const a = await leerArchivo(req.user.id, 'foto')
+  if (!a) return res.status(404).end()
+  res.set('Cache-Control', 'private, no-store').type(a.mime).send(descifrar(a.datos))
+}))
+
+// ---------- administrador ----------
+router.get('/:id/archivo/:tipo', requirePerm('usuarios.admin'), h(async (req, res) => {
+  if (!['cedula_pdf', 'foto', 'cara_cedula'].includes(req.params.tipo)) return res.status(404).end()
+  const a = await leerArchivo(Number(req.params.id), req.params.tipo)
+  if (!a) return res.status(404).end()
+  res.set('Cache-Control', 'private, no-store').type(a.mime).send(descifrar(a.datos))
+}))
+
+router.get('/:id', requirePerm('usuarios.admin'), h(async (req, res) => {
+  const u = await usuarioPorId(Number(req.params.id))
+  if (!u) throw new HttpError(404, 'Esa persona no existe.')
+  const i = u.identidadInfo
+  res.json({ id: u.id, nombre: u.nombre, usuario: u.usuario, email: u.email, estado: estadoDe(u), correoVerificado: i.correoVerificado || null, numeroCoincide: i.numeroCoincide ?? null, metodoLectura: i.metodoLectura || null, caraEnCedula: i.caraEnCedula ?? null, distancia: i.distancia ?? null, umbral: MISMA_PERSONA, revision: i.revision || [], motivo: i.motivo || null })
+}))
+
+// { aprobar: true|false, motivo } — aprobar la identidad o rechazarla (la persona vuelve a cargar la cédula y la foto)
+router.put('/:id/decision', requirePerm('usuarios.admin'), h(async (req, res) => {
+  const u = await usuarioPorId(Number(req.params.id))
+  if (!u) throw new HttpError(404, 'Esa persona no existe.')
+  if (!['en_revision', 'verificada', 'foto', 'rechazada'].includes(estadoDe(u))) throw new HttpError(409, 'Esta persona todavía no ha cargado su cédula y su foto.')
+  const aprobar = req.body?.aprobar === true
+  const motivo = String(req.body?.motivo ?? '').trim().slice(0, 300)
+  if (!aprobar && !motivo) throw new HttpError(400, 'Escribe por qué se rechaza, para que la persona sepa qué corregir.')
+  await actualizarUsuario(u.id, { identidad: aprobar ? 'verificada' : 'rechazada', identidadInfo: { ...u.identidadInfo, motivo: aprobar ? null : motivo, revisadoPor: req.user.id, revisado: new Date().toISOString() } })
+  await crearAviso(u.id, aprobar ? { titulo: 'Tu identidad quedó verificada', texto: 'Ya puedes usar la app.', ruta: '/inicio' } : { titulo: 'Tu identidad fue rechazada', texto: motivo, ruta: '/inicio' })
+  res.json({ ok: true, estado: aprobar ? 'verificada' : 'rechazada' })
+}))
+
+export default router

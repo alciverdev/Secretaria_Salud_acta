@@ -63,7 +63,17 @@ async function usuarioDelToken(token) {
 }
 
 /** Lo que se puede mostrar de una persona (nunca el hash). */
-export const publico = (u) => u && { id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, permisos: permisosDe(u), activo: u.activo, creado: u.creado }
+export const publico = (u) => u && { id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, permisos: permisosDe(u), activo: u.activo, creado: u.creado, email: u.email ?? null, identidad: u.identidad || 'pendiente' }
+
+/** Con «Validación de identidad» aprobada, quien no la ha completado no usa nada más (el administrador no la necesita). */
+export async function requireIdentidad(req, res, next) {
+  try {
+    if (req.user?.rol === 'admin' || req.user?.identidad === 'verificada' || !novedadAprobada(await readContent(), 'identidad-verificacion')) return next()
+    res.status(403).json({ error: 'Primero valida tu identidad.', code: 'IDENTIDAD_PENDIENTE' })
+  } catch (err) {
+    next(err)
+  }
+}
 
 export function requireAuth(req, res, next) {
   const h = String(req.headers.authorization ?? '')

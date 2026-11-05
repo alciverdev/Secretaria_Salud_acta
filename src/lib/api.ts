@@ -31,13 +31,13 @@ export class ApiError extends Error {
 /** Avisa a la app cuando la sesión ya no sirve (para volver a pedir usuario y contraseña). */
 export const SESION_TERMINADA = 'sesion-terminada'
 
-export async function api<T>(ruta: string, { method = 'GET', body }: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(ruta: string, { method = 'GET', body, headers }: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
   const token = leerToken()
   let r: Response
   try {
     r = await fetch(`${API}/api${ruta}`, {
       method,
-      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
@@ -49,4 +49,11 @@ export async function api<T>(ruta: string, { method = 'GET', body }: { method?: 
     throw new ApiError(r.status, data?.error || 'Algo salió mal. Inténtalo de nuevo.', data?.code)
   }
   return data as T
+}
+
+/** Un archivo protegido (con la sesión) como dirección local para mostrarlo en pantalla. */
+export async function archivoLocal(ruta: string): Promise<string | null> {
+  const r = await fetch(`${API}/api${ruta}`, { headers: { authorization: `Bearer ${leerToken()}` } }).catch(() => null)
+  if (!r?.ok) return null
+  return URL.createObjectURL(await r.blob())
 }

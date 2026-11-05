@@ -39,6 +39,8 @@ try {
   run('npm', ['run', 'build'], root, { VITE_API_URL: api })
   // la web lleva la app publicada (public/app): esa carpeta NO va dentro de la app (si no, cada APK cargaría al anterior adentro)
   fs.rmSync(path.join(root, 'dist', 'app'), { recursive: true, force: true })
+  // los modelos de la validación de identidad (~50 MB) tampoco: la app los pide al servidor del cliente solo cuando los usa
+  fs.rmSync(path.join(root, 'dist', 'modelos'), { recursive: true, force: true })
   run('npx', ['cap', 'sync', 'android'])
   run(`"${path.join(android, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew')}"`, ['assembleDebug'], android)
 

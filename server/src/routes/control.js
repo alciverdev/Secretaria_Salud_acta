@@ -4,6 +4,9 @@ import { aplicarBase, aplicarNovedades, aplicarPermisos, estadoNovedades } from 
 import { applyLimits, applyService, limitsState, pauseOf, statusOf } from '../service.js'
 import { hasDevKey, rateLimit } from '../security.js'
 import { readContent, readState, writeContent } from '../store.js'
+import { cifrarTexto } from '../archivos.js'
+import { configCorreo, enviarCorreo } from '../correo.js'
+import { HttpError } from '../security.js'
 
 // Control del desarrollador: lo usa el Centro de control de proyectos para encender o apagar módulos y opciones de ESTA app, aprobar
 // novedades, pausar el servicio y poner topes. Solo responde con la clave del desarrollador (DEV_KEY); nada queda en lo que ve el usuario.
@@ -51,5 +54,42 @@ router.put('/service', change((c, req) => ({ content: applyService(c, req.body),
 
 // { limits: { clave: número | null } }: topes del plan. null quita el tope.
 router.put('/limits', change((c, req) => ({ content: applyLimits(c, req.body?.limits), body: async (n) => ({ limits: await limitsState(n) }) })))
+
+// Correo de la app (modo desarrollador: 4 toques en Ajustes). La contraseña se guarda cifrada y nunca se devuelve.
+router.get('/correo', async (req, res, next) => {
+  try {
+    const c = (await readContent()).devCorreo
+    const activa = await configCorreo()
+    res.json({ host: c?.host ?? '', port: c?.port ?? 587, user: c?.user ?? '', from: c?.from ?? '', tieneClave: Boolean(c?.pass), origen: activa?.origen ?? null })
+  } catch (err) {
+    next(err)
+  }
+})
+
+router.put('/correo', change((c, req) => {
+  const b = req.body ?? {}
+  const host = String(b.host ?? '').trim()
+  if (!host) {
+    const { devCorreo: _x, ...resto } = c
+    return { content: resto, body: () => ({ ok: true, borrado: true }) }
+  }
+  if (!/^[a-z0-9.-]{3,253}$/i.test(host)) throw new HttpError(400, 'Servidor de correo no válido.')
+  const port = Number(b.port)
+  if (![25, 465, 587, 2525].includes(port)) throw new HttpError(400, 'Puerto: 465, 587, 25 o 2525.')
+  const pass = b.pass ? cifrarTexto(String(b.pass)) : c.devCorreo?.pass
+  return { content: { ...c, devCorreo: { host, port, user: String(b.user ?? '').trim().slice(0, 200), from: String(b.from ?? '').trim().slice(0, 200), pass } }, body: () => ({ ok: true }) }
+}))
+
+router.post('/correo/prueba', async (req, res, next) => {
+  try {
+    const para = String(req.body?.para ?? '').trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(para)) throw new HttpError(400, 'Escribe a qué correo enviar la prueba.')
+    await enviarCorreo({ para, asunto: 'Prueba de correo — Secretaría de Salud', texto: 'Si recibes este mensaje, el correo de la app está bien configurado.' })
+    res.json({ ok: true })
+  } catch (err) {
+    if (!err.expose) return next(Object.assign(new Error('No se pudo enviar: ' + String(err.message).slice(0, 200)), { status: 502, expose: true }))
+    next(err)
+  }
+})
 
 export default router

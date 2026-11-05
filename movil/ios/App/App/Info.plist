@@ -64,6 +64,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Para tomar tu foto de perfil al validar tu identidad.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Para marcar en el mapa el punto donde haces la visita.</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>

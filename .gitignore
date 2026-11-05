@@ -32,3 +32,4 @@ documents/
 .vercel
 .env*
 server/descargas/
+public/modelos/

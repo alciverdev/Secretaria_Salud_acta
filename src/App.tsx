@@ -12,6 +12,7 @@ import EntrarEscudo from './pages/EntrarEscudo.tsx'
 import InicioEscudo from './pages/InicioEscudo.tsx'
 import Permisos from './pages/Permisos.tsx'
 import Usuarios from './pages/Usuarios.tsx'
+import ValidarIdentidad from './pages/ValidarIdentidad.tsx'
 import Visitas from './pages/Visitas.tsx'
 
 interface Seccion extends ItemEscudo {
@@ -112,6 +113,8 @@ export default function App() {
   if (conAcceso && cargando) return <main className="grid min-h-dvh place-items-center text-slate-500">Cargando…</main>
   if (conAcceso && !usuario) return escudo ? <EntrarEscudo /> : <Entrar />
   if (conAcceso && entradaAdmin && enEntradaAdmin() && usuario?.rol !== 'admin') return <SoloAdmin />
+  // «Validación de identidad»: quien no la ha terminado (salvo el administrador) solo ve el recorrido para validarse
+  if (conAcceso && usuario && usuario.rol !== 'admin' && novedadAprobada(content, 'identidad-verificacion') && usuario.identidad !== 'verificada') return <ValidarIdentidad />
 
   const secciones = SECCIONES.filter((s) => moduloEncendido(content, s.modulo) && (!s.visible || s.visible(content, usuario)))
   const actual = secciones.find((s) => s.ruta === ruta)

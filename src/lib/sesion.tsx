@@ -11,6 +11,9 @@ export interface Usuario {
   permisos: string[]
   activo: boolean
   creado: string
+  email?: string | null
+  /** validación de identidad: pendiente, correo, cedula, foto, en_revision, verificada, rechazada */
+  identidad?: string
 }
 
 interface Sesion {
@@ -22,9 +25,11 @@ interface Sesion {
   entrar: (usuario: string, clave: string, admin?: boolean) => Promise<void>
   salir: () => void
   renovar: (token: string, u: Usuario) => void
+  /** vuelve a pedir quién soy (después de un cambio, p. ej. la identidad) */
+  refrescar: () => Promise<void>
 }
 
-const Ctx = createContext<Sesion>({ conAcceso: false, usuario: null, cargando: false, entrar: async () => {}, salir: () => {}, renovar: () => {} })
+const Ctx = createContext<Sesion>({ conAcceso: false, usuario: null, cargando: false, entrar: async () => {}, salir: () => {}, renovar: () => {}, refrescar: async () => {} })
 
 export function SesionProvider({ children }: { children: ReactNode }) {
   const { content } = useControl()
@@ -66,7 +71,12 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     setUsuario(u)
   }
 
-  return <Ctx.Provider value={{ conAcceso, usuario, cargando, entrar, salir, renovar }}>{children}</Ctx.Provider>
+  const refrescar = useCallback(async () => {
+    const d = await api<{ usuario: Usuario }>('/session')
+    setUsuario(d.usuario)
+  }, [])
+
+  return <Ctx.Provider value={{ conAcceso, usuario, cargando, entrar, salir, renovar, refrescar }}>{children}</Ctx.Provider>
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
