@@ -10,6 +10,9 @@ import usuariosRoutes from './routes/usuarios.js'
 import permisosRoutes from './routes/permisos.js'
 import identidadRoutes from './routes/identidad.js'
 import avisosRoutes from './routes/avisos.js'
+import componentesRoutes from './routes/componentes.js'
+import perfilRoutes from './routes/perfil.js'
+import actasRoutes from './routes/actas.js'
 import visitasRoutes from './routes/visitas.js'
 import { asegurarAdmin } from './auth.js'
 import { ensureDatosReady } from './datos.js'
@@ -29,7 +32,8 @@ app.use(cors(corsOptions))
 // la cédula en PDF y la foto llegan en el cuerpo: solo esas dos rutas aceptan hasta 6 MB; todo lo demás, 100 KB
 const conArchivos = express.json({ limit: '6mb' })
 const normal = express.json({ limit: '100kb' })
-app.use((req, res, next) => (req.method === 'POST' && /^\/api\/identidad\/(cedula|foto)$/.test(req.path) ? conArchivos : normal)(req, res, next))
+const grande = (req) => (req.method === 'POST' && /^\/api\/identidad\/(cedula|foto)$/.test(req.path)) || (['PUT', 'POST'].includes(req.method) && /^\/api\/(actas(\/|$)|perfil\/firma$)/.test(req.path))
+app.use((req, res, next) => (grande(req) ? conArchivos : normal)(req, res, next))
 app.use(pauseGuard) // app en pausa por el proveedor: todo responde 503 salvo el aviso y su control
 
 app.get('/api/health', (req, res) => res.json({ ok: true }))
@@ -40,6 +44,9 @@ app.use('/api/usuarios', usuariosRoutes)
 app.use('/api/permisos', permisosRoutes)
 app.use('/api/identidad', identidadRoutes)
 app.use('/api/avisos', avisosRoutes)
+app.use('/api/componentes', componentesRoutes)
+app.use('/api/perfil', perfilRoutes)
+app.use('/api/actas', actasRoutes)
 app.use('/api/visitas', visitasRoutes)
 
 // Descarga directa de la app móvil (APK) por internet: archivos de la carpeta server/descargas (o DESCARGAS_DIR). Solo .apk/.aab con nombre simple.

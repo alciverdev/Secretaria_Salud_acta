@@ -12,7 +12,7 @@
     "android": "npm run cap:sync && cap open android",
     "ios": "npm run cap:sync && cap open ios",
     "server": "node --watch server/src/index.js",
-    "test": "node --test test/control.test.js test/api.test.js test/usuarios-visitas.test.js test/identidad.test.js",
+    "test": "node --test --test-timeout=60000 test/control.test.js test/api.test.js test/usuarios-visitas.test.js test/identidad.test.js test/actas.test.js",
     "apk": "node scripts/build-movil.mjs",
     "modelos": "node scripts/modelos.mjs"
   },
@@ -30,6 +30,7 @@
     "lucide-react": "^0.468.0",
     "nodemailer": "^6.9.16",
     "pdfjs-dist": "^4.10.38",
+    "pdfkit": "^0.15.2",
     "pg": "^8.13.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 import ModoDesarrollador from '../components/ModoDesarrollador.tsx'
+import MiFirma from '../components/MiFirma.tsx'
 import { novedadAprobada } from '../../shared/control.js'
 import { api } from '../lib/api.ts'
 import { useControl } from '../lib/control.tsx'
@@ -15,6 +16,8 @@ export default function Ajustes() {
   const ajustes = novedadAprobada(content, 'diseno-ajustes')
   // «Modo desarrollador» (interna): 4 toques seguidos en el título lo abren (pide la clave del desarrollador)
   const conModoDev = novedadAprobada(content, 'modo-desarrollador')
+  // «Mi firma»: la firma y los datos con que se firman las actas
+  const conFirma = novedadAprobada(content, 'firma-usuario')
   const [modoDev, setModoDev] = useState(false)
   const toques = useRef<number[]>([])
   const tocarTitulo = () => {
@@ -74,6 +77,8 @@ export default function Ajustes() {
           </form>
         </section>
       )}
+
+      {usuario && conFirma && <MiFirma />}
 
       {!ajustes && disponibles.length > 0 && (
         <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">

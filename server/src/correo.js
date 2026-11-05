@@ -16,7 +16,7 @@ export async function configCorreo() {
   return null
 }
 
-export async function enviarCorreo({ para, asunto, texto, html }) {
+export async function enviarCorreo({ para, copia, asunto, texto, html, adjuntos }) {
   const simulado = process.env.CORREO_SIMULADO
   if (simulado) {
     let lista = []
@@ -25,7 +25,7 @@ export async function enviarCorreo({ para, asunto, texto, html }) {
     } catch {
       /* primero */
     }
-    lista.push({ para, asunto, texto, at: new Date().toISOString() })
+    lista.push({ para, copia: copia ?? null, asunto, texto, adjuntos: (adjuntos ?? []).map((a) => ({ nombre: a.filename, bytes: a.content.length, inicio: a.content.subarray(0, 5).toString() })), at: new Date().toISOString() })
     fs.mkdirSync(path.dirname(simulado), { recursive: true })
     fs.writeFileSync(simulado, JSON.stringify(lista, null, 2))
     return
@@ -33,5 +33,5 @@ export async function enviarCorreo({ para, asunto, texto, html }) {
   const c = await configCorreo()
   if (!c) throw Object.assign(new Error('El correo de la app no está configurado. Avísale al proveedor.'), { status: 503, expose: true, code: 'NO_MAIL' })
   const t = nodemailer.createTransport({ host: c.host, port: c.port, secure: c.port === 465, auth: c.user ? { user: c.user, pass: c.pass } : undefined, connectionTimeout: 15000 })
-  await t.sendMail({ from: c.from, to: para, subject: asunto, text: texto, html })
+  await t.sendMail({ from: c.from, to: para, cc: copia, subject: asunto, text: texto, html, attachments: adjuntos })
 }

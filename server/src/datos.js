@@ -35,6 +35,18 @@ export function ensureDatosReady() {
       id serial PRIMARY KEY, user_id int NOT NULL REFERENCES app_users(id), titulo text NOT NULL, texto text NOT NULL DEFAULT '',
       ruta text, leido_at timestamptz, creado timestamptz NOT NULL DEFAULT now())`)
     await db.query('CREATE INDEX IF NOT EXISTS app_avisos_user ON app_avisos (user_id, creado DESC)')
+    // actas digitales: componentes, consecutivos y actas (solo se agrega)
+    await db.query(`CREATE TABLE IF NOT EXISTS app_componentes (
+      id serial PRIMARY KEY, nombre text NOT NULL, sigla text NOT NULL UNIQUE, activo boolean NOT NULL DEFAULT true, creado timestamptz NOT NULL DEFAULT now())`)
+    await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS componente_id int REFERENCES app_componentes(id)')
+    await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS perfil jsonb NOT NULL DEFAULT '{}'")
+    await db.query(`CREATE TABLE IF NOT EXISTS app_consecutivos (
+      componente_id int NOT NULL REFERENCES app_componentes(id), anio int NOT NULL, ultimo int NOT NULL, PRIMARY KEY (componente_id, anio))`)
+    await db.query(`CREATE TABLE IF NOT EXISTS app_actas (
+      id serial PRIMARY KEY, tipo text NOT NULL, estado text NOT NULL DEFAULT 'borrador', numero text UNIQUE, componente_id int REFERENCES app_componentes(id),
+      user_id int NOT NULL REFERENCES app_users(id), datos jsonb NOT NULL DEFAULT '{}', creado timestamptz NOT NULL DEFAULT now(),
+      actualizado timestamptz NOT NULL DEFAULT now(), finalizado timestamptz, envios jsonb NOT NULL DEFAULT '[]')`)
+    await db.query('CREATE INDEX IF NOT EXISTS app_actas_user ON app_actas (user_id, actualizado DESC)')
   })()
   return ready
 }
@@ -66,6 +78,8 @@ const fila = (r) =>
     email: r.email || null,
     identidad: r.identidad || null,
     identidadInfo: r.identidad_info && typeof r.identidad_info === 'object' ? r.identidad_info : {},
+    componenteId: r.componente_id ?? null,
+    perfil: r.perfil && typeof r.perfil === 'object' ? r.perfil : {},
   }
 const visita = (r) => r && { id: r.id, userId: r.user_id, nombre: r.nombre, tipo: r.tipo, establecimiento: r.establecimiento || null, nota: r.nota || '', lat: Number(r.lat), lng: Number(r.lng), precision: r.precision == null ? null : Number(r.precision), at: new Date(r.at).toISOString() }
 
@@ -110,12 +124,12 @@ export async function actualizarUsuario(id, patch) {
   const db = await pg()
   // identidadInfo se guarda en la columna identidad_info
   const campos = Object.entries(patch)
-    .map(([k, v]) => [k === 'identidadInfo' ? 'identidad_info' : k, v])
-    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info'].includes(k) && v !== undefined)
+    .map(([k, v]) => [k === 'identidadInfo' ? 'identidad_info' : k === 'componenteId' ? 'componente_id' : k, v])
+    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'perfil'].includes(k) && v !== undefined)
   if (!campos.length) return usuarioPorId(id)
   if (db) {
     const sets = campos.map(([k], i) => `${k} = $${i + 2}`)
-    const vals = campos.map(([k, v]) => (k === 'permisos' || k === 'identidad_info' ? JSON.stringify(v) : v))
+    const vals = campos.map(([k, v]) => (k === 'permisos' || k === 'identidad_info' || k === 'perfil' ? JSON.stringify(v) : v))
     try {
       const { rows } = await db.query(`UPDATE app_users SET ${sets.join(', ')}, actualizado = now() WHERE id = $1 RETURNING *`, [id, ...vals])
       return fila(rows[0])
@@ -195,6 +209,17 @@ export async function leerArchivo(userId, tipo) {
   return a ? { mime: a.mime, datos: Buffer.from(a.datos, 'base64') } : null
 }
 
+export async function borrarArchivo(userId, tipo) {
+  const db = await pg()
+  if (db) {
+    await db.query('DELETE FROM app_archivos WHERE user_id = $1 AND tipo = $2', [userId, tipo])
+    return
+  }
+  const d = leer()
+  if (d.archivos) delete d.archivos[`${userId}:${tipo}`]
+  escribir(d)
+}
+
 // ---------- avisos (la campana de notificaciones) ----------
 const aviso = (r) => r && { id: r.id, titulo: r.titulo, texto: r.texto || '', ruta: r.ruta || null, leido: Boolean(r.leido_at), creado: new Date(r.creado).toISOString() }
 
@@ -232,4 +257,185 @@ export async function marcarAvisosLeidos(userId) {
   const d = leer()
   for (const a of d.avisos ?? []) if (a.user_id === userId && !a.leido_at) a.leido_at = new Date().toISOString()
   escribir(d)
+}
+
+// ---------- componentes (Salud Ambiental = SA…) ----------
+const componente = (r) => r && { id: r.id, nombre: r.nombre, sigla: r.sigla, activo: r.activo !== false, creado: new Date(r.creado).toISOString() }
+
+export async function listarComponentes() {
+  const db = await pg()
+  const rows = db ? (await db.query('SELECT * FROM app_componentes ORDER BY nombre')).rows : (leer().componentes ?? []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre))
+  return rows.map(componente)
+}
+
+export async function componentePorId(id) {
+  const db = await pg()
+  return componente(db ? (await db.query('SELECT * FROM app_componentes WHERE id = $1', [id])).rows[0] : (leer().componentes ?? []).find((c) => c.id === id))
+}
+
+export async function crearComponente({ nombre, sigla }) {
+  const db = await pg()
+  if (db) {
+    try {
+      return componente((await db.query('INSERT INTO app_componentes (nombre, sigla) VALUES ($1, $2) RETURNING *', [nombre, sigla])).rows[0])
+    } catch (err) {
+      if (err.code === '23505') throw new HttpError(409, `Ya hay un componente con la sigla «${sigla}».`)
+      throw err
+    }
+  }
+  const d = leer()
+  d.componentes = d.componentes ?? []
+  if (d.componentes.some((c) => c.sigla === sigla)) throw new HttpError(409, `Ya hay un componente con la sigla «${sigla}».`)
+  d.seq.componentes = (d.seq.componentes ?? 0) + 1
+  const c = { id: d.seq.componentes, nombre, sigla, activo: true, creado: new Date().toISOString() }
+  d.componentes.push(c)
+  escribir(d)
+  return componente(c)
+}
+
+export async function actualizarComponente(id, patch) {
+  const db = await pg()
+  const campos = Object.entries(patch).filter(([k, v]) => ['nombre', 'sigla', 'activo'].includes(k) && v !== undefined)
+  if (!campos.length) return componentePorId(id)
+  if (db) {
+    try {
+      const sets = campos.map(([k], i) => `${k} = $${i + 2}`).join(', ')
+      const { rows } = await db.query(`UPDATE app_componentes SET ${sets} WHERE id = $1 RETURNING *`, [id, ...campos.map(([, v]) => v)])
+      return componente(rows[0])
+    } catch (err) {
+      if (err.code === '23505') throw new HttpError(409, 'Ya hay un componente con esa sigla.')
+      throw err
+    }
+  }
+  const d = leer()
+  const c = (d.componentes ?? []).find((x) => x.id === id)
+  if (!c) return null
+  const nuevo = Object.fromEntries(campos)
+  if (nuevo.sigla && d.componentes.some((x) => x.id !== id && x.sigla === nuevo.sigla)) throw new HttpError(409, 'Ya hay un componente con esa sigla.')
+  Object.assign(c, nuevo)
+  escribir(d)
+  return componente(c)
+}
+
+// ---------- actas ----------
+const acta = (r) =>
+  r && {
+    id: r.id,
+    tipo: r.tipo,
+    estado: r.estado,
+    numero: r.numero ?? null,
+    componenteId: r.componente_id ?? null,
+    userId: r.user_id,
+    datos: r.datos && typeof r.datos === 'object' ? r.datos : {},
+    creado: new Date(r.creado).toISOString(),
+    actualizado: new Date(r.actualizado).toISOString(),
+    finalizadoEn: r.finalizado ? new Date(r.finalizado).toISOString() : null,
+    envios: Array.isArray(r.envios) ? r.envios : [],
+  }
+
+export async function crearActa({ tipo, userId, componenteId, datos }) {
+  const db = await pg()
+  if (db) return acta((await db.query('INSERT INTO app_actas (tipo, user_id, componente_id, datos) VALUES ($1, $2, $3, $4) RETURNING *', [tipo, userId, componenteId, JSON.stringify(datos)])).rows[0])
+  const d = leer()
+  d.seq.actas = (d.seq.actas ?? 0) + 1
+  const ahora = new Date().toISOString()
+  const r = { id: d.seq.actas, tipo, estado: 'borrador', numero: null, componente_id: componenteId, user_id: userId, datos, creado: ahora, actualizado: ahora, finalizado: null, envios: [] }
+  d.actas = [...(d.actas ?? []), r]
+  escribir(d)
+  return acta(r)
+}
+
+export async function actaPorId(id) {
+  const db = await pg()
+  return acta(db ? (await db.query('SELECT * FROM app_actas WHERE id = $1', [id])).rows[0] : (leer().actas ?? []).find((a) => a.id === id))
+}
+
+/** Más recientes primero. userId: solo las de esa persona. */
+export async function listarActas({ userId } = {}) {
+  const db = await pg()
+  const rows = db
+    ? (await db.query(`SELECT * FROM app_actas ${userId ? 'WHERE user_id = $1' : ''} ORDER BY actualizado DESC, id DESC LIMIT 500`, userId ? [userId] : [])).rows
+    : (leer().actas ?? []).filter((a) => !userId || a.user_id === userId).sort((a, b) => (a.actualizado < b.actualizado ? 1 : -1))
+  return rows.map(acta)
+}
+
+export async function guardarDatosActa(id, datos) {
+  const db = await pg()
+  if (db) return acta((await db.query("UPDATE app_actas SET datos = $2, actualizado = now() WHERE id = $1 AND estado = 'borrador' RETURNING *", [id, JSON.stringify(datos)])).rows[0])
+  const d = leer()
+  const a = (d.actas ?? []).find((x) => x.id === id && x.estado === 'borrador')
+  if (!a) return null
+  a.datos = datos
+  a.actualizado = new Date().toISOString()
+  escribir(d)
+  return acta(a)
+}
+
+/**
+ * Finaliza el acta y le asigna el siguiente número de su componente y año: SSD-SIGLA-AÑO-#.
+ * El consecutivo es de todo el componente (lo comparten sus funcionarios) y nunca se repite: en Postgres se toma con una sola sentencia
+ * atómica dentro de una transacción (si algo falla, el número no se gasta).
+ */
+export async function finalizarActa(id, { anio, numerar, datos }) {
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const a = (await cli.query("SELECT * FROM app_actas WHERE id = $1 AND estado = 'borrador' FOR UPDATE", [id])).rows[0]
+      if (!a) throw new HttpError(409, 'Esta acta ya se finalizó.')
+      const sigla = (await cli.query('SELECT sigla FROM app_componentes WHERE id = $1', [a.componente_id])).rows[0]?.sigla
+      if (!sigla) throw new HttpError(409, 'El componente del acta ya no existe.')
+      const n = (
+        await cli.query(
+          'INSERT INTO app_consecutivos (componente_id, anio, ultimo) VALUES ($1, $2, 1) ON CONFLICT (componente_id, anio) DO UPDATE SET ultimo = app_consecutivos.ultimo + 1 RETURNING ultimo',
+          [a.componente_id, anio],
+        )
+      ).rows[0].ultimo
+      const { rows } = await cli.query("UPDATE app_actas SET estado = 'finalizada', numero = $2, datos = $3, finalizado = now(), actualizado = now() WHERE id = $1 RETURNING *", [id, numerar(sigla, anio, n), JSON.stringify(datos)])
+      await cli.query('COMMIT')
+      return acta(rows[0])
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  const a = (d.actas ?? []).find((x) => x.id === id && x.estado === 'borrador')
+  if (!a) throw new HttpError(409, 'Esta acta ya se finalizó.')
+  const sigla = (d.componentes ?? []).find((c) => c.id === a.componente_id)?.sigla
+  if (!sigla) throw new HttpError(409, 'El componente del acta ya no existe.')
+  d.consecutivos = d.consecutivos ?? {}
+  const clave = `${a.componente_id}:${anio}`
+  d.consecutivos[clave] = (d.consecutivos[clave] ?? 0) + 1
+  const ahora = new Date().toISOString()
+  Object.assign(a, { estado: 'finalizada', numero: numerar(sigla, anio, d.consecutivos[clave]), datos, finalizado: ahora, actualizado: ahora })
+  escribir(d)
+  return acta(a)
+}
+
+export async function registrarEnvio(id, envio) {
+  const db = await pg()
+  if (db) {
+    await db.query('UPDATE app_actas SET envios = envios || $2::jsonb WHERE id = $1', [id, JSON.stringify([envio])])
+    return
+  }
+  const d = leer()
+  const a = (d.actas ?? []).find((x) => x.id === id)
+  if (a) {
+    a.envios = [...(a.envios ?? []), envio]
+    escribir(d)
+  }
+}
+
+export async function borrarBorrador(id) {
+  const db = await pg()
+  if (db) return (await db.query("DELETE FROM app_actas WHERE id = $1 AND estado = 'borrador'", [id])).rowCount > 0
+  const d = leer()
+  const antes = (d.actas ?? []).length
+  d.actas = (d.actas ?? []).filter((a) => !(a.id === id && a.estado === 'borrador'))
+  escribir(d)
+  return d.actas.length < antes
 }

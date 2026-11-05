@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { FilePlus2, FileText, House, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
+import { FilePlus2, FileText, House, Layers, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
 import { moduloEncendido, novedadAprobada, type Content } from '../shared/control.js'
 import Layout from './components/Layout'
 import LayoutEscudo, { type ItemEscudo } from './components/LayoutEscudo.tsx'
@@ -11,6 +11,9 @@ import Entrar from './pages/Entrar.tsx'
 import EntrarEscudo from './pages/EntrarEscudo.tsx'
 import InicioEscudo from './pages/InicioEscudo.tsx'
 import Permisos from './pages/Permisos.tsx'
+import Componentes from './pages/Componentes.tsx'
+import ActasDigitales, { ElegirFormato } from './pages/ActasDigitales.tsx'
+import EditorActa from './pages/EditorActa.tsx'
 import Usuarios from './pages/Usuarios.tsx'
 import ValidarIdentidad from './pages/ValidarIdentidad.tsx'
 import Visitas from './pages/Visitas.tsx'
@@ -58,6 +61,7 @@ const SECCIONES: Seccion[] = [
   { ruta: '/nueva', modulo: 'nueva', grupo: 'campo', label: 'Nueva acta', icon: '➕', Icono: FilePlus2, desc: 'Diligenciar un acta nueva.', pagina: () => <p className="text-slate-600">Crear actas: próximamente.</p> },
   { ruta: '/actas', modulo: 'actas', grupo: 'documentos', label: 'Actas', icon: '📄', Icono: FileText, desc: 'Consultar las actas registradas.', pagina: () => <Actas /> },
   { ruta: '/usuarios', modulo: 'usuarios', grupo: 'admin', label: 'Usuarios', icon: '👥', Icono: Users, desc: 'Crear usuarios y darles permisos.', visible: (c, u) => novedadAprobada(c, 'usuarios-acceso') && puede(u, 'usuarios.admin'), pagina: () => <Usuarios /> },
+  { ruta: '/componentes', modulo: 'componentes', grupo: 'admin', label: 'Componentes', icon: '🧩', Icono: Layers, desc: 'Componentes y la sigla del número de las actas.', visible: (c, u) => novedadAprobada(c, 'componentes') && puede(u, 'usuarios.admin'), pagina: () => <Componentes /> },
   { ruta: '/permisos', modulo: 'permisos', grupo: 'admin', label: 'Permisos', icon: '🔐', Icono: ShieldCheck, desc: 'Qué puede hacer cada persona.', visible: (c, u) => novedadAprobada(c, 'permisos-modulo') && puede(u, 'usuarios.admin'), pagina: () => <Permisos /> },
   { ruta: '/ajustes', modulo: 'ajustes', grupo: 'admin', label: 'Ajustes', icon: '⚙️', Icono: Settings, desc: 'Tu cuenta, contraseña y guías.', pagina: () => <Ajustes /> },
 ]
@@ -117,12 +121,17 @@ export default function App() {
   if (conAcceso && usuario && usuario.rol !== 'admin' && novedadAprobada(content, 'identidad-verificacion') && usuario.identidad !== 'verificada') return <ValidarIdentidad />
 
   const secciones = SECCIONES.filter((s) => moduloEncendido(content, s.modulo) && (!s.visible || s.visible(content, usuario)))
-  const actual = secciones.find((s) => s.ruta === ruta)
+  const actual = secciones.find((s) => ruta === s.ruta || ruta.startsWith(s.ruta + '/'))
+  // «Actas digitales»: la lista, el editor de cada acta (#/actas/12) y «Nueva acta» con los formatos reales
+  const digitales = novedadAprobada(content, 'actas-digitales')
+  const idActa = Number(ruta.split('/')[2])
+  const paginaDe = (s: Seccion) =>
+    digitales && s.ruta === '/actas' ? (idActa ? <EditorActa key={idActa} id={idActa} /> : <ActasDigitales />) : digitales && s.ruta === '/nueva' ? <ElegirFormato /> : s.pagina()
   // una ruta que no existe para esta persona lleva a su primera sección; se espera a saber del servidor qué está aprobado (si no, /admin caería en Inicio)
   if (listo && !actual && secciones[0]) queueMicrotask(() => navegar(secciones[0].ruta))
 
   if (escudo) {
-    const pagina = actual?.ruta === '/inicio' ? <InicioEscudo accesos={secciones.filter((s) => s.grupo !== 'inicio').map((s) => ({ ...s, desc: descDe(s, content) }))}conVisitas={visitasVisible(content, usuario) && puede(usuario, 'visitas.registrar')} /> : actual?.pagina()
+    const pagina = actual?.ruta === '/inicio' ? <InicioEscudo accesos={secciones.filter((s) => s.grupo !== 'inicio').map((s) => ({ ...s, desc: descDe(s, content) }))}conVisitas={visitasVisible(content, usuario) && puede(usuario, 'visitas.registrar')} /> : actual && paginaDe(actual)
     return (
       <LayoutEscudo items={secciones} ruta={ruta}>
         {pagina ?? null}
@@ -131,7 +140,7 @@ export default function App() {
   }
   return (
     <Layout items={secciones} ruta={ruta}>
-      {actual ? actual.pagina() : null}
+      {actual ? paginaDe(actual) : null}
     </Layout>
   )
 }

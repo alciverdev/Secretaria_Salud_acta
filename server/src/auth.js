@@ -63,7 +63,7 @@ async function usuarioDelToken(token) {
 }
 
 /** Lo que se puede mostrar de una persona (nunca el hash). */
-export const publico = (u) => u && { id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, permisos: permisosDe(u), activo: u.activo, creado: u.creado, email: u.email ?? null, identidad: u.identidad || 'pendiente' }
+export const publico = (u) => u && { id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, permisos: permisosDe(u), activo: u.activo, creado: u.creado, email: u.email ?? null, identidad: u.identidad || 'pendiente', componenteId: u.componenteId ?? null }
 
 /** Con «Validación de identidad» aprobada, quien no la ha completado no usa nada más (el administrador no la necesita). */
 export async function requireIdentidad(req, res, next) {
