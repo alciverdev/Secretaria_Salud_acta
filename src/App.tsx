@@ -1,15 +1,16 @@
 import { useEffect, type ReactNode } from 'react'
-import { FilePlus2, FileText, House, MapPin, Settings, Users } from 'lucide-react'
+import { FilePlus2, FileText, House, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
 import { moduloEncendido, novedadAprobada, type Content } from '../shared/control.js'
 import Layout from './components/Layout'
 import LayoutEscudo, { type ItemEscudo } from './components/LayoutEscudo.tsx'
 import { useControl } from './lib/control.tsx'
-import { enEntradaAdmin, navegar, useRuta } from './lib/ruta.ts'
+import { configurarEntradaAdmin, enEntradaAdmin, navegar, useRuta } from './lib/ruta.ts'
 import { puede, useSesion, type Usuario } from './lib/sesion.tsx'
 import Ajustes from './pages/Ajustes.tsx'
 import Entrar from './pages/Entrar.tsx'
 import EntrarEscudo from './pages/EntrarEscudo.tsx'
 import InicioEscudo from './pages/InicioEscudo.tsx'
+import Permisos from './pages/Permisos.tsx'
 import Usuarios from './pages/Usuarios.tsx'
 import Visitas from './pages/Visitas.tsx'
 
@@ -56,8 +57,16 @@ const SECCIONES: Seccion[] = [
   { ruta: '/nueva', modulo: 'nueva', grupo: 'campo', label: 'Nueva acta', icon: '➕', Icono: FilePlus2, desc: 'Diligenciar un acta nueva.', pagina: () => <p className="text-slate-600">Crear actas: próximamente.</p> },
   { ruta: '/actas', modulo: 'actas', grupo: 'documentos', label: 'Actas', icon: '📄', Icono: FileText, desc: 'Consultar las actas registradas.', pagina: () => <Actas /> },
   { ruta: '/usuarios', modulo: 'usuarios', grupo: 'admin', label: 'Usuarios', icon: '👥', Icono: Users, desc: 'Crear usuarios y darles permisos.', visible: (c, u) => novedadAprobada(c, 'usuarios-acceso') && puede(u, 'usuarios.admin'), pagina: () => <Usuarios /> },
-  { ruta: '/ajustes', modulo: 'ajustes', grupo: 'admin', label: 'Ajustes', icon: '⚙️', Icono: Settings, desc: 'Tu cuenta y tu contraseña.', pagina: () => <Ajustes /> },
+  { ruta: '/permisos', modulo: 'permisos', grupo: 'admin', label: 'Permisos', icon: '🔐', Icono: ShieldCheck, desc: 'Qué puede hacer cada persona.', visible: (c, u) => novedadAprobada(c, 'permisos-modulo') && puede(u, 'usuarios.admin'), pagina: () => <Permisos /> },
+  { ruta: '/ajustes', modulo: 'ajustes', grupo: 'admin', label: 'Ajustes', icon: '⚙️', Icono: Settings, desc: 'Tu cuenta, contraseña y guías.', pagina: () => <Ajustes /> },
 ]
+
+/** La descripción de cada acceso del inicio según lo aprobado (con Permisos aparte, Usuarios ya no da permisos; con «?», la guía no está en Ajustes). */
+const descDe = (s: Seccion, c: Content) => {
+  if (s.ruta === '/usuarios' && novedadAprobada(c, 'permisos-modulo')) return 'Crear personas, desactivarlas o darles contraseña nueva.'
+  if (s.ruta === '/ajustes' && novedadAprobada(c, 'diseno-ajustes')) return 'Tu cuenta y tu contraseña.'
+  return s.desc
+}
 
 /** Alguien que no es administrador abrió /admin con su sesión ya iniciada. */
 function SoloAdmin() {
@@ -79,8 +88,12 @@ function SoloAdmin() {
 export default function App() {
   const { content, listo } = useControl()
   const { conAcceso, usuario, cargando } = useSesion()
+  // «Entrada propia del administrador»: /admin abre el panel y es solo para él (antes de leer la ruta)
+  const entradaAdmin = novedadAprobada(content, 'admin-entrada-propia')
+  configurarEntradaAdmin(entradaAdmin)
   const ruta = useRuta()
   const escudo = novedadAprobada(content, 'diseno-escudo')
+  const ajustes = novedadAprobada(content, 'diseno-ajustes')
 
   // el diseño con el escudo cambia los colores y la letra de toda la app (ver index.css)
   useEffect(() => {
@@ -88,10 +101,17 @@ export default function App() {
     else delete document.documentElement.dataset.diseno
   }, [escudo])
 
+  // «Ajustes al diseño»: el escudo en la pestaña del navegador y la barra del celular en verde
+  useEffect(() => {
+    document.querySelector<HTMLLinkElement>('link[rel=icon]')?.setAttribute('href', ajustes ? '/favicon.png' : '/favicon.svg')
+    document.querySelector<HTMLLinkElement>('link[rel=icon]')?.setAttribute('type', ajustes ? 'image/png' : 'image/svg+xml')
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', ajustes ? '#0b4a2a' : '#0369a1')
+  }, [ajustes])
+
   // Con «Usuarios y contraseñas» aprobada en el Centro, nada se ve sin entrar.
   if (conAcceso && cargando) return <main className="grid min-h-dvh place-items-center text-slate-500">Cargando…</main>
   if (conAcceso && !usuario) return escudo ? <EntrarEscudo /> : <Entrar />
-  if (conAcceso && enEntradaAdmin() && usuario?.rol !== 'admin') return <SoloAdmin />
+  if (conAcceso && entradaAdmin && enEntradaAdmin() && usuario?.rol !== 'admin') return <SoloAdmin />
 
   const secciones = SECCIONES.filter((s) => moduloEncendido(content, s.modulo) && (!s.visible || s.visible(content, usuario)))
   const actual = secciones.find((s) => s.ruta === ruta)
@@ -99,7 +119,7 @@ export default function App() {
   if (listo && !actual && secciones[0]) queueMicrotask(() => navegar(secciones[0].ruta))
 
   if (escudo) {
-    const pagina = actual?.ruta === '/inicio' ? <InicioEscudo accesos={secciones.filter((s) => s.grupo !== 'inicio')} conVisitas={visitasVisible(content, usuario) && puede(usuario, 'visitas.registrar')} /> : actual?.pagina()
+    const pagina = actual?.ruta === '/inicio' ? <InicioEscudo accesos={secciones.filter((s) => s.grupo !== 'inicio').map((s) => ({ ...s, desc: descDe(s, content) }))}conVisitas={visitasVisible(content, usuario) && puede(usuario, 'visitas.registrar')} /> : actual?.pagina()
     return (
       <LayoutEscudo items={secciones} ruta={ruta}>
         {pagina ?? null}

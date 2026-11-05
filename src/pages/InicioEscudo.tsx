@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, MapPinned } from 'lucide-react'
+import { ArrowRight, MapPinned, Smartphone } from 'lucide-react'
 import { fechaCO } from '../../shared/visitas.js'
+import DescargarApk from '../components/DescargarApk.tsx'
 import type { ItemEscudo } from '../components/LayoutEscudo.tsx'
 import { api } from '../lib/api.ts'
+import { useNovedad } from '../lib/novedad.ts'
 import { useSesion } from '../lib/sesion.tsx'
 
 export interface Acceso extends ItemEscudo {
@@ -19,6 +21,7 @@ const fechaLarga = () => {
 /** Inicio con el escudo: saludo, accesos rápidos a lo que la persona tiene y resumen de sus visitas. */
 export default function InicioEscudo({ accesos, conVisitas }: { accesos: Acceso[]; conVisitas: boolean }) {
   const { usuario } = useSesion()
+  const lineas = useNovedad('diseno-ajustes')
   const h = horaCO()
   const saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'
   const [resumen, setResumen] = useState<{ hoy: number; total: number; ultima: string | null } | null>(null)
@@ -65,25 +68,36 @@ export default function InicioEscudo({ accesos, conVisitas }: { accesos: Acceso[
         )}
       </section>
 
+      {/* En el celular (web) la app se ofrece aquí a todos; en escritorio está en la barra lateral */}
+      {lineas && <DescargarApk className="min-h-14 rounded-2xl bg-escudo-verde-oscuro px-4 md:hidden" icono={<Smartphone aria-hidden className="size-6 text-escudo-amarillo" />} />}
+
       <section data-guia="inicio-acciones" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {principal && (
           <a href={`#${principal.ruta}`} className="group relative overflow-hidden rounded-3xl bg-escudo-amarillo p-6 text-escudo-noche shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl sm:col-span-2 lg:col-span-1 lg:row-span-2">
-            <span aria-hidden className="grid size-14 place-items-center rounded-2xl bg-escudo-noche text-escudo-amarillo">
-              <MapPinned className="size-7" strokeWidth={2} />
-            </span>
+            {lineas ? (
+              <span aria-hidden className="grid size-14 place-items-center rounded-2xl bg-escudo-noche text-escudo-amarillo">
+                <MapPinned className="size-7" strokeWidth={2} />
+              </span>
+            ) : (
+              <span aria-hidden className="text-4xl">📍</span>
+            )}
             <h3 className="mt-3 text-2xl font-extrabold">Registrar visita</h3>
-            <p className="mt-1 text-escudo-noche/80">Marca en el mapa dónde estás y qué tipo de visita hiciste. Queda con tu nombre, la fecha y la hora.</p>
+            <p className="mt-1 text-escudo-noche/80">Marca en el mapa dónde estás y qué tipo de visita hiciste. {lineas ? 'Queda con tu nombre, la fecha y la hora.' : 'Queda con tu nombre y la hora de Colombia.'}</p>
             <span className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-escudo-noche px-5 font-bold text-escudo-amarillo">
               Ir al mapa
-              <ArrowRight aria-hidden className="size-4 transition group-hover:translate-x-0.5" />
+              {lineas ? <ArrowRight aria-hidden className="size-4 transition group-hover:translate-x-0.5" /> : '→'}
             </span>
           </a>
         )}
         {otros.map((a) => (
           <a key={a.ruta} href={`#${a.ruta}`} className="group flex items-start gap-4 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5 transition hover:-translate-y-0.5 hover:shadow-md">
-            <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl bg-escudo-verde-oscuro text-escudo-amarillo">
-              <a.Icono className="size-6" strokeWidth={2} />
-            </span>
+            {lineas ? (
+              <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl bg-escudo-verde-oscuro text-escudo-amarillo">
+                <a.Icono className="size-6" strokeWidth={2} />
+              </span>
+            ) : (
+              <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl bg-sky-50 text-2xl">{a.icon}</span>
+            )}
             <span>
               <span className="block font-bold text-escudo-verde-oscuro">{a.label}</span>
               <span className="block text-sm text-slate-600">{a.desc}</span>

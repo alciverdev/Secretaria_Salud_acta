@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { permisosDe } from '../../shared/visitas.js'
 import { actualizarUsuario, crearUsuario, listarUsuarios, usuarioPorId, usuarioPorNombre } from './datos.js'
 import { HttpError } from './security.js'
+import { novedadAprobada } from '../../shared/control.js'
 import { readContent, writeContent } from './store.js'
 
 // Contraseñas (scrypt, con sal) y sesiones firmadas con JWT_SECRET. La sesión dura 30 días y deja de servir si la persona cambia de contraseña
@@ -94,6 +95,14 @@ export async function asegurarAdmin() {
     return
   }
   const content = await readContent()
+  // sin la novedad «Administrador desde las variables»: como antes, solo se crea la primera vez
+  if (!novedadAprobada(content, 'admin-desde-variables')) {
+    if (await usuarioPorNombre(usuario)) return
+    await crearUsuario({ usuario, nombre: 'Administrador', rol: 'admin', permisos: [], hash: await hashClave(clave) }).catch((err) => {
+      if (err.status !== 409) throw err
+    })
+    return
+  }
   const antes = content.adminEnv
   if (antes?.usuario === usuario && (await claveCorrecta(clave, antes.hash))) return // las variables no cambiaron
 

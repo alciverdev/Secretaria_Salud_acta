@@ -37,14 +37,24 @@ try {
   fs.writeFileSync(strings, originals.get(strings).replace(/(name="(?:app_name|title_activity_main)">)[^<]*/g, `$1${name}`).replace(/(name="(?:package_name|custom_url_scheme)">)[^<]*/g, `$1${id}`))
 
   run('npm', ['run', 'build'], root, { VITE_API_URL: api })
+  // la web lleva la app publicada (public/app): esa carpeta NO va dentro de la app (si no, cada APK cargaría al anterior adentro)
+  fs.rmSync(path.join(root, 'dist', 'app'), { recursive: true, force: true })
   run('npx', ['cap', 'sync', 'android'])
   run(`"${path.join(android, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew')}"`, ['assembleDebug'], android)
 
+  // El APK va a la carpeta pública de la web (public/app): viaja con el código en cada despliegue (también los automáticos de git)
+  // y lo sirve cualquier servidor como archivo normal, sin pasar por la API. apk.json le dice a la web qué archivo es y cuánto pesa.
   const apk = path.join(android, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')
-  const out = path.join(root, 'server', 'descargas')
+  const out = path.join(root, 'public', 'app')
   fs.mkdirSync(out, { recursive: true })
+  for (const f of fs.readdirSync(out)) if (f.endsWith('.apk')) fs.rmSync(path.join(out, f)) // solo la versión actual
   fs.copyFileSync(apk, path.join(out, `${id}.apk`))
-  console.log(`\nListo: ${path.join(out, `${id}.apk`)}\nSe baja desde: ${api}/descargas/${id}.apk (si la API de ese cliente tiene el archivo en su carpeta server/descargas)`)
+  // y también en la carpeta de descargas del servidor (como antes, mientras no se apruebe «App publicada junto con la web»)
+  const delServidor = path.join(root, 'server', 'descargas')
+  fs.mkdirSync(delServidor, { recursive: true })
+  fs.copyFileSync(apk, path.join(delServidor, `${id}.apk`))
+  fs.writeFileSync(path.join(out, 'apk.json'), JSON.stringify({ file: `${id}.apk`, size: fs.statSync(apk).size, version, code: Number(code), creado: new Date().toISOString() }, null, 2) + '\n')
+  console.log(`\nListo: ${path.join(out, `${id}.apk`)}\nSe publica con el siguiente despliegue y se baja desde la web: /app/${id}.apk (botón «Descargar app»).`)
 } finally {
   for (const [f, text] of originals) fs.writeFileSync(f, text)
 }

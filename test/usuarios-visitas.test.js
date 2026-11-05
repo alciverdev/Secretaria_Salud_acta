@@ -134,6 +134,12 @@ test('el módulo Visitas apagado desde el Centro se rechaza en el servidor', asy
 
 test('usuario y contraseña del administrador se cambian desde las variables (Centro → Variables)', async () => {
   const { asegurarAdmin } = await import('../server/src/auth.js')
+  ;(await import('../server/src/security.js')).reiniciarLimites() // las pruebas anteriores ya hicieron muchos intentos de entrada
+  // sin la novedad «Administrador desde las variables»: cambiar la variable NO toca al administrador (como antes)
+  process.env.ADMIN_PASSWORD = 'otra-clave-1'
+  await asegurarAdmin()
+  assert.equal((await call('POST', '/session', { body: { usuario: 'admin', clave: 'otra-clave-1' } })).status, 401, 'sin aprobar, la variable no cambia la contraseña')
+  assert.equal((await aprobar({ 'admin-desde-variables': true })).status, 200)
   // cambia ADMIN_PASSWORD: en el siguiente arranque queda la nueva y la vieja ya no sirve
   process.env.ADMIN_PASSWORD = '123456789'
   await asegurarAdmin()
@@ -156,9 +162,40 @@ test('usuario y contraseña del administrador se cambian desde las variables (Ce
 
 test('la entrada /admin es solo para el administrador', async () => {
   ;(await import('../server/src/security.js')).reiniciarLimites() // esta prueba ya hizo muchos intentos de entrada
+  // sin la novedad «Entrada propia del administrador», /admin deja entrar a cualquiera (como antes)
+  assert.ok((await call('POST', '/session', { body: { usuario: 'luis', clave: 'nueva-clave-1', admin: true } })).data.token, 'sin aprobar, entra como antes')
+  await aprobar({ 'admin-entrada-propia': true })
   const r = await call('POST', '/session', { body: { usuario: 'luis', clave: 'nueva-clave-1', admin: true } })
   assert.equal(r.status, 403)
   assert.equal(r.data.code, 'NOT_ADMIN')
   assert.equal(r.data.token, undefined, 'no recibe sesión')
   assert.ok((await call('POST', '/session', { body: { usuario: 'jefe', clave: '123456789', admin: true } })).data.token, 'el administrador sí entra')
+})
+
+test('módulo Permisos: solo con su novedad, independiente del módulo Usuarios', async () => {
+  ;(await import('../server/src/security.js')).reiniciarLimites()
+  const jefe = await entrar('jefe', '123456789')
+  assert.equal((await call('GET', '/permisos', { token: jefe })).status, 403, 'sin aprobar no existe')
+  await aprobar({ 'permisos-modulo': true })
+  const r = await call('GET', '/permisos', { token: jefe })
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.data.permisos.map((p) => p.id), ['visitas.registrar', 'visitas.ver'])
+  const luis = r.data.usuarios.find((u) => u.usuario === 'luis')
+  const p = await call('PUT', `/permisos/${luis.id}`, { token: jefe, body: { permisos: ['visitas.registrar', 'visitas.ver'] } })
+  assert.equal(p.status, 200)
+  assert.deepEqual(p.data.usuario.permisos.sort(), ['visitas.registrar', 'visitas.ver'])
+  assert.equal((await call('PUT', `/permisos/${luis.id}`, { token: jefe, body: { permisos: ['usuarios.admin'] } })).status, 400, 'no se puede dar el de administrador')
+  const admin = r.data.usuarios.find((u) => u.rol === 'admin')
+  assert.equal((await call('PUT', `/permisos/${admin.id}`, { token: jefe, body: { permisos: [] } })).status, 400)
+  // el Centro apaga Usuarios pero no Permisos: Permisos sigue funcionando
+  await call('PUT', '/control', { body: { modules: { usuarios: false } }, headers: DEV })
+  assert.equal((await call('GET', '/usuarios', { token: jefe })).status, 403)
+  assert.equal((await call('GET', '/permisos', { token: jefe })).status, 200)
+  await call('PUT', '/control', { body: { modules: { usuarios: true, permisos: false } }, headers: DEV })
+  assert.equal((await call('GET', '/permisos', { token: jefe })).status, 403)
+  assert.equal((await call('GET', '/usuarios', { token: jefe })).status, 200)
+  // una persona normal no entra
+  const luisT = await entrar('luis', 'nueva-clave-1')
+  await call('PUT', '/control', { body: { modules: { permisos: true } }, headers: DEV })
+  assert.equal((await call('GET', '/permisos', { token: luisT })).status, 403)
 })

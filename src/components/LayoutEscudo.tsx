@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { LogOut, Smartphone, UserRound, type LucideIcon } from 'lucide-react'
 import { AvisoNovedades, BotonGuia } from '../lib/guia.tsx'
+import { useNovedad } from '../lib/novedad.ts'
 import { useSesion } from '../lib/sesion.tsx'
 import DescargarApk from './DescargarApk.tsx'
 import type { ItemMenu } from './Layout.tsx'
@@ -29,6 +30,11 @@ const iniciales = (nombre: string) =>
     .map((p) => p[0]!.toUpperCase())
     .join('')
 
+/** Ícono de la sección: de línea con «Ajustes al diseño»; si no, el de antes. */
+function IconoItem({ i, className, grosor = 2 }: { i: ItemEscudo; className: string; grosor?: number }) {
+  return useNovedad('diseno-ajustes') ? <i.Icono aria-hidden className={className} strokeWidth={grosor} /> : <span aria-hidden className="text-lg leading-none">{i.icon}</span>
+}
+
 function Escudo({ className = '' }: { className?: string }) {
   return <img src="/escudo-128.webp" alt="" width={128} height={143} className={`h-auto ${className}`} />
 }
@@ -36,6 +42,7 @@ function Escudo({ className = '' }: { className?: string }) {
 /** Tarjeta de la persona con su cuenta y «Cerrar sesión». */
 function Cuenta({ oscuro }: { oscuro?: boolean }) {
   const { usuario, salir } = useSesion()
+  const lineas = useNovedad('diseno-ajustes')
   if (!usuario) return null
   return (
     <div data-guia="menu-cuenta" className={`rounded-2xl p-3 ${oscuro ? 'bg-white/10 text-white' : 'bg-white text-slate-900 ring-1 ring-black/5'}`}>
@@ -50,11 +57,11 @@ function Cuenta({ oscuro }: { oscuro?: boolean }) {
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
         <a href="#/ajustes" className={`flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-medium ${oscuro ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-100 hover:bg-slate-200'}`}>
-          <UserRound aria-hidden className="size-4" />
+          {lineas && <UserRound aria-hidden className="size-4" />}
           Mi cuenta
         </a>
         <button type="button" onClick={salir} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-escudo-rojo text-sm font-semibold text-white hover:brightness-110">
-          <LogOut aria-hidden className="size-4" />
+          {lineas && <LogOut aria-hidden className="size-4" />}
           Cerrar sesión
         </button>
       </div>
@@ -65,6 +72,7 @@ function Cuenta({ oscuro }: { oscuro?: boolean }) {
 /** Menú de la cuenta en el celular: se abre desde la barra superior. */
 function MenuCelular({ items, ruta }: { items: ItemEscudo[]; ruta: string }) {
   const { usuario, salir } = useSesion()
+  const lineas = useNovedad('diseno-ajustes')
   const [abierto, setAbierto] = useState(false)
   const caja = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -103,15 +111,15 @@ function MenuCelular({ items, ruta }: { items: ItemEscudo[]; ruta: string }) {
           <nav className="grid gap-1 border-t border-slate-100 pt-2">
             {extra.map((i) => (
               <a key={i.ruta} href={`#${i.ruta}`} onClick={() => setAbierto(false)} aria-current={ruta === i.ruta ? 'page' : undefined} className="flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-sky-50 aria-[current=page]:bg-sky-100 aria-[current=page]:font-semibold">
-                <i.Icono aria-hidden className="size-5 text-escudo-verde-oscuro" strokeWidth={2} />
+                <IconoItem i={i} className="size-5 text-escudo-verde-oscuro" />
                 {i.label}
               </a>
             ))}
           </nav>
-          <DescargarApk className="mt-2" icono={<Smartphone aria-hidden className="size-5" />} />
+          <DescargarApk className="mt-2" icono={lineas ? <Smartphone aria-hidden className="size-5" /> : undefined} />
           {usuario && (
             <button type="button" onClick={salir} className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-escudo-rojo font-semibold text-white">
-              <LogOut aria-hidden className="size-4" />
+              {lineas && <LogOut aria-hidden className="size-4" />}
               Cerrar sesión
             </button>
           )}
@@ -123,6 +131,7 @@ function MenuCelular({ items, ruta }: { items: ItemEscudo[]; ruta: string }) {
 
 export default function LayoutEscudo({ items, ruta, children }: { items: ItemEscudo[]; ruta: string; children: ReactNode }) {
   const abajo = items.filter((i) => i.grupo !== 'admin')
+  const lineas = useNovedad('diseno-ajustes')
   return (
     <div className="min-h-dvh text-slate-900 md:flex">
       {/* Escritorio y tableta: barra lateral verde con el escudo */}
@@ -153,7 +162,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
                     aria-current={ruta === i.ruta ? 'page' : undefined}
                     className="group relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-white/85 hover:bg-white/10 hover:text-white aria-[current=page]:bg-escudo-amarillo aria-[current=page]:font-semibold aria-[current=page]:text-escudo-noche"
                   >
-                    <i.Icono aria-hidden className="size-5 shrink-0" strokeWidth={2} />
+                    <IconoItem i={i} className="size-5 shrink-0" />
                     {i.label}
                   </a>
                 ))}
@@ -162,7 +171,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
           })}
         </nav>
         <div className="space-y-3 p-3">
-          <DescargarApk icono={<Smartphone aria-hidden className="size-5" />} />
+          <DescargarApk icono={lineas ? <Smartphone aria-hidden className="size-5" /> : undefined} />
           <Cuenta oscuro />
         </div>
       </aside>
@@ -170,7 +179,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Celular: barra superior con el escudo y la cuenta */}
         <header className="pt-safe sticky top-0 z-[1000] bg-escudo-verde-oscuro text-white md:hidden">
-          <div className="rayos flex items-center gap-3 px-4 py-2 pl-safe pr-safe">
+          <div className={`rayos flex items-center gap-3 py-2 ${lineas ? "pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]" : "px-4 pl-safe pr-safe"}`}>
             <Escudo className="w-10" />
             <div className="min-w-0 flex-1 leading-tight">
               <p className="text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-escudo-amarillo">Secretaría de</p>
@@ -195,7 +204,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
             <li key={i.ruta}>
               <a href={`#${i.ruta}`} aria-current={ruta === i.ruta ? 'page' : undefined} className="group flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs text-slate-600 aria-[current=page]:font-semibold aria-[current=page]:text-escudo-verde-oscuro">
                 <span aria-hidden className="grid h-8 w-14 place-items-center rounded-full group-aria-[current=page]:bg-escudo-amarillo">
-                  <i.Icono className="size-5" strokeWidth={2.2} />
+                  <IconoItem i={i} className="size-5" grosor={2.2} />
                 </span>
                 {i.label}
               </a>

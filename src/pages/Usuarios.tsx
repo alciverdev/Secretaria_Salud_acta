@@ -11,7 +11,10 @@ const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
 export default function Usuarios() {
   const { content } = useControl()
   // solo se ofrecen los permisos de novedades aprobadas para esta entidad
-  const permisos = PERMISOS.filter((p) => novedadAprobada(content, p.novedad))
+  const aprobados = PERMISOS.filter((p) => novedadAprobada(content, p.novedad))
+  // con «Usuarios y Permisos por separado», los permisos se dan en su propio módulo: aquí solo las personas
+  const aparte = novedadAprobada(content, 'permisos-modulo')
+  const permisos = aparte ? [] : aprobados
   const [lista, setLista] = useState<Usuario[]>([])
   const [error, setError] = useState('')
   const [aviso, setAviso] = useState('')
@@ -31,7 +34,7 @@ export default function Usuarios() {
     setError('')
     setAviso('')
     try {
-      const { usuario } = await api<{ usuario: Usuario }>('/usuarios', { method: 'POST', body: { ...form, permisos: form.permisos.filter((p) => permisos.some((x) => x.id === p)) } })
+      const { usuario } = await api<{ usuario: Usuario }>('/usuarios', { method: 'POST', body: { ...form, permisos: form.permisos.filter((p) => aprobados.some((x) => x.id === p)) } })
       setAviso(`Listo: ${usuario.nombre} ya puede entrar con el usuario «${usuario.usuario}» y la contraseña que escribiste.`)
       setForm({ nombre: '', usuario: '', clave: '', permisos: ['visitas.registrar'] })
       cargar()
@@ -91,7 +94,13 @@ export default function Usuarios() {
               {p.label}
             </label>
           ))}
-          {!permisos.length && <p className="text-sm text-slate-600">Por ahora no hay permisos que dar.</p>}
+          {aparte ? (
+            <p className="text-sm text-slate-600">
+              Entra con «Registrar visitas». Lo demás que pueda hacer se decide en <a href="#/permisos" className="font-medium text-sky-800 underline">Permisos</a>.
+            </p>
+          ) : (
+            !permisos.length && <p className="text-sm text-slate-600">Por ahora no hay permisos que dar.</p>
+          )}
         </fieldset>
         <div className="sm:col-span-2">
           <button disabled={guardando} className="min-h-11 rounded-lg bg-sky-700 px-5 font-medium text-white disabled:opacity-60">

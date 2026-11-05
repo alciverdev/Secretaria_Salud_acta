@@ -5,7 +5,12 @@ import { useSyncExternalStore } from 'react'
 /** ¿Se entró por la dirección del administrador (/admin)? Ahí solo entra el administrador; abre directo el panel de Usuarios. */
 export const enEntradaAdmin = () => /^\/admin\/?$/.test(window.location.pathname)
 
-const inicial = () => (enEntradaAdmin() ? '/usuarios' : '/inicio')
+// con la novedad «Entrada propia del administrador», /admin abre el panel de Usuarios (App la activa según lo aprobado)
+let adminDirecto = false
+export const configurarEntradaAdmin = (aprobada: boolean) => {
+  adminDirecto = aprobada
+}
+const inicial = () => (adminDirecto && enEntradaAdmin() ? '/usuarios' : '/inicio')
 const actual = () => (window.location.hash.replace(/^#/, '') || inicial()).split('?')[0]
 
 const suscribir = (aviso: () => void) => {

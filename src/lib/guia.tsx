@@ -119,7 +119,8 @@ export const useGuia = () => useContext(Ctx)
 /** Botón «?» que abre la guía completa de lo que la persona tiene (igual que en las tiendas). No sale si no hay guía. */
 export function BotonGuia({ className = '' }: { className?: string }) {
   const { disponibles, iniciar } = useGuia()
-  if (!disponibles.length) return null
+  const { content } = useControl()
+  if (!disponibles.length || !novedadAprobada(content, 'diseno-ajustes')) return null
   return (
     <button
       type="button"

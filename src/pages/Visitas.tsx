@@ -45,7 +45,8 @@ function useUbicacion() {
 
 export default function Visitas() {
   const { usuario } = useSesion()
-  const escudo = novedadAprobada(useControl().content, 'diseno-escudo')
+  // «Ajustes al diseño»: ícono de línea y textos sin «de Colombia» (la hora sigue siendo la de Colombia)
+  const ajustes = novedadAprobada(useControl().content, 'diseno-ajustes')
   const registra = puede(usuario, 'visitas.registrar')
   const { yo, error: errorUbicacion } = useUbicacion()
   const [marcado, setMarcado] = useState<{ lat: number; lng: number; precision: number | null } | null>(null)
@@ -107,7 +108,7 @@ export default function Visitas() {
     setMensaje(null)
     try {
       const { visita } = await api<{ visita: Visita }>('/visitas', { method: 'POST', body: { lat: marcado.lat, lng: marcado.lng, precision: marcado.precision, tipo, establecimiento: establecimiento || null, nota } })
-      setMensaje({ ok: true, texto: `Visita registrada: ${visita.nombre} · ${etiqueta(TIPOS_VISITA, visita.tipo)} · ${fechaCO(visita.at)}` })
+      setMensaje({ ok: true, texto: `Visita registrada: ${visita.nombre} · ${etiqueta(TIPOS_VISITA, visita.tipo)} · ${fechaCO(visita.at)}${ajustes ? '' : ' (hora de Colombia)'}` })
       setMarcado(null)
       setNota('')
       cargar()
@@ -135,7 +136,7 @@ export default function Visitas() {
           <h3 className="font-semibold">Registrar visita</h3>
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" disabled={!yo} onClick={() => yo && setMarcado(yo)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-sky-700 px-4 font-medium text-sky-800 disabled:opacity-50">
-              {escudo ? <LocateFixed aria-hidden className="size-5" /> : '📍'} Usar mi ubicación
+              {ajustes ? <LocateFixed aria-hidden className="size-5" /> : '📍'} Usar mi ubicación
             </button>
             <span className="text-sm text-slate-600">{marcado ? `Punto: ${marcado.lat.toFixed(6)}, ${marcado.lng.toFixed(6)}` : 'Sin punto marcado'}</span>
           </div>
@@ -161,7 +162,7 @@ export default function Visitas() {
             <span className="text-sm font-medium">Nota (opcional)</span>
             <input value={nota} maxLength={300} onChange={(e) => setNota(e.target.value)} className={campo} />
           </label>
-          <p className="text-sm text-slate-600">Quedará con tu nombre ({usuario?.nombre}), la fecha y la hora del momento en que guardes.</p>
+          <p className="text-sm text-slate-600">{ajustes ? `Quedará con tu nombre (${usuario?.nombre}), la fecha y la hora del momento en que guardes.` : `Quedará con tu nombre (${usuario?.nombre}) y la fecha y hora de Colombia del momento en que guardes.`}</p>
           <button disabled={guardando} className="min-h-11 rounded-lg bg-sky-700 px-5 font-medium text-white disabled:opacity-60">
             {guardando ? 'Guardando…' : 'Guardar visita'}
           </button>

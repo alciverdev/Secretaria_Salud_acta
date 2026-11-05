@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { enEntradaAdmin } from '../lib/ruta.ts'
+import { useNovedad } from '../lib/novedad.ts'
 import { useSesion } from '../lib/sesion.tsx'
 
 const campo = 'min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 outline-none transition focus:border-escudo-verde focus:ring-4 focus:ring-escudo-verde/15'
@@ -7,7 +8,7 @@ const campo = 'min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 
 /** Entrada con el escudo (novedad «diseno-escudo»). */
 export default function EntrarEscudo() {
   const { entrar } = useSesion()
-  const admin = enEntradaAdmin()
+  const admin = useNovedad('admin-entrada-propia') && enEntradaAdmin()
   const [usuario, setUsuario] = useState('')
   const [clave, setClave] = useState('')
   const [ver, setVer] = useState(false)

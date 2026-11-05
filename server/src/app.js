@@ -7,6 +7,7 @@ import configRoutes from './routes/config.js'
 import controlRoutes from './routes/control.js'
 import sessionRoutes from './routes/session.js'
 import usuariosRoutes from './routes/usuarios.js'
+import permisosRoutes from './routes/permisos.js'
 import visitasRoutes from './routes/visitas.js'
 import { asegurarAdmin } from './auth.js'
 import { ensureDatosReady } from './datos.js'
@@ -31,6 +32,7 @@ app.use('/api/config', configRoutes)
 app.use('/api/control', controlRoutes)
 app.use('/api/session', sessionRoutes)
 app.use('/api/usuarios', usuariosRoutes)
+app.use('/api/permisos', permisosRoutes)
 app.use('/api/visitas', visitasRoutes)
 
 // Descarga directa de la app móvil (APK) por internet: archivos de la carpeta server/descargas (o DESCARGAS_DIR). Solo .apk/.aab con nombre simple.

@@ -2,14 +2,17 @@ import { useState, type FormEvent } from 'react'
 import { novedadAprobada } from '../../shared/control.js'
 import { api } from '../lib/api.ts'
 import { useControl } from '../lib/control.tsx'
+import { useGuia } from '../lib/guia.tsx'
 import { useSesion, type Usuario } from '../lib/sesion.tsx'
 
 const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
 
 export default function Ajustes() {
   const { usuario, salir, renovar } = useSesion()
-  // con el diseño del escudo, «Cerrar sesión» está siempre en la barra lateral y en el menú de la cuenta: aquí no se repite
-  const salirAqui = !novedadAprobada(useControl().content, 'diseno-escudo')
+  // con «Ajustes al diseño», «Cerrar sesión» está siempre a la vista (barra lateral y menú de la cuenta) y la guía se abre con el «?»: aquí no se repiten
+  const ajustes = novedadAprobada(useControl().content, 'diseno-ajustes')
+  const salirAqui = !ajustes
+  const { disponibles, iniciar } = useGuia()
   const [actual, setActual] = useState('')
   const [nueva, setNueva] = useState('')
   const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null)
@@ -56,6 +59,22 @@ export default function Ajustes() {
         </section>
       )}
 
+      {!ajustes && disponibles.length > 0 && (
+        <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+          <h3 className="font-semibold">Guía</h3>
+          <p className="text-sm text-slate-600">Te acompaño paso a paso por lo que tienes disponible.</p>
+          <button type="button" onClick={() => iniciar(disponibles)} className="min-h-11 rounded-lg bg-sky-700 px-4 font-medium text-white">Ver la guía completa</button>
+          <ul className="space-y-1">
+            {disponibles.map((n) => (
+              <li key={n.id}>
+                <button type="button" onClick={() => iniciar([n])} className="min-h-11 text-left text-sky-800 underline">
+                  {n.modulo}: {n.titulo}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   )
 }
