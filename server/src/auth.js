@@ -1,7 +1,8 @@
 import crypto from 'node:crypto'
 import { permisosDe } from '../../shared/visitas.js'
-import { crearUsuario, usuarioPorId, usuarioPorNombre } from './datos.js'
+import { actualizarUsuario, crearUsuario, listarUsuarios, usuarioPorId, usuarioPorNombre } from './datos.js'
 import { HttpError } from './security.js'
+import { readContent, writeContent } from './store.js'
 
 // Contraseñas (scrypt, con sal) y sesiones firmadas con JWT_SECRET. La sesión dura 30 días y deja de servir si la persona cambia de contraseña
 // o el administrador la desactiva.
@@ -78,19 +79,42 @@ export function requireAuth(req, res, next) {
 export const requirePerm = (perm) => (req, res, next) => (permisosDe(req.user).includes(perm) ? next() : res.status(403).json({ error: 'No tienes permiso para esto.', code: 'NO_PERM' }))
 
 /**
- * El administrador sale de las variables ADMIN_USER y ADMIN_PASSWORD: se crea la primera vez que arranca el servidor. Si ya existe, no se toca
- * (su contraseña la cambia él desde «Mi cuenta»).
+ * El administrador sale de las variables ADMIN_USER y ADMIN_PASSWORD (se cambian desde el Centro de control → Variables).
+ * - La primera vez se crea con esos datos.
+ * - Si después cambian en las variables, en el siguiente despliegue el administrador queda con el usuario y la contraseña nuevos.
+ * - Si él cambia su contraseña en «Mi cuenta» y las variables no se tocan, se respeta la suya: manda el último cambio.
+ * Para saber si las variables cambiaron se guarda una huella (scrypt, nunca la contraseña) en el contenido interno de la app (adminEnv).
  */
 export async function asegurarAdmin() {
   const usuario = String(process.env.ADMIN_USER ?? '').trim().toLowerCase()
   const clave = String(process.env.ADMIN_PASSWORD ?? '')
   if (!usuario || !clave) return
   if (!USUARIO_OK.test(usuario) || clave.length < 8) {
-    console.warn('ADMIN_USER debe tener 3 a 40 letras minúsculas, números, punto o guion y ADMIN_PASSWORD al menos 8 caracteres: no se creó el administrador.')
+    console.warn('ADMIN_USER debe tener 3 a 40 letras minúsculas, números, punto o guion y ADMIN_PASSWORD al menos 8 caracteres: el administrador no se creó ni se actualizó.')
     return
   }
-  if (await usuarioPorNombre(usuario)) return
-  await crearUsuario({ usuario, nombre: 'Administrador', rol: 'admin', permisos: [], hash: await hashClave(clave) }).catch((err) => {
-    if (err.status !== 409) throw err
-  })
+  const content = await readContent()
+  const antes = content.adminEnv
+  if (antes?.usuario === usuario && (await claveCorrecta(clave, antes.hash))) return // las variables no cambiaron
+
+  const hash = await hashClave(clave)
+  const admin = (await listarUsuarios()).find((u) => u.rol === 'admin')
+  if (!admin) {
+    const ocupado = await usuarioPorNombre(usuario)
+    if (ocupado) {
+      console.warn(`ADMIN_USER «${usuario}» ya lo usa otra persona: no se creó el administrador.`)
+      return
+    }
+    await crearUsuario({ usuario, nombre: 'Administrador', rol: 'admin', permisos: [], hash }).catch((err) => {
+      if (err.status !== 409) throw err
+    })
+  } else {
+    const ocupado = admin.usuario !== usuario ? await usuarioPorNombre(usuario) : null
+    if (ocupado) {
+      console.warn(`ADMIN_USER «${usuario}» ya lo usa otra persona: el administrador sigue como «${admin.usuario}».`)
+      return
+    }
+    await actualizarUsuario(admin.id, { usuario, hash, activo: true })
+  }
+  await writeContent({ ...(await readContent()), adminEnv: { usuario, hash: await hashClave(clave), at: new Date().toISOString() } })
 }

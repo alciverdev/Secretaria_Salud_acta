@@ -131,3 +131,25 @@ test('el módulo Visitas apagado desde el Centro se rechaza en el servidor', asy
   await call('PUT', '/control', { body: { modules: { visitas: true } }, headers: DEV })
   assert.equal((await call('GET', '/visitas', { token: admin })).status, 200)
 })
+
+test('usuario y contraseña del administrador se cambian desde las variables (Centro → Variables)', async () => {
+  const { asegurarAdmin } = await import('../server/src/auth.js')
+  // cambia ADMIN_PASSWORD: en el siguiente arranque queda la nueva y la vieja ya no sirve
+  process.env.ADMIN_PASSWORD = '123456789'
+  await asegurarAdmin()
+  assert.equal((await call('POST', '/session', { body: { usuario: 'admin', clave: 'Admin-1234' } })).status, 401)
+  let t = await entrar('admin', '123456789')
+  assert.ok(t, 'entra con la contraseña nueva de las variables')
+  // el administrador cambia la suya en «Mi cuenta»: si las variables no cambian, se respeta la suya
+  assert.equal((await call('PUT', '/session/clave', { token: t, body: { actual: '123456789', nueva: 'mi-clave-propia' } })).status, 200)
+  await asegurarAdmin()
+  assert.ok(await entrar('admin', 'mi-clave-propia'), 'arrancar otra vez no pisa la de «Mi cuenta»')
+  // cambia ADMIN_USER: el administrador queda con el usuario nuevo (y la contraseña de las variables)
+  process.env.ADMIN_USER = 'jefe'
+  await asegurarAdmin()
+  const jefe = await entrar('jefe', '123456789')
+  assert.ok(jefe, 'entra con el usuario nuevo')
+  assert.equal((await call('POST', '/session', { body: { usuario: 'admin', clave: '123456789' } })).status, 401)
+  const lista = (await call('GET', '/usuarios', { token: jefe })).data.usuarios
+  assert.equal(lista.filter((u) => u.rol === 'admin').length, 1, 'sigue habiendo un solo administrador')
+})

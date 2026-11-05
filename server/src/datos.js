@@ -81,10 +81,10 @@ export async function crearUsuario({ usuario, nombre, rol = 'usuario', permisos 
   return fila(u)
 }
 
-/** patch: { nombre?, permisos?, activo?, hash? } */
+/** patch: { nombre?, permisos?, activo?, hash?, usuario? } (usuario: solo para el administrador que sale de las variables) */
 export async function actualizarUsuario(id, patch) {
   const db = await pg()
-  const campos = Object.entries(patch).filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash'].includes(k) && v !== undefined)
+  const campos = Object.entries(patch).filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario'].includes(k) && v !== undefined)
   if (!campos.length) return usuarioPorId(id)
   if (db) {
     const sets = campos.map(([k], i) => `${k} = $${i + 2}`)
