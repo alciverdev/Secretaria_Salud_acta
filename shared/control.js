@@ -88,6 +88,14 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'entrada-celular-limpia',
+    modulo: 'Apariencia',
+    titulo: 'Entrada más limpia en el celular',
+    desc: 'En la pantalla de entrada del celular ya no cruza la franja de colores por detrás de la tarjeta «Bienvenido»: el verde del escudo termina en curva y la tarjeta se monta encima, sin líneas.',
+    requiere: ['diseno-escudo'],
+    pasos: [{ ruta: '/inicio', titulo: 'Entrada más limpia', texto: 'En el celular, la pantalla para entrar ahora se ve más limpia: la tarjeta queda sobre el escudo sin líneas que la crucen.' }],
+  },
+  {
     id: 'admin-entrada-propia',
     modulo: 'Usuarios',
     titulo: 'Entrada propia del administrador',

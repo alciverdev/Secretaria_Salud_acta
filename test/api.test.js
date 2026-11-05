@@ -69,7 +69,7 @@ test('novedades: formato y ids inexistentes se rechazan', async () => {
   assert.equal((await put('/control/novedades', {})).status, 400)
   const r = await put('/control/base', {})
   assert.equal(r.status, 200)
-  assert.deepEqual((await r.json()).changed, ['usuarios-acceso', 'visitas-mapa', 'diseno-escudo', 'diseno-ajustes', 'admin-entrada-propia', 'admin-desde-variables', 'apk-con-la-web', 'permisos-modulo', 'identidad-verificacion', 'notificaciones', 'modo-desarrollador', 'visitas-ver-equipo'])
+  assert.deepEqual((await r.json()).changed, ['usuarios-acceso', 'visitas-mapa', 'diseno-escudo', 'diseno-ajustes', 'entrada-celular-limpia', 'admin-entrada-propia', 'admin-desde-variables', 'apk-con-la-web', 'permisos-modulo', 'identidad-verificacion', 'notificaciones', 'modo-desarrollador', 'visitas-ver-equipo'])
   assert.deepEqual((await (await put('/control/base', {})).json()).changed, [], 'la segunda vez no suma nada')
 })
 

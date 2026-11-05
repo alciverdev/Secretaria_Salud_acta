@@ -11,6 +11,8 @@ export default function EntrarEscudo() {
   const admin = useNovedad('admin-entrada-propia') && enEntradaAdmin()
   // «Ajustes al diseño»: en el celular la tarjeta queda por encima del escudo (antes quedaba tapada arriba)
   const ajustes = useNovedad('diseno-ajustes')
+  // «Entrada más limpia en el celular»: sin la franja de colores cruzando detrás de la tarjeta; el verde termina en curva
+  const limpia = useNovedad('entrada-celular-limpia')
   const [usuario, setUsuario] = useState('')
   const [clave, setClave] = useState('')
   const [ver, setVer] = useState(false)
@@ -33,7 +35,7 @@ export default function EntrarEscudo() {
   return (
     <main className="min-h-dvh bg-escudo-crema-suave text-slate-900 md:grid md:grid-cols-[1.1fr_1fr]">
       {/* El escudo sobre sus rayos */}
-      <section className="relative isolate flex flex-col items-center justify-center overflow-hidden bg-escudo-verde-oscuro px-6 pb-16 pt-10 text-center text-white md:pb-10">
+      <section className={`relative isolate flex flex-col items-center justify-center overflow-hidden bg-escudo-verde-oscuro px-6 pb-16 pt-10 text-center text-white md:pb-10 ${limpia ? 'rounded-b-[2.5rem] md:rounded-none' : ''}`}>
         <div aria-hidden className="rayos-fuertes girar-lento absolute left-1/2 top-1/2 -z-10 size-[160vmax] -translate-x-1/2 -translate-y-1/2" />
         <div aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_50%_45%,transparent_0,rgb(6_43_25/0.55)_70%)]" />
         <img src="/escudo.webp" alt="Escudo" width={360} height={403} className="w-36 drop-shadow-[0_12px_30px_rgba(0,0,0,0.45)] sm:w-44 md:w-64" />
@@ -41,7 +43,7 @@ export default function EntrarEscudo() {
         <h1 className="text-4xl font-extrabold tracking-tight md:text-5xl">Salud</h1>
         <p className="mt-2 max-w-xs text-sm text-white/75 md:text-base">Inspección, vigilancia y control en terreno</p>
       </section>
-      <div className="franja-escudo h-1.5 md:hidden" />
+      {!limpia && <div className="franja-escudo h-1.5 md:hidden" />}
 
       {/* Formulario */}
       <section className="flex items-center justify-center p-5 md:p-10">
