@@ -50,13 +50,14 @@ try {
   const out = path.join(root, 'public', 'app')
   fs.mkdirSync(out, { recursive: true })
   for (const f of fs.readdirSync(out)) if (f.endsWith('.apk')) fs.rmSync(path.join(out, f)) // solo la versión actual
-  fs.copyFileSync(apk, path.join(out, `${id}.apk`))
+  const archivo = `actas-salud-${version}.apk`
+  fs.copyFileSync(apk, path.join(out, archivo))
   // y también en la carpeta de descargas del servidor (como antes, mientras no se apruebe «App publicada junto con la web»)
   const delServidor = path.join(root, 'server', 'descargas')
   fs.mkdirSync(delServidor, { recursive: true })
   fs.copyFileSync(apk, path.join(delServidor, `${id}.apk`))
-  fs.writeFileSync(path.join(out, 'apk.json'), JSON.stringify({ file: `${id}.apk`, size: fs.statSync(apk).size, version, code: Number(code), creado: new Date().toISOString() }, null, 2) + '\n')
-  console.log(`\nListo: ${path.join(out, `${id}.apk`)}\nSe publica con el siguiente despliegue y se baja desde la web: /app/${id}.apk (botón «Descargar app»).`)
+  fs.writeFileSync(path.join(out, 'apk.json'), JSON.stringify({ file: archivo, size: fs.statSync(apk).size, version, code: Number(code), creado: new Date().toISOString() }, null, 2) + '\n')
+  console.log(`\nListo: ${path.join(out, archivo)}\nSe publica con el siguiente despliegue y se baja desde la web: /app/${archivo} (botón «Descargar app»).`)
 } finally {
   for (const [f, text] of originals) fs.writeFileSync(f, text)
 }

@@ -385,6 +385,15 @@ export const NOVEDADES = [
     pasos: [{ ruta: '/permisos', objetivo: 'permisos-tabla', titulo: 'Solo las suyas o de todos', texto: 'Para cada módulo marca «solo las suyas» (lo que hace cada persona) o «de todos» (lo de todo el equipo).' }],
   },
   {
+    id: 'permisos-por-niveles',
+    modulo: 'Permisos',
+    titulo: 'Permisos por módulo: sin acceso, solo las suyas o de todos',
+    desc: 'La pantalla de Permisos cambia: en vez de una casilla por permiso, cada persona tiene una tarjeta y en cada módulo (Visitas, Actas, Evidencias) elige entre «Sin acceso», «Solo las suyas» y «De todos», con una frase de lo que puede hacer. En Actas está además «Puede eliminar sus borradores». Lo que cada persona tiene hoy se conserva.',
+    requiere: ['permisos-modulo'],
+    perm: 'usuarios.admin',
+    pasos: [{ ruta: '/permisos', objetivo: 'permisos-tabla', titulo: 'Un nivel por módulo', texto: 'Para cada persona elige en Visitas, Actas y Evidencias: sin acceso, solo lo suyo o lo de todo el equipo. Se guarda al instante.' }],
+  },
+  {
     id: 'centro-estado-app',
     modulo: 'Proveedor',
     titulo: 'Estado de la app en el Centro y pausa en la web y el celular',

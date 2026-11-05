@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Paginado from '../components/Paginado.tsx'
+import PermisosPorNivel from '../components/PermisosPorNivel.tsx'
+import { useNovedad } from '../lib/novedad.ts'
 import { api } from '../lib/api.ts'
 import type { Usuario } from '../lib/sesion.tsx'
 
@@ -14,6 +16,8 @@ export default function Permisos() {
   const [permisos, setPermisos] = useState<Permiso[]>([])
   const [lista, setLista] = useState<Usuario[]>([])
   const [error, setError] = useState('')
+  // «Permisos por módulo con tres niveles»: Sin acceso · Solo las suyas · De todos
+  const porNivel = useNovedad('permisos-por-niveles')
 
   const cargar = useCallback(() => {
     api<{ permisos: Permiso[]; usuarios: Usuario[] }>('/permisos')
@@ -25,9 +29,9 @@ export default function Permisos() {
   }, [])
   useEffect(cargar, [cargar])
 
-  const cambiar = async (u: Usuario, permiso: string, si: boolean) => {
+  const cambiar = (u: Usuario, permiso: string, si: boolean) => guardar(u, si ? [...u.permisos, permiso] : u.permisos.filter((p) => p !== permiso))
+  const guardar = async (u: Usuario, nuevos: string[]) => {
     setError('')
-    const nuevos = si ? [...u.permisos, permiso] : u.permisos.filter((p) => p !== permiso)
     // la casilla cambia al instante; si el servidor no lo acepta, vuelve a como estaba
     setLista((l) => l.map((x) => (x.id === u.id ? { ...x, permisos: nuevos } : x)))
     try {
@@ -40,6 +44,18 @@ export default function Permisos() {
   }
 
   const personas = lista.filter((u) => u.rol !== 'admin')
+  if (porNivel)
+    return (
+      <div className="space-y-5">
+        <div>
+          <h2 className="text-xl font-bold sm:text-2xl">Permisos</h2>
+          <p className="text-sm text-slate-600">Elige para cada persona y cada módulo: sin acceso, solo lo suyo o lo de todo el equipo. Se guarda al instante. El administrador lo tiene todo.</p>
+        </div>
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {!personas.length && <p className="text-slate-600">Todavía no hay personas. Créalas en Usuarios.</p>}
+        <PermisosPorNivel personas={personas} ofrecidos={permisos.map((p) => p.id)} guardar={guardar} />
+      </div>
+    )
   const casilla = (u: Usuario, p: Permiso) => (
     <input type="checkbox" className="size-6" aria-label={`${p.label} — ${u.nombre}`} disabled={!u.activo} checked={u.permisos.includes(p.id)} onChange={(e) => cambiar(u, p.id, e.target.checked)} />
   )
