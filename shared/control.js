@@ -453,6 +453,13 @@ export const NOVEDADES = [
     pasos: [{ ruta: '/actas', objetivo: 'actas-lista', titulo: 'Abre el PDF desde el celular', texto: 'Entra a un acta y toca «Ver PDF»: se abre en el lector de PDF de tu celular, donde puedes guardarlo o compartirlo.' }],
   },
   {
+    id: 'primera-apertura',
+    modulo: 'App móvil',
+    titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',
+    desc: 'La primera vez que se abría la app del celular (o la web en un equipo nuevo) salía un momento la pantalla «de fábrica» (barra azul, «Inicio · Usa el menú…») porque todavía no había llegado lo aprobado en el Centro. Ahora espera con «Cargando…» y entra directo con el diseño de siempre; sin internet esa primera vez, dice «No hay conexión» con «Reintentar». Esta corrección funciona desde que se sube (no puede esperar la aprobación, porque en ese momento la app aún no sabe qué está aprobado). En la app del celular, desde la versión 2.1.',
+    pasos: [{ ruta: '/inicio', objetivo: 'inicio-acciones', titulo: 'Entra directo', texto: 'Desde la primera vez, la app abre con este diseño, sin la pantalla de antes.' }],
+  },
+  {
     id: 'guia-segun-acceso',
     modulo: 'Guía',
     titulo: 'La guía y «Hay algo nuevo» solo muestran lo que cada quien tiene',

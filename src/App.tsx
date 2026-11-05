@@ -94,8 +94,28 @@ function SoloAdmin() {
   )
 }
 
+/** Mientras llega del servidor lo aprobado (solo la primera vez): pantalla neutra, sin el diseño viejo; sin red, con «Reintentar». */
+function Arrancando({ sinRed = false }: { sinRed?: boolean }) {
+  return (
+    <main className="grid min-h-dvh place-items-center bg-white p-6 text-center text-slate-700">
+      {sinRed ? (
+        <div className="space-y-3">
+          <p className="text-lg font-semibold">No hay conexión</p>
+          <p className="text-sm text-slate-600">La primera vez la app necesita internet para cargar. Revisa la conexión e inténtalo de nuevo.</p>
+          <button type="button" onClick={() => window.location.reload()} className="min-h-11 rounded-xl bg-slate-800 px-5 font-semibold text-white">Reintentar</button>
+        </div>
+      ) : (
+        <div role="status" aria-live="polite" className="flex flex-col items-center gap-3">
+          <span aria-hidden className="size-8 animate-spin rounded-full border-4 border-slate-200 border-t-slate-600 motion-reduce:animate-none" />
+          <span className="text-sm">Cargando…</span>
+        </div>
+      )}
+    </main>
+  )
+}
+
 export default function App() {
-  const { content, listo } = useControl()
+  const { content, listo, name } = useControl()
   const { conAcceso, usuario, cargando } = useSesion()
   // «Entrada propia del administrador»: /admin abre el panel y es solo para él (antes de leer la ruta)
   const entradaAdmin = novedadAprobada(content, 'admin-entrada-propia')
@@ -123,6 +143,13 @@ export default function App() {
     if (accesible) document.documentElement.dataset.accesible = ''
     else delete document.documentElement.dataset.accesible
   }, [accesible])
+
+  // «Primera apertura sin la pantalla de antes» (primera-apertura): la primera vez que se abre la app (o la web en un equipo nuevo)
+  // aún no se sabe qué está aprobado en el Centro; en vez de mostrar la app «de fábrica» se espera la respuesta del servidor.
+  // No puede esperar la aprobación: es justo lo que todavía no se sabe en ese momento.
+  const sinDatos = !name && Object.keys(content ?? {}).length === 0
+  if (sinDatos && !listo) return <Arrancando />
+  if (sinDatos && listo) return <Arrancando sinRed />
 
   // Páginas legales: públicas, se ven con o sin sesión (cada una con su novedad), y la página de baja de los correos.
   const legal = PAGINAS_LEGALES.find((p) => p.ruta === ruta && novedadAprobada(content, p.novedad))
