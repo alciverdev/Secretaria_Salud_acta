@@ -14,6 +14,7 @@ export const MODULES = [
   { key: 'inicio', label: 'Inicio', desc: 'Pantalla de entrada de la app.', basic: true },
   { key: 'actas', label: 'Actas', desc: 'Lista y consulta de actas.', basic: true },
   { key: 'nueva', label: 'Nueva acta', desc: 'Crear una acta nueva.', basic: true },
+  { key: 'apk', label: 'Descargar app móvil', desc: 'Botón para bajar la app de Android desde la web (solo sale si hay una app publicada).', basic: false },
   { key: 'ajustes', label: 'Ajustes', desc: 'Opciones de la app.', basic: true, fixed: true },
 ]
 

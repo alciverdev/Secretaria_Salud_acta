@@ -10,9 +10,11 @@ interface Estado {
   name: string
   content: Content
   listo: boolean
+  /** App móvil publicada en el servidor (para el botón «Descargar app»), o null si no hay. */
+  apk: { file: string; size: number } | null
 }
 
-const VACIO: Estado = { name: '', content: {}, listo: false }
+const VACIO: Estado = { name: '', content: {}, listo: false, apk: null }
 const Ctx = createContext<Estado>(VACIO)
 
 function guardado(): Estado {
@@ -31,8 +33,8 @@ export function ControlProvider({ children }: { children: ReactNode }) {
     const ac = new AbortController()
     fetch(`${API}/api/config`, { signal: ac.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d: { name: string; content: Content }) => {
-        const nuevo = { name: d.name, content: d.content ?? {}, listo: true }
+      .then((d: { name: string; content: Content; apk?: Estado['apk'] }) => {
+        const nuevo = { name: d.name, content: d.content ?? {}, listo: true, apk: d.apk ?? null }
         setEstado(nuevo)
         try {
           localStorage.setItem(CACHE, JSON.stringify(nuevo))

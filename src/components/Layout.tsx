@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 import { moduloEncendido } from '../../shared/control.js'
 import { useControl } from '../lib/control.tsx'
+import DescargarApk from './DescargarApk.tsx'
 
 // `modulo` es la clave del módulo en el Centro de control (shared/control.js): si el desarrollador lo apaga, no sale en el menú.
 const todos = [
@@ -29,6 +30,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             {i.label}
           </a>
         ))}
+        <DescargarApk className="mt-auto" />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -39,6 +41,9 @@ export default function Layout({ children }: { children: ReactNode }) {
             </h1>
           </div>
         </header>
+
+        {/* En el celular (web) el botón va arriba, porque no hay barra lateral */}
+        <DescargarApk className="mx-4 mt-4 md:hidden" />
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 pb-24 sm:px-6 sm:py-6 md:pb-6">
           {children}

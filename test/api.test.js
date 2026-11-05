@@ -76,6 +76,7 @@ test('descargas: baja el APK por internet y no deja salir de la carpeta', async 
   const r = await fetch(base + '/descargas/demo.apk')
   assert.equal(r.status, 200)
   assert.equal(await r.text(), 'apk-falso')
+  assert.deepEqual((await (await fetch(u + '/config')).json()).apk, { file: 'demo.apk', size: 9 })
   assert.equal((await fetch(base + '/descargas/nada.apk')).status, 404)
   assert.equal((await fetch(base + '/descargas/..%2F..%2Fpackage.json')).status, 404)
   assert.equal((await fetch(base + '/descargas/demo.txt')).status, 404)
