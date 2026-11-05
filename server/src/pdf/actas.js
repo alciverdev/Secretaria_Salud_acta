@@ -20,8 +20,8 @@ const POR_FORMATO = {
   'ficha-expendio-carne': pdfFichaExpendioCarne,
 }
 
-/** PDF del acta (borrador o finalizada). Con tope de tiempo: nunca deja la petición colgada. */
-export async function pdfActa(acta) {
+/** PDF del acta (borrador o finalizada). Con tope de tiempo: nunca deja la petición colgada. opciones.ajustes: «Ajustes a las actas». */
+export async function pdfActa(acta, opciones = {}) {
   const def = formulario(acta.tipo)
   if (!def) throw new Error(`Formulario desconocido: ${acta.tipo}`)
   const generar = def.familia === 'inspeccion' ? pdfInspeccion : POR_FORMATO[def.id]
@@ -31,7 +31,7 @@ export async function pdfActa(acta) {
     reloj = setTimeout(() => mal(Object.assign(new Error('No se pudo generar el PDF del acta. Inténtalo de nuevo.'), { status: 500, expose: true })), 20000)
   })
   try {
-    return await Promise.race([generar(acta, def), tope])
+    return await Promise.race([generar(acta, def, opciones), tope])
   } finally {
     clearTimeout(reloj)
   }

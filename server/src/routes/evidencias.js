@@ -1,0 +1,114 @@
+import { Router } from 'express'
+import { formulario, nombreDe } from '../../../shared/formularios/index.js'
+import { NOMBRES_MUNICIPIOS } from '../../../shared/municipios.js'
+import { tiene } from '../../../shared/visitas.js'
+import { cifrar, descifrar } from '../archivos.js'
+import { requireAuth, requireIdentidad } from '../auth.js'
+import { actaPorId, borrarEvidencia, crearEvidencia, imagenEvidencia, listarActas, listarComponentes, listarEvidencias, listarSubcomponentes, listarUsuarios, visitaPorId } from '../datos.js'
+import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
+import { imagenSana } from '../imagenes.js'
+import { HttpError, rateLimit } from '../security.js'
+
+// Evidencias de las visitas (novedad «evidencias»): fotos de cada acta con la marca de agua de la georreferencia (la pone la app al
+// tomarlas o cargarlas), guardadas cifradas. El módulo «Evidencias» las muestra por componente, subcomponente, persona, municipio y
+// tipo de acta. Cada quien ve las de sus actas; con el permiso «Ver evidencias de todos» (y el administrador), todas.
+const router = Router()
+const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
+router.use(requireNovedad('evidencias'), requireAuth, requireIdentidad)
+
+const veTodas = (u) => tiene(u, 'evidencias.todas')
+const MAX_FOTOS = 20
+const MAX_BYTES = 4 * 1048576
+const numero = (v, min, max) => {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < min || n > max) throw new HttpError(400, 'La ubicación de la foto no es válida.')
+  return n
+}
+/** El municipio del acta: el de su visita; si no, el que quedó escrito en el acta. */
+export const municipioDe = (a, visita) => visita?.municipio || a.datos?.municipio || a.datos?.ciudad || ''
+
+// { actaId, imagen: data:image/jpeg;base64,…, lat?, lng?, precision?, municipio?, tomada? }
+router.post('/', requireUso('actas.usar'), rateLimit({ name: 'evidencia', max: 200, windowSec: 3600 }), h(async (req, res) => {
+  const b = req.body ?? {}
+  const a = await actaPorId(Number(b.actaId))
+  if (!a || (a.userId !== req.user.id && !veTodas(req.user))) throw new HttpError(404, 'Esa acta no existe.')
+  if (a.userId !== req.user.id) throw new HttpError(403, 'Solo quien hizo el acta carga sus evidencias.')
+  if (a.estado !== 'finalizada') throw new HttpError(409, 'Primero finaliza el acta: las fotos llevan su número.')
+  const m = /^data:image\/jpe?g;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.imagen ?? ''))
+  if (!m) throw new HttpError(400, 'La foto debe ser una imagen JPG.')
+  const buf = Buffer.from(m[1], 'base64')
+  if (buf.length > MAX_BYTES) throw new HttpError(413, 'La foto es muy pesada (máximo 4 MB).')
+  if (!imagenSana(buf)) throw new HttpError(400, 'La foto está dañada. Tómala o cárgala de nuevo.')
+  if ((await listarEvidencias([a.id])).length >= MAX_FOTOS) throw new HttpError(409, `Cada acta lleva hasta ${MAX_FOTOS} fotos.`)
+  const municipio = b.municipio ? String(b.municipio) : null
+  if (municipio && !NOMBRES_MUNICIPIOS.includes(municipio)) throw new HttpError(400, 'Ese municipio no es del Cesar.')
+  const tomada = b.tomada && !Number.isNaN(Date.parse(String(b.tomada))) ? new Date(String(b.tomada)).toISOString() : new Date().toISOString()
+  const e = await crearEvidencia({
+    actaId: a.id,
+    userId: req.user.id,
+    lat: numero(b.lat, -90, 90),
+    lng: numero(b.lng, -180, 180),
+    precision: b.precision == null ? null : Math.round(numero(b.precision, 0, 100000)),
+    municipio,
+    tomada,
+    mime: 'image/jpeg',
+    datos: cifrar(buf),
+  })
+  res.status(201).json({ evidencia: e })
+}))
+
+router.get('/:id/imagen', h(async (req, res) => {
+  const img = await imagenEvidencia(Number(req.params.id))
+  const a = img ? await actaPorId(img.actaId) : null
+  if (!a || (a.userId !== req.user.id && !veTodas(req.user))) throw new HttpError(404, 'Esa foto no existe.')
+  res.set({ 'Content-Type': img.mime, 'Cache-Control': 'private, no-store' }).send(descifrar(img.datos))
+}))
+
+router.delete('/:id', requireUso('actas.usar'), h(async (req, res) => {
+  const img = await imagenEvidencia(Number(req.params.id))
+  const a = img ? await actaPorId(img.actaId) : null
+  if (!a || a.userId !== req.user.id) throw new HttpError(404, 'Esa foto no existe.')
+  await borrarEvidencia(Number(req.params.id))
+  res.status(204).end()
+}))
+
+/** NIT o cédula del establecimiento (o de su propietario o representante), para buscar. */
+const documentosDe = (d = {}) => [d.nit, d.documento, d.identificacion, d.propietarioDoc, d.representanteDoc].filter((x) => String(x ?? '').trim()).map(String)
+
+// el módulo: todas las actas finalizadas que quien pregunta puede ver, con lo necesario para navegar
+// componente › subcomponente › persona › municipio › tipo de acta, y buscar por número, establecimiento o NIT/CC
+router.get('/', requireModulo('evidencias'), requireUso('evidencias.usar'), h(async (req, res) => {
+  const actas = (await listarActas({ userId: veTodas(req.user) ? undefined : req.user.id })).filter((a) => a.estado === 'finalizada')
+  const usuarios = new Map((await listarUsuarios()).map((u) => [u.id, u]))
+  const componentes = new Map((await listarComponentes()).map((c) => [c.id, c]))
+  const subs = new Map((await listarSubcomponentes()).map((s) => [s.id, s]))
+  const fotos = new Map()
+  for (const e of await listarEvidencias(actas.map((a) => a.id))) fotos.set(e.actaId, [...(fotos.get(e.actaId) ?? []), e])
+  const visitas = new Map()
+  for (const id of new Set(actas.map((a) => a.visitaId).filter(Boolean))) visitas.set(id, await visitaPorId(id))
+  res.json({
+    actas: actas.map((a) => {
+      const def = formulario(a.tipo)
+      const autor = usuarios.get(a.userId)
+      const comp = componentes.get(a.componenteId)
+      const sub = subs.get(a.subcomponenteId ?? autor?.subcomponenteId)
+      return {
+        id: a.id,
+        numero: a.numero,
+        tipo: a.tipo,
+        formulario: def?.corto ?? a.tipo,
+        finalizadoEn: a.finalizadoEn,
+        autor: { id: a.userId, nombre: autor?.nombre ?? '' },
+        componente: comp ? { id: comp.id, nombre: comp.nombre, sigla: comp.sigla } : { id: 0, nombre: 'Sin componente', sigla: '' },
+        subcomponente: sub ? { id: sub.id, nombre: sub.nombre } : { id: 0, nombre: 'Sin subcomponente' },
+        municipio: municipioDe(a, visitas.get(a.visitaId)) || 'Sin municipio',
+        establecimiento: nombreDe(def, a.datos) || 'Sin nombre',
+        documentos: documentosDe(a.datos),
+        evidencias: fotos.get(a.id) ?? [],
+      }
+    }),
+  })
+}))
+
+export default router

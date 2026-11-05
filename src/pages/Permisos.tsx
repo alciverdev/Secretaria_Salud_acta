@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import Paginado from '../components/Paginado.tsx'
 import { api } from '../lib/api.ts'
 import type { Usuario } from '../lib/sesion.tsx'
 
@@ -63,9 +64,12 @@ export default function Permisos() {
       {!personas.length && <p className="text-slate-600">Todavía no hay personas. Créalas en Usuarios.</p>}
 
       <div data-guia="permisos-tabla">
+        <Paginado items={personas} etiqueta="personas">
+          {(pagina) => (
+            <>
         {/* Celular y tableta angosta: una tarjeta por persona */}
         <ul className="space-y-3 md:hidden">
-          {personas.map((u) => (
+          {pagina.map((u) => (
             <li key={u.id} className={`rounded-2xl bg-white p-4 ring-1 ring-black/5 ${u.activo ? '' : 'opacity-60'}`}>
               <p className="font-semibold">{u.nombre}</p>
               <p className="text-sm text-slate-500">{u.usuario}{u.activo ? '' : ' · desactivado'}</p>
@@ -94,7 +98,7 @@ export default function Permisos() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {personas.map((u) => (
+                {pagina.map((u) => (
                   <tr key={u.id} className={u.activo ? '' : 'opacity-60'}>
                     <th scope="row" className="p-3 font-normal">
                       <span className="block font-semibold">{u.nombre}</span>
@@ -109,6 +113,9 @@ export default function Permisos() {
             </table>
           </div>
         )}
+            </>
+          )}
+        </Paginado>
       </div>
     </div>
   )

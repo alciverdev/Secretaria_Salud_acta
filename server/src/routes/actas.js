@@ -6,8 +6,9 @@ import { CORREO_OK } from '../../../shared/identidad.js'
 import { tiene } from '../../../shared/visitas.js'
 import { requireAuth, requireIdentidad } from '../auth.js'
 import { enviarCorreo } from '../correo.js'
-import { actaPorId, borrarBorrador, componentePorId, crearActa, finalizarActa, guardarDatosActa, listarActas, listarUsuarios, registrarEnvio } from '../datos.js'
-import { requireModulo, requireNovedad } from '../guardNovedad.js'
+import { NOMBRES_MUNICIPIOS } from '../../../shared/municipios.js'
+import { actaPorId, borrarBorrador, componentePorId, crearActa, crearAviso, crearVisita, finalizarActa, guardarDatosActa, listarActas, listarEvidencias, listarUsuarios, ponerVisitaActa, registrarEnvio, visitaPorId } from '../datos.js'
+import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
 import { pdfActa as pdfV2 } from '../pdf/actas.js'
 import { pdfActa as pdfV1 } from '../pdf/v1.js'
 import { HttpError, hasDevKey, rateLimit } from '../security.js'
@@ -21,16 +22,61 @@ import { firmaDe } from './perfil.js'
 // aprobada de «Actas digitales» (V1: diligencia IVC e inspección de preparación de alimentos), tal cual se aprobó.
 const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
-router.use(requireNovedad('actas-digitales'), requireModulo('actas'), requireAuth, requireIdentidad)
+router.use(requireNovedad('actas-digitales'), requireModulo('actas'), requireAuth, requireIdentidad, requireUso('actas.usar'))
 
 const esAdmin = (u) => tiene(u, 'usuarios.admin')
 const anioCO = () => Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric' }).format(new Date()))
 const nombreV1 = (datos) => datos.nombreComercial || datos.establecimiento || datos.razonSocial || ''
 
-/** La versión de los formatos que corresponde según lo aprobado en el Centro. */
+/**
+ * La versión de los formatos que corresponde según lo aprobado en el Centro:
+ *   nueva   «Todos los formatos de actas» (si no, la versión aprobada de «Actas digitales»)
+ *   ajustes «Ajustes a las actas»: hallazgos obligatorios cuando no es Aceptable y rayas en el PDF final
+ *   evid    «Evidencias de las visitas»: la visita del acta, las fotos y el aviso de evidencias pendientes
+ */
 async function version(req) {
-  const nueva = hasDevKey(req) || novedadAprobada(await readContent(), 'actas-formatos-completos')
-  return nueva ? { nueva, F: V2, pdf: pdfV2 } : { nueva, F: V1, pdf: pdfV1 }
+  const c = await readContent()
+  const dev = hasDevKey(req)
+  const nueva = dev || novedadAprobada(c, 'actas-formatos-completos')
+  if (!nueva) return { nueva, ajustes: false, evid: false, F: V1, pdf: pdfV1 }
+  const ajustes = dev || novedadAprobada(c, 'actas-ajustes')
+  const evid = dev || novedadAprobada(c, 'evidencias')
+  return { nueva, ajustes, evid, F: V2, pdf: (a) => pdfV2(a, { ajustes }) }
+}
+
+// la visita que se crea con el acta: qué se hizo y en qué tipo de establecimiento (para el mapa de visitas)
+const TIPO_VISITA = (def) => (def.familia === 'inspeccion' || def.id === 'diligencia-ivc' ? 'ivc' : def.grupo === 'fichas' ? 'inscripcion' : ['medida-aplicacion', 'medida-levantamiento', 'congelamiento', 'capacitacion'].includes(def.id) ? def.id : 'otra')
+const ESTABLECIMIENTO_VISITA = {
+  'inspeccion-preparacion': 'preparacion', 'inspeccion-expendio': 'expendio', 'inspeccion-grandes-superficies': 'grandes-superficies', 'inspeccion-bebidas': 'bebidas-alcoholicas',
+  'inspeccion-plazas': 'plaza-mercado', 'inspeccion-ensamble': 'ensamble', 'inspeccion-almacenamiento': 'almacenamiento', 'inspeccion-expendio-carne': 'expendio-carne',
+  'inspeccion-via-publica': 'via-publica', 'inspeccion-almacenamiento-temporal': 'almacenamiento-temporal', 'inspeccion-vehiculos-carne': 'vehiculo-carne', 'inspeccion-vehiculos-alimentos': 'vehiculo-alimentos',
+}
+const numero = (v, min, max, que) => {
+  const n = Number(v)
+  if (v === null || v === '' || v === undefined || !Number.isFinite(n) || n < min || n > max) throw new HttpError(400, `${que} no es válida.`)
+  return n
+}
+/** { visita: { lat, lng, precision?, municipio } } crea la visita del acta; { visitaId } usa una ya marcada (propia). Sin nada: null. */
+async function visitaDelActa(req, def, b) {
+  if (b?.visitaId) {
+    const vi = await visitaPorId(Number(b.visitaId))
+    if (!vi || (vi.userId !== req.user.id && !esAdmin(req.user))) throw new HttpError(404, 'Esa visita no existe.')
+    return vi
+  }
+  if (!b?.visita) return null
+  const m = String(b.visita.municipio ?? '')
+  if (!NOMBRES_MUNICIPIOS.includes(m)) throw new HttpError(400, 'Elige el municipio de la visita.')
+  return crearVisita({
+    userId: req.user.id,
+    nombre: req.user.nombre,
+    tipo: TIPO_VISITA(def),
+    establecimiento: ESTABLECIMIENTO_VISITA[def.id] ?? null,
+    nota: `Acta: ${def.corto}`.slice(0, 300),
+    lat: numero(b.visita.lat, -90, 90, 'La latitud'),
+    lng: numero(b.visita.lng, -180, 180, 'La longitud'),
+    precision: b.visita.precision == null ? null : Math.round(numero(b.visita.precision, 0, 100000, 'La precisión')),
+    municipio: m,
+  })
 }
 /** quiénes firman: en V1, funcionarios y establecimiento (como se aprobó) */
 const gruposDe = (v, def) => (v.nueva ? V2.firmasDe(def) : [{ grupo: 'funcionarios' }, { grupo: 'establecimiento' }])
@@ -58,6 +104,8 @@ router.get('/', h(async (req, res) => {
   const v = await version(req)
   const actas = await listarActas({ userId: esAdmin(req.user) ? undefined : req.user.id })
   const nombres = new Map((await listarUsuarios()).map((u) => [u.id, u.nombre]))
+  const fotos = new Map()
+  if (v.evid) for (const e of await listarEvidencias(actas.map((a) => a.id))) fotos.set(e.actaId, (fotos.get(e.actaId) ?? 0) + 1)
   res.json({
     actas: actas.map((a) => {
       const def = v.F.formulario(a.tipo)
@@ -72,6 +120,8 @@ router.get('/', h(async (req, res) => {
         actualizado: a.actualizado,
         finalizadoEn: a.finalizadoEn,
         enviada: a.envios.length > 0,
+        propia: a.userId === req.user.id,
+        ...(v.evid ? { evidencias: fotos.get(a.id) ?? 0, visitaId: a.visitaId } : {}),
       }
     }),
   })
@@ -109,15 +159,34 @@ router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h
         if (def.secciones?.some((s) => s.campos.some((c) => c.id === k))) datos[k] = req.user.nombre
     }
   }
-  const a = await crearActa({ tipo: def.id, userId: req.user.id, componenteId: comp.id, datos })
+  // «Evidencias de las visitas»: el acta nace con su visita en el mapa (y el municipio de la visita llena la ciudad o el municipio del acta)
+  const vi = v.evid ? await visitaDelActa(req, def, req.body) : null
+  if (vi?.municipio) {
+    if (def.familia === 'inspeccion') Object.assign(datos, { ciudad: datos.ciudad || vi.municipio, municipio: datos.municipio || vi.municipio })
+    else for (const k of ['ciudad', 'municipio']) if (def.secciones?.some((s) => s.campos.some((c) => c.id === k)) && !datos[k]) datos[k] = vi.municipio
+  }
+  const a = await crearActa({ tipo: def.id, userId: req.user.id, componenteId: comp.id, datos, visitaId: vi?.id ?? null, subcomponenteId: req.user.subcomponenteId ?? null })
   res.status(201).json({ acta: a })
 }))
 
 router.get('/:id', h(async (req, res) => {
   const a = await actaPermitida(req)
-  formatoDe(await version(req), a)
+  const v = await version(req)
+  formatoDe(v, a)
   const comp = a.componenteId ? await componentePorId(a.componenteId) : null
-  res.json({ acta: a, componente: comp, propia: a.userId === req.user.id })
+  const extra = v.evid ? { visita: a.visitaId ? await visitaPorId(a.visitaId) : null, evidencias: await listarEvidencias([a.id]) } : {}
+  res.json({ acta: a, componente: comp, propia: a.userId === req.user.id, ...extra })
+}))
+
+// { visita } o { visitaId }: marcar después la visita del acta (evidencias)
+router.put('/:id/visita', h(async (req, res) => {
+  const a = await actaPermitida(req)
+  if (a.userId !== req.user.id) throw new HttpError(403, 'Solo quien hace el acta puede marcar su visita.')
+  const v = await version(req)
+  if (!v.evid) throw new HttpError(403, 'Esta opción no está disponible.', { code: 'NOVELTY_PENDING' })
+  const vi = await visitaDelActa(req, formatoDe(v, a), req.body)
+  if (!vi) throw new HttpError(400, 'Marca la visita: tu ubicación y el municipio.')
+  res.json({ acta: await ponerVisitaActa(a.id, vi.id), visita: vi })
 }))
 
 // { datos } — guardar el borrador (se llama solo, mientras se llena)
@@ -149,9 +218,11 @@ router.post('/:id/finalizar', h(async (req, res) => {
       datos.firmas = { ...datos.firmas, funcionarios: [{ ...yo, firma: guardada }, ...(datos.firmas?.funcionarios ?? []).slice(1)] }
     }
   }
-  const falta = v.F.faltantes(def, datos)
+  const falta = v.F.faltantes(def, datos, { hallazgosObligatorios: v.ajustes })
   if (falta.length) throw new HttpError(400, `Falta: ${falta.join(', ')}.`, { code: 'INCOMPLETA', faltan: falta })
   const final = await finalizarActa(a.id, { anio: anioCO(), numerar: V2.numeroActa, datos })
+  // «Evidencias de las visitas»: queda pendiente cargar las fotos (aviso en la campana)
+  if (v.evid) await crearAviso(req.user.id, { titulo: `Carga las evidencias del acta ${final.numero}`, texto: 'Toma o carga las fotos de la visita: llevan solas la marca de agua con la georreferencia.', ruta: `/actas/${a.id}` })
   res.json({ acta: final })
 }))
 
@@ -193,6 +264,9 @@ router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3
 
 router.delete('/:id', h(async (req, res) => {
   const a = await actaPermitida(req)
+  // «Eliminar borradores»: solo con el permiso que da el administrador
+  if ((hasDevKey(req) || novedadAprobada(await readContent(), 'actas-borrar-borradores')) && !tiene(req.user, 'actas.borrar'))
+    throw new HttpError(403, 'No tienes permiso para eliminar borradores. Pídeselo al administrador.', { code: 'SIN_PERMISO' })
   if (a.userId !== req.user.id || a.estado !== 'borrador') throw new HttpError(409, 'Solo se pueden borrar los borradores propios.')
   await borrarBorrador(a.id)
   res.status(204).end()

@@ -13,7 +13,7 @@ export default {
     {
       titulo: 'Datos de la visita',
       campos: [
-        { id: 'ciudad', etiqueta: 'Ciudad o municipio', tipo: 'texto', obligatorio: true },
+        { id: 'ciudad', etiqueta: 'Ciudad o municipio', tipo: 'municipio', obligatorio: true },
         { id: 'fecha', etiqueta: 'Fecha de la visita', tipo: 'fecha', obligatorio: true },
         { id: 'funcionarios', etiqueta: 'Funcionarios que se hicieron presentes', tipo: 'texto', obligatorio: true, ayuda: 'Nombres de los funcionarios, separados por coma.' },
         { id: 'entidad', etiqueta: 'De (entidad)', tipo: 'texto', obligatorio: true, inicial: 'Secretaría de Salud Departamental del Cesar' },

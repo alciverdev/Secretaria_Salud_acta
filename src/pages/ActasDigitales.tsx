@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fechaCO } from '../../shared/visitas.js'
+import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
+import MarcarVisita, { type EleccionVisita } from '../components/MarcarVisita.tsx'
+import Paginado, { usePaginadas } from '../components/Paginado.tsx'
 import { api } from '../lib/api.ts'
+import { useNovedad } from '../lib/novedad.ts'
 import { navegar } from '../lib/ruta.ts'
+import { puede, useSesion } from '../lib/sesion.tsx'
 
 interface Resumen {
   id: number
@@ -13,6 +18,10 @@ interface Resumen {
   actualizado: string
   finalizadoEn: string | null
   enviada: boolean
+  /** la hizo quien está viendo la lista */
+  propia?: boolean
+  /** «Evidencias de las visitas»: cuántas fotos tiene */
+  evidencias?: number
 }
 interface Formato {
   id: string
@@ -30,11 +39,16 @@ const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 
 /** Elegir el formato de un documento nuevo (también es la página «Nueva acta»): los 22 formatos por grupo, con buscador. */
 export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
+  // «Evidencias de las visitas»: después del formato se marca la visita (ubicación y municipio)
+  const conVisita = useNovedad('evidencias')
+  // «Listas paginadas en una sola columna»
+  const paginadas = usePaginadas()
   const [formatos, setFormatos] = useState<Formato[]>([])
   const [grupos, setGrupos] = useState<Grupo[]>([])
   const [buscar, setBuscar] = useState('')
   const [error, setError] = useState('')
   const [creando, setCreando] = useState('')
+  const [elegido, setElegido] = useState<Formato | null>(null)
   useEffect(() => {
     api<{ formularios: Formato[]; grupos?: Grupo[] }>('/actas/formularios')
       .then((d) => {
@@ -45,11 +59,11 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
   }, [])
   const q = sinTildes(buscar.trim())
   const coincide = (f: Formato) => !q || sinTildes(`${f.corto} ${f.titulo}`).includes(q)
-  const crear = async (f: Formato) => {
+  const crear = async (f: Formato, visita?: EleccionVisita) => {
     setCreando(f.id)
     setError('')
     try {
-      const { acta } = await api<{ acta: { id: number } }>('/actas', { method: 'POST', body: { tipo: f.id } })
+      const { acta } = await api<{ acta: { id: number } }>('/actas', { method: 'POST', body: { tipo: f.id, ...(visita ?? {}) } })
       navegar(`/actas/${acta.id}`)
     } catch (e) {
       setError((e as Error).message)
@@ -57,6 +71,18 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
       setCreando('')
     }
   }
+
+  if (conVisita && elegido)
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-slate-600">
+          Formato: <strong>{elegido.corto}</strong> ·{' '}
+          <button type="button" onClick={() => setElegido(null)} className="min-h-11 text-sky-800 underline">cambiar</button>
+        </p>
+        <MarcarVisita ocupado={Boolean(creando)} error={error} alListo={(v) => crear(elegido, v)} alOmitir={() => crear(elegido)} alCerrar={alCerrar} />
+      </div>
+    )
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
@@ -74,17 +100,21 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
         return (
           <section key={g.id} className="space-y-2">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-sky-800">{g.titulo}</h4>
-            <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {lista.map((f) => (
-                <li key={f.id}>
-                  <button type="button" disabled={Boolean(creando)} onClick={() => crear(f)} className="h-full w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:border-sky-600 hover:shadow disabled:opacity-60">
-                    <span className="block font-bold">{f.corto}</span>
-                    <span className="mt-1 line-clamp-2 block text-xs text-slate-600">{f.titulo}</span>
-                    {creando === f.id && <span className="mt-1 block text-sm text-sky-800">Creando…</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <Paginado items={lista} reinicio={q} etiqueta="formatos">
+              {(pagina) => (
+                <ul className={paginadas ? 'grid gap-2' : 'grid gap-2 sm:grid-cols-2 lg:grid-cols-3'}>
+                  {pagina.map((f) => (
+                    <li key={f.id}>
+                      <button type="button" disabled={Boolean(creando)} onClick={() => (conVisita ? setElegido(f) : crear(f))} className="h-full w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:border-sky-600 hover:shadow disabled:opacity-60">
+                        <span className="block font-bold">{f.corto}</span>
+                        <span className="mt-1 line-clamp-2 block text-xs text-slate-600">{f.titulo}</span>
+                        {creando === f.id && <span className="mt-1 block text-sm text-sky-800">Creando…</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Paginado>
           </section>
         )
       })}
@@ -95,10 +125,15 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
 
 /** Mis actas (el administrador ve todas): borradores y finalizadas con su número. */
 export default function ActasDigitales() {
+  const { usuario } = useSesion()
+  // «Eliminar borradores»: con el permiso, y confirmando dos veces
+  const puedeBorrar = useNovedad('actas-borrar-borradores') && puede(usuario, 'actas.borrar')
   const [actas, setActas] = useState<Resumen[]>([])
   const [error, setError] = useState('')
   const [elegir, setElegir] = useState(false)
   const [filtro, setFiltro] = useState<'todas' | 'borrador' | 'finalizada'>('todas')
+  const [borrar, setBorrar] = useState<{ a: Resumen; paso: 1 | 2 } | null>(null)
+  const [aviso, setAviso] = useState('')
 
   const cargar = useCallback(() => {
     api<{ actas: Resumen[] }>('/actas')
@@ -106,6 +141,18 @@ export default function ActasDigitales() {
       .catch((e) => setError(e.message))
   }, [])
   useEffect(cargar, [cargar])
+
+  const eliminar = async (a: Resumen) => {
+    setBorrar(null)
+    setError('')
+    try {
+      await api(`/actas/${a.id}`, { method: 'DELETE' })
+      setActas((l) => l.filter((x) => x.id !== a.id))
+      setAviso(`Borrador de ${a.formulario} eliminado.`)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
 
   const visibles = actas.filter((a) => filtro === 'todas' || a.estado === filtro)
   return (
@@ -115,6 +162,7 @@ export default function ActasDigitales() {
         <button type="button" data-guia="actas-nueva" onClick={() => setElegir(true)} className="min-h-11 rounded-xl bg-sky-700 px-5 font-bold text-white">+ Nueva acta</button>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {aviso && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-900">{aviso}</p>}
       {elegir && (
         <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4">
           <ElegirFormato alCerrar={() => setElegir(false)} />
@@ -127,25 +175,47 @@ export default function ActasDigitales() {
           </button>
         ))}
       </div>
-      <ul data-guia="actas-lista" className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-        {!visibles.length && <li className="p-4 text-slate-600">{actas.length ? 'No hay actas con ese filtro.' : 'Todavía no hay actas. Toca «+ Nueva acta» para empezar.'}</li>}
-        {visibles.map((a) => (
-          <li key={a.id}>
-            <a href={`#/actas/${a.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 hover:bg-slate-50">
-              <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${a.estado === 'finalizada' ? 'bg-green-100 text-green-900' : 'bg-amber-100 text-amber-900'}`}>{a.estado === 'finalizada' ? 'Finalizada' : 'Borrador'}</span>
-              <span className="font-bold">{a.numero ?? 'Sin número'}</span>
-              <span className="min-w-0 basis-full truncate text-sm text-slate-700 sm:basis-auto sm:flex-1">
-                {a.formulario}
-                {a.establecimiento ? ` · ${a.establecimiento}` : ''}
-              </span>
-              <span className="basis-full text-xs text-slate-500 sm:basis-auto">
-                {a.autor} · {fechaCO(a.finalizadoEn ?? a.actualizado)}
-                {a.enviada ? ' · Enviada ✓' : ''}
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      <div data-guia="actas-lista">
+        <Paginado items={visibles} reinicio={filtro} etiqueta="actas">
+          {(pagina) => (
+            <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+              {!visibles.length && <li className="p-4 text-slate-600">{actas.length ? 'No hay actas con ese filtro.' : 'Todavía no hay actas. Toca «+ Nueva acta» para empezar.'}</li>}
+              {pagina.map((a) => (
+                <li key={a.id} className="flex items-stretch">
+                  <a href={`#/actas/${a.id}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 p-3 hover:bg-slate-50">
+                    <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${a.estado === 'finalizada' ? 'bg-green-100 text-green-900' : 'bg-amber-100 text-amber-900'}`}>{a.estado === 'finalizada' ? 'Finalizada' : 'Borrador'}</span>
+                    <span className="font-bold">{a.numero ?? 'Sin número'}</span>
+                    {a.estado === 'finalizada' && a.evidencias === 0 && <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">Faltan evidencias</span>}
+                    {a.estado === 'finalizada' && Boolean(a.evidencias) && <span className="text-xs text-slate-600">{a.evidencias} foto{a.evidencias === 1 ? '' : 's'}</span>}
+                    <span className="min-w-0 basis-full truncate text-sm text-slate-700 sm:basis-auto sm:flex-1">
+                      {a.formulario}
+                      {a.establecimiento ? ` · ${a.establecimiento}` : ''}
+                    </span>
+                    <span className="basis-full text-xs text-slate-500 sm:basis-auto">
+                      {a.autor} · {fechaCO(a.finalizadoEn ?? a.actualizado)}
+                      {a.enviada ? ' · Enviada ✓' : ''}
+                    </span>
+                  </a>
+                  {puedeBorrar && a.estado === 'borrador' && a.propia && (
+                    <button type="button" onClick={() => setBorrar({ a, paso: 1 })} className="m-2 min-h-11 shrink-0 self-center rounded-lg border border-red-300 px-3 text-sm font-medium text-red-800" aria-label={`Eliminar el borrador de ${a.formulario}${a.establecimiento ? ` · ${a.establecimiento}` : ''}`}>
+                      Eliminar
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Paginado>
+      </div>
+      {borrar && (
+        <ConfirmarBorrar
+          paso={borrar.paso}
+          nombre={borrar.a.formulario}
+          detalle={borrar.a.establecimiento || undefined}
+          alSeguir={() => (borrar.paso === 1 ? setBorrar({ ...borrar, paso: 2 }) : eliminar(borrar.a))}
+          alCancelar={() => setBorrar(null)}
+        />
+      )}
     </div>
   )
 }

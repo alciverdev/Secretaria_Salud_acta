@@ -84,8 +84,11 @@ export const visible = (c, datos = {}) => !c.si || Object.entries(c.si).every(([
 /** Filas de una tabla que tienen algo escrito. */
 export const filasLlenas = (v) => (Array.isArray(v) ? v.filter((f) => f && Object.values(f).some((x) => !vacio(x))) : [])
 
-/** Lo que falta para poder finalizar (campos obligatorios, ítems sin calificar, firmas). */
-export function faltantes(def, datos = {}) {
+/**
+ * Lo que falta para poder finalizar (campos obligatorios, ítems sin calificar, firmas).
+ * opciones.hallazgosObligatorios («Ajustes a las actas»): el hallazgo es obligatorio cuando el aspecto queda Inaceptable o Aceptable con requerimiento.
+ */
+export function faltantes(def, datos = {}, opciones = {}) {
   const f = []
   if (def.familia === 'inspeccion') {
     if (vacio(datos.ciudad)) f.push('Ciudad')
@@ -101,6 +104,7 @@ export function faltantes(def, datos = {}) {
         const x = datos.respuestas?.[it.codigo]
         if (x?.cal === 'NA' && !it.na) f.push(`El aspecto ${it.codigo} no tiene «No aplica» en el formato`)
         if (x?.cal === 'NA' && vacio(x.hallazgos)) f.push(`Justificar el «No aplica» en ${it.codigo}`)
+        if (opciones.hallazgosObligatorios && (x?.cal === 'I' || x?.cal === 'AR') && vacio(x.hallazgos)) f.push(`Hallazgo del aspecto ${it.codigo}`)
       }
     if (vacio(datos.medida)) f.push('Aplicación de medida sanitaria (Sí / No)')
   } else {

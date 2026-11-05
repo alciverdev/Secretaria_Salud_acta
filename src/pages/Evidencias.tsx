@@ -1,0 +1,209 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ChevronRight, Search } from 'lucide-react'
+import { DatosFoto, Miniatura, VisorFoto } from '../components/Fotos.tsx'
+import Paginado from '../components/Paginado.tsx'
+import { api } from '../lib/api.ts'
+import { fechaCorta, type Evidencia } from '../lib/evidencias.ts'
+
+// Módulo «Evidencias» (novedad «evidencias»): componente › subcomponente › persona › municipio › tipo de acta › actas con sus fotos.
+// Buscador por número de acta, nombre del establecimiento o NIT/CC. Todo de 10 en 10 y en una sola columna; las fotos se bajan
+// solo cuando se abren las de un acta.
+
+interface ActaEvidencias {
+  id: number
+  numero: string | null
+  tipo: string
+  formulario: string
+  finalizadoEn: string | null
+  autor: { id: number; nombre: string }
+  componente: { id: number; nombre: string; sigla: string }
+  subcomponente: { id: number; nombre: string }
+  municipio: string
+  establecimiento: string
+  documentos: string[]
+  evidencias: Evidencia[]
+}
+interface Nivel {
+  titulo: string
+  plural: string
+  clave: (a: ActaEvidencias) => string
+  nombre: (a: ActaEvidencias) => string
+}
+
+const NIVELES: Nivel[] = [
+  { titulo: 'Componente', plural: 'Componentes', clave: (a) => String(a.componente.id), nombre: (a) => (a.componente.sigla ? `${a.componente.nombre} (${a.componente.sigla})` : a.componente.nombre) },
+  { titulo: 'Subcomponente', plural: 'Subcomponentes', clave: (a) => String(a.subcomponente.id), nombre: (a) => a.subcomponente.nombre },
+  { titulo: 'Persona', plural: 'Personas', clave: (a) => String(a.autor.id), nombre: (a) => a.autor.nombre || 'Sin nombre' },
+  { titulo: 'Municipio', plural: 'Municipios', clave: (a) => a.municipio, nombre: (a) => a.municipio },
+  { titulo: 'Tipo de acta', plural: 'Tipos de acta', clave: (a) => a.tipo, nombre: (a) => a.formulario },
+]
+
+const normal = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+const digitos = (s: string) => s.replace(/\D/g, '')
+/** «Sin componente», «Sin municipio»… van al final */
+const orden = (a: string, b: string) => Number(a.startsWith('Sin ')) - Number(b.startsWith('Sin ')) || a.localeCompare(b, 'es')
+
+function coincide(a: ActaEvidencias, q: string) {
+  const t = normal(q)
+  if (!t) return true
+  const d = digitos(q)
+  return (
+    normal(a.numero ?? '').includes(t) ||
+    normal(a.establecimiento).includes(t) ||
+    a.documentos.some((x) => normal(x).includes(t) || (d.length >= 3 && digitos(x).includes(d)))
+  )
+}
+
+const contar = (lista: ActaEvidencias[]) => {
+  const fotos = lista.reduce((n, a) => n + a.evidencias.length, 0)
+  return `${lista.length} acta${lista.length === 1 ? '' : 's'} · ${fotos} foto${fotos === 1 ? '' : 's'}`
+}
+
+/** Un acta con sus fotos (se abren al tocar «Ver fotos»). */
+function TarjetaActa({ a }: { a: ActaEvidencias }) {
+  const [ver, setVer] = useState(false)
+  const [abierta, setAbierta] = useState<Evidencia | null>(null)
+  const alt = (e: Evidencia) => `Evidencia ${a.evidencias.indexOf(e) + 1} del acta ${a.numero ?? ''} · ${a.establecimiento}`
+  return (
+    <li className="space-y-2 p-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-bold">{a.numero ?? 'Sin número'}</span>
+        <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${a.evidencias.length ? 'bg-green-100 text-green-900' : 'bg-amber-100 text-amber-900'}`}>
+          {a.evidencias.length ? `${a.evidencias.length} foto${a.evidencias.length === 1 ? '' : 's'}` : 'Faltan evidencias'}
+        </span>
+      </div>
+      <p className="text-sm text-slate-700">{a.formulario} · {a.establecimiento}</p>
+      <p className="text-xs text-slate-500">
+        {a.municipio} · {a.autor.nombre}{a.finalizadoEn ? ` · ${fechaCorta(a.finalizadoEn)}` : ''}{a.documentos.length ? ` · NIT/CC ${a.documentos.join(', ')}` : ''}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {a.evidencias.length > 0 && (
+          <button type="button" aria-expanded={ver} onClick={() => setVer(!ver)} className="min-h-11 rounded-lg border border-sky-700 px-4 text-sm font-medium text-sky-800">
+            {ver ? 'Ocultar fotos' : `Ver fotos (${a.evidencias.length})`}
+          </button>
+        )}
+        <a href={`#/actas/${a.id}`} className="grid min-h-11 place-items-center rounded-lg border border-slate-300 px-4 text-sm font-medium">Abrir el acta</a>
+      </div>
+      {ver && (
+        <Paginado items={a.evidencias} siempre etiqueta="fotos">
+          {(pagina) => (
+            <ul className="space-y-3 pt-1">
+              {pagina.map((e) => (
+                <li key={e.id} className="space-y-1">
+                  <Miniatura e={e} alt={alt(e)} onAbrir={() => setAbierta(e)} className="sm:max-w-md" />
+                  <DatosFoto e={e} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Paginado>
+      )}
+      {abierta && <VisorFoto e={abierta} alt={alt(abierta)} alCerrar={() => setAbierta(null)} />}
+    </li>
+  )
+}
+
+export default function Evidencias() {
+  const [actas, setActas] = useState<ActaEvidencias[] | null>(null)
+  const [error, setError] = useState('')
+  const [camino, setCamino] = useState<string[]>([])
+  const [buscar, setBuscar] = useState('')
+
+  useEffect(() => {
+    api<{ actas: ActaEvidencias[] }>('/evidencias')
+      .then((d) => setActas(d.actas))
+      .catch((e) => setError(e.message))
+  }, [])
+
+  // las actas del nivel donde se está (lo elegido en cada nivel anterior)
+  const enCamino = useMemo(() => (actas ?? []).filter((a) => camino.every((k, i) => NIVELES[i].clave(a) === k)), [actas, camino])
+  const nivel = camino.length < NIVELES.length ? NIVELES[camino.length] : null
+  const opciones = useMemo(() => {
+    if (!nivel) return []
+    const m = new Map<string, { clave: string; nombre: string; actas: ActaEvidencias[] }>()
+    for (const a of enCamino) {
+      const k = nivel.clave(a)
+      const o = m.get(k) ?? { clave: k, nombre: nivel.nombre(a), actas: [] }
+      o.actas.push(a)
+      m.set(k, o)
+    }
+    return [...m.values()].sort((x, y) => orden(x.nombre, y.nombre))
+  }, [enCamino, nivel])
+  const resultados = useMemo(() => (buscar.trim() || !nivel ? enCamino.filter((a) => coincide(a, buscar)).sort((x, y) => String(y.finalizadoEn).localeCompare(String(x.finalizadoEn))) : []), [enCamino, buscar, nivel])
+  const nombreDe = (i: number) => {
+    const a = (actas ?? []).find((x) => camino.slice(0, i + 1).every((k, j) => NIVELES[j].clave(x) === k))
+    return a ? NIVELES[i].nombre(a) : camino[i]
+  }
+  const viendoActas = Boolean(buscar.trim()) || !nivel
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-xl font-bold sm:text-2xl">Evidencias</h2>
+        <p className="text-sm text-slate-600">Las actas finalizadas con sus fotos. Entra por componente hasta el tipo de acta, o busca directo.</p>
+      </div>
+
+      <div data-guia="evidencias-filtro" className="space-y-3">
+        <label className="relative block">
+          <span className="sr-only">Buscar por número de acta, establecimiento o NIT/CC</span>
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-slate-400" />
+          <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Número de acta, establecimiento o NIT/CC" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-10" />
+        </label>
+        <nav aria-label="Dónde estás" className="flex flex-wrap items-center gap-1 text-sm">
+          <button type="button" onClick={() => setCamino([])} className={`min-h-11 rounded-lg px-2 ${camino.length ? 'text-sky-800 underline' : 'font-semibold'}`} aria-current={camino.length ? undefined : 'page'}>
+            Todas
+          </button>
+          {camino.map((_, i) => (
+            <span key={i} className="flex items-center gap-1">
+              <ChevronRight aria-hidden className="size-4 text-slate-400" />
+              <button type="button" onClick={() => setCamino(camino.slice(0, i + 1))} className={`min-h-11 rounded-lg px-2 text-left ${i < camino.length - 1 ? 'text-sky-800 underline' : 'font-semibold'}`} aria-current={i === camino.length - 1 ? 'page' : undefined}>
+                <span className="block text-[0.7rem] font-normal text-slate-500">{NIVELES[i].titulo}</span>
+                {nombreDe(i)}
+              </button>
+            </span>
+          ))}
+        </nav>
+      </div>
+
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {!actas && !error && <p className="text-slate-500">Cargando las evidencias…</p>}
+      {actas && !actas.length && <p className="text-slate-600">Todavía no hay actas finalizadas. Al finalizar un acta, carga sus fotos desde el acta.</p>}
+
+      {actas && actas.length > 0 && !viendoActas && nivel && (
+        <section className="space-y-2">
+          <h3 className="text-xs font-semibold tracking-wider text-sky-800 uppercase">{nivel.plural}</h3>
+          <Paginado items={opciones} siempre reinicio={camino.join('/')} etiqueta={nivel.plural.toLowerCase()}>
+            {(pagina) => (
+              <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+                {pagina.map((o) => (
+                  <li key={o.clave}>
+                    <button type="button" onClick={() => setCamino([...camino, o.clave])} className="flex min-h-14 w-full items-center gap-3 p-3 text-left hover:bg-slate-50">
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold">{o.nombre}</span>
+                        <span className="block text-xs text-slate-500">
+                          {contar(o.actas)}
+                          {o.actas.some((a) => !a.evidencias.length) ? ` · ${o.actas.filter((a) => !a.evidencias.length).length} sin fotos` : ''}
+                        </span>
+                      </span>
+                      <ChevronRight aria-hidden className="size-5 shrink-0 text-slate-400" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Paginado>
+        </section>
+      )}
+
+      {actas && actas.length > 0 && viendoActas && (
+        <section className="space-y-2">
+          <h3 className="text-xs font-semibold tracking-wider text-sky-800 uppercase">{buscar.trim() ? `Resultados · ${contar(resultados)}` : `Actas · ${contar(resultados)}`}</h3>
+          {!resultados.length && <p className="text-sm text-slate-600">Ningún acta coincide con «{buscar}»{camino.length ? ' aquí. Prueba desde «Todas».' : '.'}</p>}
+          <Paginado items={resultados} siempre reinicio={`${camino.join('/')}|${buscar}`} etiqueta="actas">
+            {(pagina) => <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">{pagina.map((a) => <TarjetaActa key={a.id} a={a} />)}</ul>}
+          </Paginado>
+        </section>
+      )}
+    </div>
+  )
+}

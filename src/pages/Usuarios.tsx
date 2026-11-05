@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { novedadAprobada } from '../../shared/control.js'
-import { PERMISOS } from '../../shared/visitas.js'
+import { PERMISOS, permisoActivo } from '../../shared/visitas.js'
 import { api } from '../lib/api.ts'
 import { useControl } from '../lib/control.tsx'
 import type { Usuario } from '../lib/sesion.tsx'
 import RevisionIdentidad, { EstadoIdentidad } from '../components/RevisionIdentidad.tsx'
+import Paginado from '../components/Paginado.tsx'
 
 const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
 
@@ -12,7 +13,7 @@ const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
 export default function Usuarios() {
   const { content } = useControl()
   // solo se ofrecen los permisos de novedades aprobadas para esta entidad
-  const aprobados = PERMISOS.filter((p) => novedadAprobada(content, p.novedad))
+  const aprobados = PERMISOS.filter((p) => permisoActivo(content, p))
   // con «Usuarios y Permisos por separado», los permisos se dan en su propio módulo: aquí solo las personas
   const aparte = novedadAprobada(content, 'permisos-modulo')
   // «Validación de identidad»: estado de cada persona y revisión del administrador
@@ -113,8 +114,10 @@ export default function Usuarios() {
         </div>
       </form>
 
+      <Paginado items={lista} etiqueta="personas">
+        {(pagina) => (
       <ul data-guia="usuarios-lista" className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-        {lista.map((u) => (
+        {pagina.map((u) => (
           <li key={u.id} className={`flex flex-wrap items-center gap-x-6 gap-y-2 p-3 ${u.activo ? '' : 'opacity-60'}`}>
             <div className="min-w-48 flex-1">
               <p className="font-medium">{u.nombre} {u.rol === 'admin' && <span className="ml-1 rounded bg-sky-100 px-2 py-0.5 text-xs text-sky-900">Administrador</span>}</p>
@@ -143,6 +146,8 @@ export default function Usuarios() {
           </li>
         ))}
       </ul>
+        )}
+      </Paginado>
       {revisar != null && <RevisionIdentidad id={revisar} alCerrar={(cambio) => { setRevisar(null); if (cambio) cargar() }} />}
     </div>
   )

@@ -18,7 +18,7 @@ export default {
       titulo: 'Jornada',
       campos: [
         { id: 'fecha', etiqueta: 'Fecha', tipo: 'fecha', obligatorio: true },
-        { id: 'municipio', etiqueta: 'Municipio', tipo: 'texto', obligatorio: true },
+        { id: 'municipio', etiqueta: 'Municipio', tipo: 'municipio', obligatorio: true },
         { id: 'lugar', etiqueta: 'Lugar', tipo: 'texto', obligatorio: true },
         { id: 'hora', etiqueta: 'Hora', tipo: 'hora', obligatorio: true },
         { id: 'modalidad', etiqueta: 'Modalidad', tipo: 'opcion', opciones: ['PRESENCIAL', 'VIRTUAL'], obligatorio: true },

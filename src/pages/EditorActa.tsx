@@ -1,10 +1,18 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { novedadAprobada } from '../../shared/control.js'
 import { calificar, camposIdentificacion, firmasDe, formulario, visible, type Campo, type Formulario, type GrupoFirmas, type Item } from '../../shared/formularios/index.js'
 import { CONCEPTOS_ULTIMA, MOTIVOS, REQUERIMIENTO_FIJO } from '../../shared/formularios/inspeccion-comun.js'
+import { NOMBRES_MUNICIPIOS, esCesar, municipioCesar } from '../../shared/municipios.js'
 import { fechaCO } from '../../shared/visitas.js'
+import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
+import EvidenciasActa, { type VisitaActa } from '../components/EvidenciasActa.tsx'
 import PanelFirma from '../components/PanelFirma.tsx'
 import { API, api, leerToken } from '../lib/api.ts'
+import { useControl } from '../lib/control.tsx'
+import type { Evidencia } from '../lib/evidencias.ts'
+import { navegar } from '../lib/ruta.ts'
+import { puede, useSesion } from '../lib/sesion.tsx'
 
 // Editor de un documento: se llena en la visita, se guarda solo mientras se escribe, calcula la calificación en vivo (inspección),
 // recoge las firmas de cada formato y, al finalizar, recibe el número SSD-SIGLA-AÑO-#. Después: PDF igual al formato oficial y envío por correo.
@@ -89,6 +97,28 @@ function TablaForm({ c, valor, cambiar }: { c: Campo; valor: any; cambiar: (v: a
         + Agregar {una ? 'renglón' : 'otro'}
       </button>
     </fieldset>
+  )
+}
+
+/** «Ajustes a las actas»: el municipio se elige de la lista de los 25 del Cesar (si el departamento es otro, se escribe). */
+function CampoMunicipio({ c, valor, cambiar }: { c: Campo; valor: any; cambiar: (v: string) => void }) {
+  const actual = String(valor ?? '')
+  const canonico = municipioCesar(actual)?.nombre
+  // lo que se escribió antes y no está en la lista se sigue viendo
+  const extra = actual && !canonico ? actual : ''
+  return (
+    <label className="block space-y-1">
+      <span className="text-sm font-medium">
+        {c.etiqueta}
+        {c.obligatorio && <span className="text-red-700"> *</span>}
+      </span>
+      <select value={canonico ?? actual} onChange={(e) => cambiar(e.target.value)} className={inp}>
+        <option value="">Elige el municipio del Cesar…</option>
+        {extra && <option value={extra}>{extra}</option>}
+        {NOMBRES_MUNICIPIOS.map((m) => <option key={m}>{m}</option>)}
+      </select>
+      {c.ayuda && <span className="block text-xs text-slate-500">{c.ayuda}</span>}
+    </label>
   )
 }
 
@@ -184,7 +214,9 @@ function CampoForm({ c, valor, cambiar, sugerencias }: { c: Campo; valor: any; c
 }
 
 /** Un aspecto a evaluar: A / AR / I (y NA donde el formato trae la casilla), crítico y hallazgos. */
-function Aspecto({ it, r, cambiar }: { it: Item; r: Datos; cambiar: (r: Datos) => void }) {
+function Aspecto({ it, r, cambiar, ajustes }: { it: Item; r: Datos; cambiar: (r: Datos) => void; ajustes: boolean }) {
+  // «Ajustes a las actas»: obligatorios si es Inaceptable o Aceptable con requerimiento; opcionales si es Aceptable (vacíos, se rayan en el PDF final)
+  const exigido = ajustes && (r.cal === 'I' || r.cal === 'AR')
   const opciones: [string, string, number | null][] = [
     ['A', 'Aceptable', it.puntos.A],
     ['AR', 'Acept. con requerim.', it.puntos.AR],
@@ -226,8 +258,20 @@ function Aspecto({ it, r, cambiar }: { it: Item; r: Datos; cambiar: (r: Datos) =
         Crítico (C): el incumplimiento afecta la inocuidad y obliga a medida sanitaria
       </label>
       <label className="block space-y-1">
-        <span className="text-sm font-medium">Hallazgos{r.cal === 'NA' && <span className="text-red-700"> * (justifica el no aplica)</span>}</span>
-        <textarea rows={2} value={r.hallazgos ?? ''} onChange={(e) => cambiar({ ...r, hallazgos: e.target.value })} className={`${inp} py-2`} />
+        <span className="text-sm font-medium">
+          Hallazgos
+          {r.cal === 'NA' && <span className="text-red-700"> * (justifica el no aplica)</span>}
+          {exigido && <span className="text-red-700"> * (obligatorio: no es Aceptable)</span>}
+          {ajustes && r.cal === 'A' && <span className="font-normal text-slate-500"> (opcional)</span>}
+        </span>
+        <textarea
+          rows={2}
+          value={r.hallazgos ?? ''}
+          onChange={(e) => cambiar({ ...r, hallazgos: e.target.value })}
+          placeholder={ajustes && r.cal === 'A' ? 'Opcional. Si queda vacío, en el PDF final se anula con una raya.' : undefined}
+          aria-required={exigido || r.cal === 'NA' ? true : undefined}
+          className={`${inp} py-2`}
+        />
       </label>
     </li>
   )
@@ -286,15 +330,27 @@ export default function EditorActa({ id }: { id: number }) {
   const [para, setPara] = useState('')
   const [aviso, setAviso] = useState<{ ok: boolean; t: string } | null>(null)
   const [otras, setOtras] = useState<{ tipo: string; numero: string | null; estado: string }[]>([])
+  // «Evidencias de las visitas»: la visita del acta y sus fotos (null: la novedad no está aprobada)
+  const [visita, setVisita] = useState<VisitaActa | null>(null)
+  const [evidencias, setEvidencias] = useState<Evidencia[] | null>(null)
+  const [borrar, setBorrar] = useState<0 | 1 | 2>(0)
   const ultimo = useRef<Datos | null>(null)
+  const { content } = useControl()
+  const { usuario } = useSesion()
+  // «Ajustes a las actas»: municipios del Cesar, hallazgos obligatorios cuando no es Aceptable, «Cuál» de la medida y textos de las firmas
+  const ajustes = novedadAprobada(content, 'actas-ajustes')
+  // «Eliminar borradores»: con el permiso, y confirmando dos veces
+  const puedeBorrar = novedadAprobada(content, 'actas-borrar-borradores') && puede(usuario, 'actas.borrar')
 
   useEffect(() => {
-    api<{ acta: Acta; propia: boolean }>(`/actas/${id}`)
+    api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[] }>(`/actas/${id}`)
       .then((d) => {
         setActa(d.acta)
         setPropia(d.propia)
         setDatos(d.acta.datos)
         setPara(d.acta.datos.correo ?? '')
+        setVisita(d.visita ?? null)
+        setEvidencias(Array.isArray(d.evidencias) ? d.evidencias : null)
       })
       .catch((e) => setError(e.message))
   }, [id])
@@ -354,9 +410,26 @@ export default function EditorActa({ id }: { id: number }) {
   const grupos: GrupoFirmas[] = firmasDe(def)
   const tituloFirmante = (g: GrupoFirmas, i: number) => {
     if (g.grupo === 'funcionarios') return i === 0 ? 'Funcionario (tú)' : `Funcionario ${i + 1} (opcional)`
+    // «Ajustes a las actas»: quienes atienden la visita, numerados
+    if (ajustes && g.grupo === 'establecimiento' && g.cantidad > 1) return `Quien atiende la visita ${i + 1}${i === 0 && g.requerida ? ' *' : ' (opcional)'}`
     if (g.requerida) return i === 0 ? 'Quien firma *' : `Persona ${i + 1} (opcional)`
     return g.cantidad > 1 ? `Persona ${i + 1} (opcional)` : 'Opcional'
   }
+  /** Un campo del formato. Con «Ajustes a las actas», el municipio sale como lista del Cesar y llena solo el código DIVIPOLA. */
+  const campoDe = (c: Campo, sugerencias?: string[]) =>
+    ajustes && c.tipo === 'municipio' && esCesar(c.depto ? datos[c.depto] : '') ? (
+      <CampoMunicipio
+        key={c.id}
+        c={c}
+        valor={datos[c.id]}
+        cambiar={(v) => {
+          cambiar(c.id, v)
+          if (c.divipola) cambiar(c.divipola, municipioCesar(v)?.codigo ?? '')
+        }}
+      />
+    ) : (
+      <CampoForm key={c.id} c={c} valor={datos[c.id]} cambiar={(v) => cambiar(c.id, v)} sugerencias={sugerencias} />
+    )
   const tipoOpciones = def.tipo && !def.tipo.libre ? [...(def.tipo.filas ?? []).flat(), ...(def.tipo.cual ? ['Otro'] : [])] : []
   const [obsAut, obsEst] = def.observaciones ?? ['Por parte de la autoridad sanitaria:', 'Por parte del establecimiento:']
 
@@ -370,7 +443,7 @@ export default function EditorActa({ id }: { id: number }) {
       setDatos(final.datos)
       setPara(final.datos.correo ?? '')
       setGuardado('listo')
-      setAviso({ ok: true, t: `Documento finalizado con el número ${final.numero}.` })
+      setAviso({ ok: true, t: evidencias ? `Documento finalizado con el número ${final.numero}. Ahora carga las evidencias (fotos) de la visita.` : `Documento finalizado con el número ${final.numero}.` })
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) {
       setError((e as Error).message)
@@ -388,6 +461,19 @@ export default function EditorActa({ id }: { id: number }) {
       setAviso({ ok: true, t: `Enviado a ${para}.` })
     } catch (e) {
       setAviso({ ok: false, t: (e as Error).message })
+    } finally {
+      setOcupado('')
+    }
+  }
+  const eliminar = async () => {
+    setBorrar(0)
+    setOcupado('Eliminando…')
+    setError('')
+    try {
+      await api(`/actas/${id}`, { method: 'DELETE' })
+      navegar('/actas')
+    } catch (e) {
+      setError((e as Error).message)
     } finally {
       setOcupado('')
     }
@@ -436,6 +522,10 @@ export default function EditorActa({ id }: { id: number }) {
         </section>
       )}
 
+      {evidencias && (
+        <EvidenciasActa acta={acta} def={def} propia={propia} visita={visita} evidencias={evidencias} cambiarVisita={setVisita} cambiarEvidencias={setEvidencias} />
+      )}
+
       <fieldset disabled={!editable} className="space-y-4">
         {def.familia !== 'inspeccion' &&
           def.secciones!.map((s) => {
@@ -443,7 +533,7 @@ export default function EditorActa({ id }: { id: number }) {
             return (
               <Tarjeta key={s.titulo} titulo={s.titulo}>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  {campos.map((c) => <CampoForm key={c.id} c={c} valor={datos[c.id]} cambiar={(v) => cambiar(c.id, v)} sugerencias={sugerenciasDe(c)} />)}
+                  {campos.map((c) => campoDe(c, sugerenciasDe(c)))}
                 </div>
               </Tarjeta>
             )
@@ -453,7 +543,7 @@ export default function EditorActa({ id }: { id: number }) {
           <>
             <Tarjeta titulo="Datos de la visita">
               <div className="grid gap-3 sm:grid-cols-2">
-                <CampoForm c={{ id: 'ciudad', etiqueta: 'Ciudad', tipo: 'texto', obligatorio: true }} valor={datos.ciudad} cambiar={(v) => cambiar('ciudad', v)} />
+                {campoDe({ id: 'ciudad', etiqueta: 'Ciudad', tipo: ajustes ? 'municipio' : 'texto', obligatorio: true })}
                 <CampoForm c={{ id: 'fecha', etiqueta: 'Fecha', tipo: 'fecha', obligatorio: true }} valor={datos.fecha} cambiar={(v) => cambiar('fecha', v)} />
                 <CampoForm c={{ id: 'entidad', etiqueta: 'Entidad territorial de salud', tipo: 'texto' }} valor={datos.entidad} cambiar={(v) => cambiar('entidad', v)} />
                 {def.tipo?.libre && <CampoForm c={{ id: 'tipo', etiqueta: 'Tipo de establecimiento', tipo: 'texto' }} valor={datos.tipo} cambiar={(v) => cambiar('tipo', v)} />}
@@ -463,9 +553,7 @@ export default function EditorActa({ id }: { id: number }) {
             </Tarjeta>
             <Tarjeta titulo={oracion(def.identificacion?.titulo ?? 'IDENTIFICACIÓN DEL ESTABLECIMIENTO')}>
               <div className="grid gap-3 sm:grid-cols-2">
-                {identificacion.filter((c) => visible(c, datos)).map((c) => (
-                  <CampoForm key={c.id} c={c} valor={datos[c.id]} cambiar={(v) => cambiar(c.id, v)} />
-                ))}
+                {identificacion.filter((c) => visible(c, datos)).map((c) => campoDe(c))}
               </div>
             </Tarjeta>
             <Tarjeta titulo="Concepto sanitario de la última visita">
@@ -500,7 +588,7 @@ export default function EditorActa({ id }: { id: number }) {
             {def.bloques.map((b, bi) => (
               <Tarjeta key={b.codigo} titulo={`${b.codigo}. ${b.titulo} · ${String(cal?.bloques[bi]?.obtenido ?? 0).replace('.', ',')} de ${b.peso}`}>
                 <ul className="divide-y divide-slate-100">
-                  {b.items.map((it) => <Aspecto key={it.codigo} it={it} r={respuesta(it.codigo)} cambiar={(r) => ponerRespuesta(it.codigo, r)} />)}
+                  {b.items.map((it) => <Aspecto key={it.codigo} it={it} r={respuesta(it.codigo)} cambiar={(r) => ponerRespuesta(it.codigo, r)} ajustes={ajustes} />)}
                 </ul>
               </Tarjeta>
             ))}
@@ -516,7 +604,11 @@ export default function EditorActa({ id }: { id: number }) {
             </Tarjeta>
             <Tarjeta titulo="Aplicación de medida sanitaria de seguridad">
               <CampoForm c={{ id: 'medida', etiqueta: '¿Se aplica medida sanitaria?', tipo: 'sino', obligatorio: true }} valor={datos.medida} cambiar={(v) => cambiar('medida', v)} />
-              {datos.medida === 'SI' && <CampoForm c={{ id: 'medidaCual', etiqueta: 'Cuál', tipo: 'texto' }} valor={datos.medidaCual} cambiar={(v) => cambiar('medidaCual', v)} />}
+              {ajustes ? (
+                <CampoForm c={{ id: 'medidaCual', etiqueta: 'Cuál (opcional)', tipo: 'texto', ayuda: 'Si se llena, sale en el PDF; si queda vacío, en el PDF final se anula con una raya.' }} valor={datos.medidaCual} cambiar={(v) => cambiar('medidaCual', v)} />
+              ) : (
+                datos.medida === 'SI' && <CampoForm c={{ id: 'medidaCual', etiqueta: 'Cuál', tipo: 'texto' }} valor={datos.medidaCual} cambiar={(v) => cambiar('medidaCual', v)} />
+              )}
             </Tarjeta>
             <Tarjeta titulo="Observaciones">
               <div className="grid gap-3">
@@ -538,7 +630,7 @@ export default function EditorActa({ id }: { id: number }) {
                     titulo={tituloFirmante(g, i)}
                     p={firmas[g.grupo]?.[i] ?? {}}
                     campos={g.campos}
-                    nota={g.grupo === 'funcionarios' && i === 0 ? 'Al finalizar se pone tu firma guardada (Ajustes → Mi firma)' : undefined}
+                    nota={g.grupo === 'funcionarios' && i === 0 ? (ajustes ? 'Al finalizar se colocará tu firma guardada (Ajustes → Mi firma)' : 'Al finalizar se pone tu firma guardada (Ajustes → Mi firma)') : undefined}
                     cambiar={(p) => ponerFirmante(g.grupo, i, p)}
                     alFirmar={() => setFirmando({ grupo: g.grupo, i })}
                   />
@@ -554,6 +646,9 @@ export default function EditorActa({ id }: { id: number }) {
       {editable && (
         <div className="pb-safe fixed inset-x-0 bottom-[4.5rem] z-[950] border-t border-slate-200 bg-white/95 p-3 backdrop-blur md:bottom-0 md:left-72">
           <div className="mx-auto flex max-w-6xl flex-wrap justify-end gap-2">
+            {puedeBorrar && (
+              <button type="button" disabled={Boolean(ocupado)} onClick={() => setBorrar(1)} className="mr-auto min-h-12 rounded-xl border border-red-300 px-4 font-medium text-red-800 disabled:opacity-60">Eliminar</button>
+            )}
             <button type="button" onClick={verPdf} className="min-h-12 rounded-xl border border-slate-300 px-4 font-medium">Ver PDF</button>
             <button type="button" disabled={Boolean(ocupado)} onClick={() => setConfirmar(true)} className="min-h-12 rounded-xl bg-sky-700 px-5 font-bold text-white disabled:opacity-60">Finalizar</button>
           </div>
@@ -572,6 +667,7 @@ export default function EditorActa({ id }: { id: number }) {
           </div>
         </div>
       )}
+      {borrar !== 0 && <ConfirmarBorrar paso={borrar} nombre={def.corto} alSeguir={() => (borrar === 1 ? setBorrar(2) : eliminar())} alCancelar={() => setBorrar(0)} />}
       {ocupado && (
         <div role="status" className="fixed inset-0 z-[1300] grid place-items-center bg-black/30">
           <p className="rounded-xl bg-white px-5 py-3 font-semibold shadow-xl">{ocupado}</p>

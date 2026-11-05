@@ -91,9 +91,11 @@ export const FILAS = {
 const EXTRA = {
   departamento: { inicial: 'Cesar' },
   departamentoNotificacion: { inicial: 'Cesar', etiqueta: 'Departamento (notificación)' },
-  municipioNotificacion: { etiqueta: 'Municipio (notificación)' },
+  municipioNotificacion: { etiqueta: 'Municipio (notificación)', tipo: 'municipio', depto: 'departamentoNotificacion' },
   departamentoMovil: { inicial: 'Cesar', etiqueta: 'Departamento (puesto móvil)' },
-  municipioMovil: { etiqueta: 'Municipio (puesto móvil)' },
+  municipioMovil: { etiqueta: 'Municipio (puesto móvil)', tipo: 'municipio', depto: 'departamentoMovil' },
+  // «Ajustes a las actas»: el municipio se elige de la lista del Cesar (si el departamento es otro, se escribe)
+  municipio: { tipo: 'municipio', depto: 'departamento' },
   correo: { tipo: 'correo', ayuda: 'A este correo se envía el acta cuando la finalices.' },
   trabajadores: { tipo: 'numero' },
   manipuladores: { tipo: 'numero' },

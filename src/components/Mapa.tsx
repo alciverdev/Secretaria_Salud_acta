@@ -24,6 +24,10 @@ interface Props {
   yo?: { lat: number; lng: number; precision: number } | null
   /** Centra el mapa en mí la primera vez que llega la ubicación. */
   centrarEnMi?: boolean
+  /** «Mapa de visitas»: los puntos como alfileres */
+  alfiler?: boolean
+  /** ir a ese punto y abrir su globo (n cambia en cada toque, aunque sea el mismo punto) */
+  foco?: { id: number | string; n: number } | null
   className?: string
 }
 
@@ -37,12 +41,25 @@ const globo = (lineas: string[]) => {
   return div
 }
 
-export default function Mapa({ puntos, marcado, onMarcar, yo, centrarEnMi, className = '' }: Props) {
+/** Alfiler: cabeza redonda del color de la persona y aguja negra; la punta marca el sitio exacto. */
+const iconoAlfiler = (color: string, grande = false) => {
+  const e = grande ? 1.25 : 1
+  return L.divIcon({
+    className: '',
+    html: `<svg width="${28 * e}" height="${42 * e}" viewBox="0 0 28 42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><line x1="14" y1="19" x2="14" y2="40" stroke="#111827" stroke-width="2.6" stroke-linecap="round"/><circle cx="14" cy="12" r="9.5" fill="${color}" stroke="#111827" stroke-width="2.6"/><circle cx="11" cy="9" r="2.6" fill="#fff" fill-opacity=".55"/></svg>`,
+    iconSize: [28 * e, 42 * e],
+    iconAnchor: [14 * e, 40 * e],
+    popupAnchor: [0, -34 * e],
+  })
+}
+
+export default function Mapa({ puntos, marcado, onMarcar, yo, centrarEnMi, alfiler, foco, className = '' }: Props) {
   const caja = useRef<HTMLDivElement>(null)
   const mapa = useRef<L.Map | null>(null)
   const capaPuntos = useRef<L.LayerGroup | null>(null)
   const capaYo = useRef<L.LayerGroup | null>(null)
-  const pin = useRef<L.CircleMarker | null>(null)
+  const pin = useRef<L.Layer | null>(null)
+  const marcadores = useRef(new Map<number | string, L.Marker | L.CircleMarker>())
   const centrado = useRef(false)
   const marcar = useRef(onMarcar)
   useEffect(() => {
@@ -72,16 +89,31 @@ export default function Mapa({ puntos, marcado, onMarcar, yo, centrarEnMi, class
     const capa = capaPuntos.current
     if (!capa || !mapa.current) return
     capa.clearLayers()
+    marcadores.current.clear()
     for (const p of puntos) {
-      L.circleMarker([p.lat, p.lng], { radius: 8, color: '#fff', weight: 2, fillColor: p.color ?? '#0369a1', fillOpacity: 0.95 })
-        .bindPopup(globo(p.lineas))
-        .addTo(capa)
+      const color = p.color ?? '#0369a1'
+      const mk = alfiler
+        ? L.marker([p.lat, p.lng], { icon: iconoAlfiler(color), keyboard: true, title: p.lineas[0] })
+        : L.circleMarker([p.lat, p.lng], { radius: 8, color: '#fff', weight: 2, fillColor: color, fillOpacity: 0.95 })
+      mk.bindPopup(globo(p.lineas)).addTo(capa)
+      marcadores.current.set(p.id, mk)
     }
     if (puntos.length && !centrado.current && !centrarEnMi) {
       mapa.current.fitBounds(L.latLngBounds(puntos.map((p) => [p.lat, p.lng] as L.LatLngTuple)), { maxZoom: 16, padding: [30, 30] })
       centrado.current = true
     }
-  }, [puntos, centrarEnMi])
+  }, [puntos, centrarEnMi, alfiler])
+
+  // ir a un punto (al tocar una visita de la lista)
+  useEffect(() => {
+    const m = mapa.current
+    if (!m || !foco) return
+    const mk = marcadores.current.get(foco.id)
+    if (!mk) return
+    centrado.current = true
+    m.flyTo(mk.getLatLng(), Math.max(m.getZoom(), 17), { duration: 0.8 })
+    m.once('moveend', () => mk.openPopup())
+  }, [foco])
 
   // mi ubicación en tiempo real
   useEffect(() => {
@@ -102,8 +134,15 @@ export default function Mapa({ puntos, marcado, onMarcar, yo, centrarEnMi, class
     const m = mapa.current
     if (!m) return
     pin.current?.remove()
-    pin.current = marcado ? L.circleMarker([marcado.lat, marcado.lng], { radius: 11, color: '#fff', weight: 3, fillColor: '#dc2626', fillOpacity: 1 }).bindTooltip('Punto de la visita').addTo(m) : null
-  }, [marcado])
+    pin.current = marcado
+      ? (alfiler
+          ? L.marker([marcado.lat, marcado.lng], { icon: iconoAlfiler('#dc2626', true) })
+          : L.circleMarker([marcado.lat, marcado.lng], { radius: 11, color: '#fff', weight: 3, fillColor: '#dc2626', fillOpacity: 1 })
+        )
+          .bindTooltip('Punto de la visita')
+          .addTo(m)
+      : null
+  }, [marcado, alfiler])
 
   return <div ref={caja} className={`z-0 h-80 w-full overflow-hidden rounded-xl border border-slate-200 md:h-[28rem] ${className}`} />
 }

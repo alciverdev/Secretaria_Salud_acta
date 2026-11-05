@@ -1,3 +1,5 @@
+import { novedadAprobada } from './control.js'
+
 // Lo que comparten la app y el servidor sobre usuarios y visitas. Los tipos salen de los formatos de la Secretaría (carpeta documents/).
 
 /** Qué se hizo en la visita. */
@@ -28,14 +30,25 @@ export const ESTABLECIMIENTOS = [
   { id: 'vehiculo-alimentos', label: 'Vehículo transportador de alimentos' },
 ]
 
-/** Permisos que el administrador da a cada persona. El administrador los tiene todos. `novedad`: solo se ofrece si está aprobada. */
+/**
+ * Permisos que el administrador da a cada persona. El administrador los tiene todos.
+ * `novedad`: solo se ofrece si está aprobada (si es una lista, todas deben estarlo).
+ */
 export const PERMISOS = [
   { id: 'visitas.registrar', label: 'Registrar visitas', desc: 'Marcar en el mapa las visitas que hace.', novedad: 'visitas-mapa' },
   { id: 'visitas.ver', label: 'Ver visitas de todos', desc: 'Ve en el mapa y en la lista las visitas de todo el equipo.', novedad: 'visitas-ver-equipo' },
+  // «Permiso para usar cada módulo»
+  { id: 'actas.usar', label: 'Actas', desc: 'Crear, llenar y finalizar sus actas y cargar sus evidencias.', novedad: ['permisos-por-modulo', 'actas-digitales'] },
+  { id: 'evidencias.usar', label: 'Evidencias', desc: 'Entrar al módulo Evidencias (ve las de sus actas).', novedad: ['permisos-por-modulo', 'evidencias'] },
+  // funciones dentro de un módulo
+  { id: 'evidencias.todas', label: 'Ver evidencias de todos', desc: 'En Evidencias ve las actas y las fotos de todo el equipo.', novedad: 'evidencias' },
+  { id: 'actas.borrar', label: 'Eliminar borradores', desc: 'Borrar sus propios borradores de actas (pide confirmar dos veces).', novedad: 'actas-borrar-borradores' },
 ]
 export const PERMISOS_ADMIN = ['usuarios.admin', ...PERMISOS.map((p) => p.id)]
 export const permisosDe = (u) => (u?.rol === 'admin' ? PERMISOS_ADMIN : (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p)))
 export const tiene = (u, perm) => permisosDe(u).includes(perm)
+/** ¿Se ofrece este permiso? (sus novedades están aprobadas) */
+export const permisoActivo = (content, p) => [].concat(p.novedad ?? []).every((n) => novedadAprobada(content, n))
 
 export const etiqueta = (lista, id) => lista.find((x) => x.id === id)?.label ?? id ?? ''
 

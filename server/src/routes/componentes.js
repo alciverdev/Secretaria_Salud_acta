@@ -1,9 +1,11 @@
 import { Router } from 'express'
 import { SIGLA_OK } from '../../../shared/formularios/index.js'
 import { requireAuth, requirePerm } from '../auth.js'
-import { actualizarComponente, actualizarUsuario, componentePorId, crearComponente, listarComponentes, listarUsuarios, usuarioPorId } from '../datos.js'
+import { novedadAprobada } from '../../../shared/control.js'
+import { actualizarComponente, actualizarSubcomponente, actualizarUsuario, componentePorId, crearComponente, crearSubcomponente, listarComponentes, listarSubcomponentes, listarUsuarios, subcomponentePorId, usuarioPorId } from '../datos.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
-import { HttpError } from '../security.js'
+import { HttpError, hasDevKey } from '../security.js'
+import { readContent } from '../store.js'
 
 // Componentes (novedad «componentes»): el administrador los crea —nombre y la sigla que sale en el número del acta (SSD-SA-2026-01)—
 // y asigna a qué componente pertenece cada persona. El consecutivo de las actas es de cada componente.
@@ -22,9 +24,38 @@ const siglaOk = (v) => {
   return s
 }
 
+// «Evidencias de las visitas»: dentro de cada componente hay subcomponentes, solo para ordenar las evidencias (no tocan el número del acta)
+const conSub = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'evidencias')
+const exigirSub = async (req) => {
+  if (!(await conSub(req))) throw new HttpError(403, 'Esta opción no está disponible.', { code: 'NOVELTY_PENDING' })
+}
+
 router.get('/', h(async (req, res) => {
-  const usuarios = (await listarUsuarios()).map((u) => ({ id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol, activo: u.activo, componenteId: u.componenteId }))
-  res.json({ componentes: await listarComponentes(), usuarios })
+  const sub = await conSub(req)
+  const usuarios = (await listarUsuarios()).map((u) => ({ id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol, activo: u.activo, componenteId: u.componenteId, ...(sub ? { subcomponenteId: u.subcomponenteId } : {}) }))
+  res.json({ componentes: await listarComponentes(), usuarios, ...(sub ? { subcomponentes: await listarSubcomponentes() } : {}) })
+}))
+
+// { nombre } — subcomponente nuevo dentro del componente
+router.post('/:id/subcomponentes', h(async (req, res) => {
+  await exigirSub(req)
+  const c = await componentePorId(Number(req.params.id))
+  if (!c) throw new HttpError(404, 'Ese componente no existe.')
+  const nombre = String(req.body?.nombre ?? '').trim().replace(/\s+/g, ' ')
+  if (nombre.length < 2 || nombre.length > 80) throw new HttpError(400, 'Escribe el nombre del subcomponente (2 a 80 caracteres).')
+  res.status(201).json({ subcomponente: await crearSubcomponente({ componenteId: c.id, nombre }) })
+}))
+
+// { nombre?, activo? }
+router.put('/subcomponentes/:id', h(async (req, res) => {
+  await exigirSub(req)
+  const s = await subcomponentePorId(Number(req.params.id))
+  if (!s) throw new HttpError(404, 'Ese subcomponente no existe.')
+  const b = req.body ?? {}
+  if (b.activo !== undefined && typeof b.activo !== 'boolean') throw new HttpError(400, 'activo debe ser true o false.')
+  const nombre = b.nombre !== undefined ? String(b.nombre).trim().replace(/\s+/g, ' ') : undefined
+  if (nombre !== undefined && (nombre.length < 2 || nombre.length > 80)) throw new HttpError(400, 'Escribe el nombre del subcomponente (2 a 80 caracteres).')
+  res.json({ subcomponente: await actualizarSubcomponente(s.id, { nombre, activo: b.activo }) })
 }))
 
 router.post('/', h(async (req, res) => {
@@ -46,13 +77,33 @@ router.put('/usuario/:id', h(async (req, res) => {
   const u = await usuarioPorId(Number(req.params.id))
   if (!u) throw new HttpError(404, 'Esa persona no existe.')
   const cid = req.body?.componenteId
-  if (cid !== null) {
+  if (cid !== undefined && cid !== null) {
     const c = Number.isInteger(cid) ? await componentePorId(cid) : null
     if (!c) throw new HttpError(400, 'Ese componente no existe.')
     if (!c.activo) throw new HttpError(400, 'Ese componente está desactivado.')
   }
-  const n = await actualizarUsuario(u.id, { componenteId: cid })
-  res.json({ usuario: { id: n.id, componenteId: n.componenteId } })
+  const patch = {}
+  if (cid !== undefined) {
+    patch.componenteId = cid
+    // al cambiar de componente, el subcomponente de otro componente se quita
+    if (u.subcomponenteId) {
+      const s = await subcomponentePorId(u.subcomponenteId)
+      if (!s || s.componenteId !== cid) patch.subcomponenteId = null
+    }
+  }
+  if (req.body?.subcomponenteId !== undefined) {
+    await exigirSub(req)
+    const sid = req.body.subcomponenteId
+    const compDe = cid !== undefined ? cid : u.componenteId
+    if (sid !== null) {
+      const s = Number.isInteger(sid) ? await subcomponentePorId(sid) : null
+      if (!s || s.componenteId !== compDe) throw new HttpError(400, 'Ese subcomponente no es del componente de esa persona.')
+      if (!s.activo) throw new HttpError(400, 'Ese subcomponente está desactivado.')
+    }
+    patch.subcomponenteId = sid
+  }
+  const n = await actualizarUsuario(u.id, patch)
+  res.json({ usuario: { id: n.id, componenteId: n.componenteId, subcomponenteId: n.subcomponenteId } })
 }))
 
 export default router

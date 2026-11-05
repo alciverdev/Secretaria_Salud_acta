@@ -15,6 +15,7 @@ export const MODULES = [
   { key: 'actas', label: 'Actas', desc: 'Lista y consulta de actas.', basic: true },
   { key: 'nueva', label: 'Nueva acta', desc: 'Crear una acta nueva.', basic: true },
   { key: 'visitas', label: 'Visitas', desc: 'Mapa con las visitas registradas en terreno (necesita la novedad «Visitas en el mapa»).', basic: true },
+  { key: 'evidencias', label: 'Evidencias', desc: 'Fotos de las visitas con su georreferencia, por municipio y establecimiento (necesita la novedad «Evidencias de las visitas»).', basic: true },
   { key: 'componentes', label: 'Componentes', desc: 'El administrador crea los componentes (nombre y sigla del número del acta) y asigna cada persona a uno (necesita la novedad «Componentes»).', basic: true },
   { key: 'permisos', label: 'Permisos', desc: 'Qué puede hacer cada persona, en su propia pantalla (necesita la novedad «Usuarios y Permisos por separado»).', basic: true },
   { key: 'usuarios', label: 'Usuarios', desc: 'Panel del administrador para crear usuarios y darles permisos (necesita la novedad «Usuarios y contraseñas»).', basic: true },
@@ -217,6 +218,68 @@ export const NOVEDADES = [
     pasos: [
       { ruta: '/usuarios', objetivo: 'usuarios-lista', titulo: 'Quién puede ver', texto: 'Marca «Ver visitas de todos» solo a quien deba supervisar. Los demás siguen viendo únicamente sus propias visitas.' },
       { ruta: '/visitas', objetivo: 'visitas-filtro', titulo: 'Todo el equipo en el mapa', texto: 'Con ese permiso ves los puntos de todos y puedes filtrar por persona y tipo de visita. La lista se actualiza sola.' },
+    ],
+  },
+  {
+    id: 'actas-ajustes',
+    modulo: 'Actas',
+    titulo: 'Ajustes a las actas: municipios, hallazgos y rayas',
+    desc: 'La ciudad y los municipios se eligen de la lista de los 25 municipios del Cesar (y en las fichas se llena solo el código DIVIPOLA). En las actas de inspección los hallazgos son opcionales cuando el aspecto es Aceptable y obligatorios cuando es Inaceptable o Aceptable con requerimiento. En el PDF final, los hallazgos vacíos y el «Cuál» vacío de la medida sanitaria quedan anulados con una raya. El «Cuál» de la medida sanitaria es un espacio opcional que siempre se ve. Los firmantes del establecimiento se llaman «Quien atiende la visita 1» y «2», y el aviso de la firma dice «se colocará tu firma guardada».',
+    requiere: ['actas-formatos-completos'],
+    pasos: [
+      { ruta: '/actas', objetivo: 'actas-lista', titulo: 'Municipios y hallazgos', texto: 'En cada acta, la ciudad y los municipios se eligen de la lista del Cesar. Cuando un aspecto queda Inaceptable o Aceptable con requerimiento, el hallazgo es obligatorio; si es Aceptable, es opcional y en el PDF final se anula con una raya.' },
+    ],
+  },
+  {
+    id: 'visitas-mejoras',
+    modulo: 'Visitas',
+    titulo: 'Mapa de visitas: alfileres, municipio y ubicar cada visita',
+    desc: 'Las visitas se ven en el mapa como alfileres (del color de cada persona). Al registrar una visita se elige el municipio de la lista del Cesar. Al tocar una visita de la lista, el mapa va a ese punto y abre sus datos.',
+    requiere: ['visitas-mapa'],
+    pasos: [
+      { ruta: '/visitas', objetivo: 'visitas-tipo', titulo: 'El municipio de la visita', texto: 'Al registrar una visita, elige también el municipio del Cesar donde la hiciste.' },
+      { ruta: '/visitas', objetivo: 'visitas-lista', titulo: 'Ubica cada visita', texto: 'Toca una visita de la lista y el mapa va a su alfiler y te muestra sus datos.' },
+    ],
+  },
+  {
+    id: 'listas-paginadas',
+    modulo: 'Apariencia',
+    titulo: 'Listas paginadas en una sola columna',
+    desc: 'Toda lista de más de 10 elementos (actas, formatos, visitas, usuarios, permisos, componentes y notificaciones) se muestra de 10 en 10, en una sola columna, con «Anterior» y «Siguiente». Se ve mejor en el celular y la pantalla carga más rápido.',
+    pasos: [{ ruta: '/actas', objetivo: 'actas-lista', titulo: 'De 10 en 10', texto: 'Las listas largas se ven de 10 en 10 y en una sola columna. Al final de cada lista están «Anterior» y «Siguiente».' }],
+  },
+  {
+    id: 'evidencias',
+    modulo: 'Evidencias',
+    titulo: 'Evidencias de las visitas',
+    desc: 'Al crear un acta se marca la visita en el mapa (municipio y ubicación) o se elige una visita del día. Al finalizar el acta queda pendiente cargar las evidencias (aviso en la campana): las fotos llevan sola una marca de agua con la georreferencia (coordenadas, municipio, fecha y hora, número del acta y establecimiento). En Componentes, el administrador crea subcomponentes dentro de cada componente (por ejemplo «Alimentos» dentro de Salud Ambiental) y asigna a cada persona; solo ordenan las evidencias, no cambian el número del acta. Nuevo módulo «Evidencias»: componente › subcomponente › persona › municipio › tipo de acta › actas con sus fotos, con buscador por número de acta, nombre del establecimiento o NIT/CC. Cada quien ve las de sus actas; con el permiso «Ver evidencias de todos», las de todo el equipo. En Visitas, el botón «Info» de cada visita muestra sus actas y evidencias.',
+    requiere: ['actas-formatos-completos', 'visitas-mapa'],
+    pasos: [
+      { ruta: '/actas', objetivo: 'actas-nueva', titulo: 'La visita del acta', texto: 'Al crear un acta, marca la visita: tu ubicación y el municipio. Si ya marcaste la visita hoy, elígela de la lista.' },
+      { ruta: '/componentes', objetivo: 'subcomponentes', titulo: 'Subcomponentes', texto: 'Dentro de cada componente crea sus subcomponentes (por ejemplo «Alimentos») y elige el de cada persona. Solo sirven para ordenar las evidencias.' },
+      { ruta: '/evidencias', objetivo: 'evidencias-filtro', titulo: 'Evidencias', texto: 'Entra por componente, subcomponente, persona, municipio y tipo de acta hasta las actas y sus fotos. O busca directo por número de acta, nombre del establecimiento o NIT/CC. Las actas sin fotos dicen «Faltan evidencias».' },
+    ],
+  },
+  {
+    id: 'actas-borrar-borradores',
+    modulo: 'Actas',
+    titulo: 'Eliminar borradores',
+    desc: 'Quien tenga el permiso «Eliminar borradores» (lo da el administrador en Permisos) puede borrar sus propios borradores de actas, desde la lista o desde el acta. Pide confirmar dos veces y avisa que no se puede deshacer. Las actas finalizadas nunca se borran.',
+    requiere: ['actas-digitales', 'permisos-modulo'],
+    perm: 'actas.borrar',
+    pasos: [
+      { ruta: '/actas', objetivo: 'actas-lista', titulo: 'Eliminar un borrador', texto: 'Cada borrador tiene «Eliminar». Pide confirmar dos veces porque se borra para siempre. Las actas finalizadas no se pueden borrar. El permiso lo da el administrador en Permisos.' },
+    ],
+  },
+  {
+    id: 'permisos-por-modulo',
+    modulo: 'Permisos',
+    titulo: 'Permiso para usar cada módulo',
+    desc: 'Cada persona usa solo los módulos que el administrador le marca en Permisos: «Actas» (crear, llenar y finalizar sus actas y cargar sus evidencias) y «Evidencias» (entrar al módulo). Visitas ya pedía su permiso; Usuarios, Componentes y Permisos siguen siendo del administrador; Inicio y Ajustes son de todos. Al aprobarla, quien no tenga el permiso deja de ver ese módulo hasta que se lo den.',
+    requiere: ['permisos-modulo'],
+    perm: 'usuarios.admin',
+    pasos: [
+      { ruta: '/permisos', objetivo: 'permisos-tabla', titulo: 'Permiso para cada módulo', texto: 'Marca a cada persona los módulos que puede usar (Actas, Evidencias, Visitas). Quien no tenga el permiso no ve ese módulo. El cambio se guarda al instante.' },
     ],
   },
 ]

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Bell } from 'lucide-react'
 import { fechaCO } from '../../shared/visitas.js'
 import { api } from '../lib/api.ts'
+import Paginado from './Paginado.tsx'
 import { useNovedad } from '../lib/novedad.ts'
 import { navegar } from '../lib/ruta.ts'
 import { useSesion } from '../lib/sesion.tsx'
@@ -82,8 +83,10 @@ export default function Campana({ className = '' }: { className?: string }) {
         <div className={`z-[1100] rounded-2xl bg-white p-2 text-slate-900 shadow-2xl ring-1 ring-black/10 ${completa ? 'fixed inset-x-3 top-[calc(env(safe-area-inset-top)+4.5rem)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-13 sm:w-[22rem]' : 'absolute right-0 top-13 w-[min(22rem,calc(100vw-2rem))]'}`}>
           <p className="px-2 py-1 font-semibold">Notificaciones</p>
           {!avisos.length && <p className="px-2 py-4 text-sm text-slate-500">No tienes notificaciones.</p>}
+          <Paginado items={avisos} etiqueta="avisos">
+            {(pagina) => (
           <ul className="max-h-[60vh] overflow-y-auto">
-            {avisos.map((a) => (
+            {pagina.map((a) => (
               <li key={a.id}>
                 <button
                   type="button"
@@ -100,6 +103,8 @@ export default function Campana({ className = '' }: { className?: string }) {
               </li>
             ))}
           </ul>
+            )}
+          </Paginado>
         </div>
       )}
     </div>

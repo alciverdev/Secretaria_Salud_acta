@@ -5,8 +5,11 @@
 import { MOTIVOS, NIVELES, NOTA_CRITICO, REQUERIMIENTO_FIJO, ZONAS, calificar, filasDe } from '../../../shared/formularios/inspeccion-comun.js'
 import { GRIS, GRIS_CLARO, GRIS_MEDIO, Hoja, LOGOS, casilla, fechaPartes, imagenDe, limpio, marcaX, marcado, nuevoDoc, numerarPaginas, parrafoLleno, terminar } from './comun.js'
 
-export function pdfInspeccion(acta, def) {
+export function pdfInspeccion(acta, def, opciones = {}) {
   const d = acta.datos ?? {}
+  // «Ajustes a las actas»: en el PDF final, lo que quedó vacío (hallazgos, «Cuál» de la medida) se anula con una raya
+  const rayar = Boolean(opciones.ajustes) && acta.estado === 'finalizada'
+  const raya = (x1, y1, x2, y2) => doc.save().moveTo(x1, y1).lineTo(x2, y2).lineWidth(0.8).strokeColor('#000').stroke().restore()
   const r = d.respuestas ?? {}
   const cal = calificar(def, r)
   const doc = nuevoDoc([612, 936])
@@ -275,6 +278,7 @@ export function pdfInspeccion(acta, def) {
       }
       celda(C.hall, h.y, wHall, alto, { fill: sombra })
       if (resp.hallazgos) txt(resp.hallazgos, C.hall + 4, h.y + 4, wHall - 30, { size: 7.5 })
+      else if (rayar) raya(C.hall + 3, h.y + alto - 3, R - 3, h.y + 3)
       // casillas NA (solo donde el formato la trae) y C abajo a la derecha
       celda(R - 13, h.y + alto - 13, 13, 13)
       txt('C', R - 13, h.y + alto - 10, 13, { size: 6.5, bold: true, align: 'center' })
@@ -355,7 +359,9 @@ export function pdfInspeccion(acta, def) {
   txt('No', L + 32, h.y + 5, 16, { size: 8, align: 'center' })
   if (d.medida === 'NO') marcaX(doc, L + 48, h.y + 2, 12, 12, 2)
   celda(L + 60, h.y, W - 60, 16)
-  txt(`Cuál: ${d.medida === 'SI' ? v('medidaCual') : ''}`, L + 63, h.y + 5, W - 66, { size: 8 })
+  const cual = opciones.ajustes ? String(v('medidaCual')).trim() : d.medida === 'SI' ? v('medidaCual') : ''
+  txt(`Cuál: ${cual}`, L + 63, h.y + 5, W - 66, { size: 8 })
+  if (rayar && !cual) raya(L + 88, h.y + 13.5, R - 4, h.y + 2.5)
   h.y += 16
 
   // ---- VI. observaciones ----

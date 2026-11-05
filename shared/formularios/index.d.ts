@@ -2,7 +2,10 @@ export interface Columna { id: string; etiqueta: string; tipo?: 'texto' | 'fecha
 export interface Campo {
   id: string
   etiqueta: string
-  tipo: 'texto' | 'fecha' | 'hora' | 'correo' | 'telefono' | 'parrafo' | 'sino' | 'opcion' | 'casillas' | 'numero' | 'tabla'
+  tipo: 'texto' | 'fecha' | 'hora' | 'correo' | 'telefono' | 'parrafo' | 'sino' | 'opcion' | 'casillas' | 'numero' | 'tabla' | 'municipio'
+  /** municipio: el campo con el departamento (si no es el Cesar, se escribe) y el campo del código DIVIPOLA que se llena solo */
+  depto?: string
+  divipola?: string
   obligatorio?: boolean
   ayuda?: string
   inicial?: string
@@ -67,4 +70,4 @@ export function firmasDe(def: Formulario): GrupoFirmas[]
 export function nombreDe(def: Formulario | null, datos?: Record<string, unknown>): string
 export function visible(c: Campo, datos?: Record<string, unknown>): boolean
 export function filasLlenas(v: unknown): Record<string, string>[]
-export function faltantes(def: Formulario, datos?: Record<string, unknown>): string[]
+export function faltantes(def: Formulario, datos?: Record<string, unknown>, opciones?: { hallazgosObligatorios?: boolean }): string[]

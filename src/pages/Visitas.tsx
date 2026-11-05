@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { LocateFixed } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Info, LocateFixed } from 'lucide-react'
 import { novedadAprobada } from '../../shared/control.js'
+import { NOMBRES_MUNICIPIOS } from '../../shared/municipios.js'
 import { useControl } from '../lib/control.tsx'
 import { ESTABLECIMIENTOS, TIPOS_VISITA, etiqueta, fechaCO } from '../../shared/visitas.js'
+import { DatosFoto, Miniatura, VisorFoto } from '../components/Fotos.tsx'
 import Mapa, { type Punto } from '../components/Mapa.tsx'
+import Paginado from '../components/Paginado.tsx'
 import { api } from '../lib/api.ts'
+import type { Evidencia } from '../lib/evidencias.ts'
 import { puede, useSesion } from '../lib/sesion.tsx'
+import { useUbicacion } from '../lib/ubicacion.ts'
 
 interface Visita {
   id: number
@@ -18,41 +23,109 @@ interface Visita {
   lng: number
   precision: number | null
   at: string
+  municipio?: string | null
+}
+interface InfoActa {
+  id: number
+  numero: string | null
+  estado: string
+  formulario: string
+  establecimiento: string
+  evidencias: Evidencia[]
 }
 
-type Ubicacion = { lat: number; lng: number; precision: number }
 const COLORES = ['#0369a1', '#15803d', '#b45309', '#7e22ce', '#be123c', '#0f766e', '#4d7c0f', '#a21caf']
 const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
 
-/** Mi ubicación en tiempo real (mientras la pantalla está abierta). */
-function useUbicacion() {
-  const [yo, setYo] = useState<Ubicacion | null>(null)
-  const [error, setError] = useState(() => ('geolocation' in navigator ? '' : 'Este dispositivo no da la ubicación. Toca el mapa para marcar el punto.'))
+/** «Evidencias de las visitas»: las actas hechas en esa visita y sus fotos. */
+function InfoVisita({ v, alCerrar }: { v: Visita; alCerrar: () => void }) {
+  const [actas, setActas] = useState<InfoActa[] | null>(null)
+  const [error, setError] = useState('')
+  const [abierta, setAbierta] = useState<{ e: Evidencia; alt: string } | null>(null)
+  const cerrar = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (!('geolocation' in navigator)) return
-    const id = navigator.geolocation.watchPosition(
-      (p) => {
-        setYo({ lat: p.coords.latitude, lng: p.coords.longitude, precision: Math.round(p.coords.accuracy) })
-        setError('')
-      },
-      (e) => setError(e.code === e.PERMISSION_DENIED ? 'No diste permiso de ubicación. Actívalo en el navegador o en el celular, o toca el mapa para marcar el punto.' : 'No se pudo obtener tu ubicación. Toca el mapa para marcar el punto.'),
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
-    )
-    return () => navigator.geolocation.clearWatch(id)
-  }, [])
-  return { yo, error }
+    api<{ actas: InfoActa[] }>(`/visitas/${v.id}/info`)
+      .then((d) => setActas(d.actas))
+      .catch((e) => setError(e.message))
+    cerrar.current?.focus()
+  }, [v.id])
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !abierta && alCerrar()
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [abierta, alCerrar])
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Información de la visita" className="fixed inset-0 z-[1300] grid place-items-end bg-black/50 sm:place-items-center sm:p-4">
+      <div className="max-h-[90dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-bold">{etiqueta(TIPOS_VISITA, v.tipo)}</h3>
+            <p className="text-sm text-slate-600">{v.nombre} · {fechaCO(v.at)}</p>
+            <p className="text-sm text-slate-600">{v.municipio ? `${v.municipio} · ` : ''}{v.lat.toFixed(6)}, {v.lng.toFixed(6)}</p>
+          </div>
+          <button ref={cerrar} type="button" onClick={alCerrar} className="min-h-11 shrink-0 rounded-lg border border-slate-300 px-4">Cerrar</button>
+        </div>
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {!actas && !error && <p className="text-slate-500">Cargando…</p>}
+        {actas && !actas.length && <p className="text-sm text-slate-600">Esta visita no tiene actas{v.nota ? ` · ${v.nota}` : ''}.</p>}
+        {actas && actas.length > 0 && (
+          <Paginado items={actas} siempre etiqueta="actas">
+            {(pagina) => (
+              <ul className="space-y-4">
+                {pagina.map((a) => (
+                  <li key={a.id} className="space-y-2 rounded-xl border border-slate-200 p-3">
+                    <p className="font-semibold">{a.numero ?? 'Borrador'} · {a.formulario}</p>
+                    {a.establecimiento && <p className="text-sm text-slate-700">{a.establecimiento}</p>}
+                    <a href={`#/actas/${a.id}`} onClick={alCerrar} className="inline-grid min-h-11 place-items-center rounded-lg border border-sky-700 px-4 text-sm font-medium text-sky-800">Abrir el acta</a>
+                    {!a.evidencias.length && <p className="text-sm text-amber-800">{a.estado === 'finalizada' ? 'Faltan evidencias.' : 'Sin fotos todavía.'}</p>}
+                    {a.evidencias.length > 0 && (
+                      <Paginado items={a.evidencias} siempre etiqueta="fotos">
+                        {(fotos) => (
+                          <ul className="space-y-3">
+                            {fotos.map((e) => {
+                              const alt = `Evidencia ${a.evidencias.indexOf(e) + 1} del acta ${a.numero ?? ''}`
+                              return (
+                                <li key={e.id} className="space-y-1">
+                                  <Miniatura e={e} alt={alt} onAbrir={() => setAbierta({ e, alt })} />
+                                  <DatosFoto e={e} />
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        )}
+                      </Paginado>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Paginado>
+        )}
+      </div>
+      {abierta && <VisorFoto e={abierta.e} alt={abierta.alt} alCerrar={() => setAbierta(null)} />}
+    </div>
+  )
 }
 
 export default function Visitas() {
   const { usuario } = useSesion()
   // «Ajustes al diseño»: ícono de línea y textos sin «de Colombia» (la hora sigue siendo la de Colombia)
-  const ajustes = novedadAprobada(useControl().content, 'diseno-ajustes')
+  const { content } = useControl()
+  const ajustes = novedadAprobada(content, 'diseno-ajustes')
+  // «Mapa de visitas: alfileres, municipio y ubicar cada visita»
+  const mejoras = novedadAprobada(content, 'visitas-mejoras')
+  // «Evidencias de las visitas»: botón «Info» con las actas y fotos de cada visita
+  const conInfo = novedadAprobada(content, 'evidencias')
   const registra = puede(usuario, 'visitas.registrar')
   const { yo, error: errorUbicacion } = useUbicacion()
   const [marcado, setMarcado] = useState<{ lat: number; lng: number; precision: number | null } | null>(null)
   const [tipo, setTipo] = useState('')
   const [establecimiento, setEstablecimiento] = useState('')
   const [nota, setNota] = useState('')
+  const [municipio, setMunicipio] = useState('')
+  const [foco, setFoco] = useState<{ id: number; n: number } | null>(null)
+  const [info, setInfo] = useState<Visita | null>(null)
+  const mapa = useRef<HTMLDivElement>(null)
   const [guardando, setGuardando] = useState(false)
   const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null)
 
@@ -96,18 +169,23 @@ export default function Visitas() {
     const color = new Map<number, string>()
     return visitas.map((v) => {
       if (!color.has(v.userId)) color.set(v.userId, COLORES[color.size % COLORES.length])
-      return { id: v.id, lat: v.lat, lng: v.lng, color: color.get(v.userId), lineas: [v.nombre, etiqueta(TIPOS_VISITA, v.tipo), v.establecimiento ? etiqueta(ESTABLECIMIENTOS, v.establecimiento) : '', fechaCO(v.at), v.nota].filter(Boolean) }
+      return { id: v.id, lat: v.lat, lng: v.lng, color: color.get(v.userId), lineas: [v.nombre, etiqueta(TIPOS_VISITA, v.tipo), v.establecimiento ? etiqueta(ESTABLECIMIENTOS, v.establecimiento) : '', mejoras && v.municipio ? v.municipio : '', fechaCO(v.at), v.nota].filter(Boolean) }
     })
-  }, [visitas])
+  }, [visitas, mejoras])
+  const ubicar = (v: Visita) => {
+    setFoco((f) => ({ id: v.id, n: (f?.n ?? 0) + 1 }))
+    mapa.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
 
   const guardar = async (e: FormEvent) => {
     e.preventDefault()
     if (!marcado) return setMensaje({ ok: false, texto: 'Marca el punto: toca «Usar mi ubicación» o toca el mapa.' })
     if (!tipo) return setMensaje({ ok: false, texto: 'Elige el tipo de visita.' })
+    if (mejoras && !municipio) return setMensaje({ ok: false, texto: 'Elige el municipio de la visita.' })
     setGuardando(true)
     setMensaje(null)
     try {
-      const { visita } = await api<{ visita: Visita }>('/visitas', { method: 'POST', body: { lat: marcado.lat, lng: marcado.lng, precision: marcado.precision, tipo, establecimiento: establecimiento || null, nota } })
+      const { visita } = await api<{ visita: Visita }>('/visitas', { method: 'POST', body: { lat: marcado.lat, lng: marcado.lng, precision: marcado.precision, tipo, establecimiento: establecimiento || null, nota, ...(mejoras ? { municipio } : {}) } })
       setMensaje({ ok: true, texto: `Visita registrada: ${visita.nombre} · ${etiqueta(TIPOS_VISITA, visita.tipo)} · ${fechaCO(visita.at)}${ajustes ? '' : ' (hora de Colombia)'}` })
       setMarcado(null)
       setNota('')
@@ -123,8 +201,8 @@ export default function Visitas() {
     <div className="space-y-6">
       <h2 className="text-xl font-bold sm:text-2xl">Visitas</h2>
 
-      <div data-guia="visitas-mapa" className="space-y-2">
-        <Mapa puntos={puntos} yo={yo} centrarEnMi={registra} marcado={marcado} onMarcar={registra ? (lat, lng) => setMarcado({ lat, lng, precision: null }) : undefined} />
+      <div ref={mapa} data-guia="visitas-mapa" className="space-y-2">
+        <Mapa puntos={puntos} yo={yo} centrarEnMi={registra} marcado={marcado} alfiler={mejoras} foco={mejoras ? foco : null} onMarcar={registra ? (lat, lng) => setMarcado({ lat, lng, precision: null }) : undefined} />
         <p className="text-sm text-slate-600" aria-live="polite">
           {yo ? `Tu ubicación en tiempo real: precisión de ${yo.precision} m.` : errorUbicacion || 'Buscando tu ubicación…'}
           {registra && ' Toca el mapa para marcar otro punto.'}
@@ -149,6 +227,17 @@ export default function Visitas() {
               ))}
             </select>
           </label>
+          {mejoras && (
+            <label className="block">
+              <span className="text-sm font-medium">Municipio <span className="text-red-700">*</span></span>
+              <select required value={municipio} onChange={(e) => setMunicipio(e.target.value)} className={campo}>
+                <option value="">Elige el municipio del Cesar…</option>
+                {NOMBRES_MUNICIPIOS.map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="block">
             <span className="text-sm font-medium">Establecimiento (opcional)</span>
             <select value={establecimiento} onChange={(e) => setEstablecimiento(e.target.value)} className={campo}>
@@ -196,16 +285,41 @@ export default function Visitas() {
         </div>
         {errorLista && <p className="text-sm text-red-700">{errorLista}</p>}
         {!visitas.length && !errorLista && <p className="text-slate-600">Todavía no hay visitas registradas.</p>}
-        <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-          {visitas.map((v) => (
-            <li key={v.id} className="p-3">
-              <p className="font-medium">{v.nombre} · {etiqueta(TIPOS_VISITA, v.tipo)}</p>
-              <p className="text-sm text-slate-600">{fechaCO(v.at)}{v.establecimiento ? ` · ${etiqueta(ESTABLECIMIENTOS, v.establecimiento)}` : ''}</p>
-              {v.nota && <p className="text-sm">{v.nota}</p>}
-            </li>
-          ))}
-        </ul>
+        <Paginado items={visitas} reinicio={`${todos}|${filtroPersona}|${filtroTipo}`} etiqueta="visitas">
+          {(pagina) => (
+            <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+              {pagina.map((v) => {
+                const datos = (
+                  <>
+                    <p className="font-medium">{v.nombre} · {etiqueta(TIPOS_VISITA, v.tipo)}</p>
+                    <p className="text-sm text-slate-600">{fechaCO(v.at)}{v.establecimiento ? ` · ${etiqueta(ESTABLECIMIENTOS, v.establecimiento)}` : ''}{mejoras && v.municipio ? ` · ${v.municipio}` : ''}</p>
+                    {v.nota && <p className="text-sm">{v.nota}</p>}
+                  </>
+                )
+                return (
+                  <li key={v.id} className={mejoras || conInfo ? 'flex items-stretch' : 'p-3'}>
+                    {mejoras ? (
+                      <button type="button" onClick={() => ubicar(v)} aria-current={foco?.id === v.id ? 'true' : undefined} className="min-w-0 flex-1 p-3 text-left hover:bg-slate-50 aria-[current]:bg-sky-50" aria-label={`Ver en el mapa: ${v.nombre}, ${etiqueta(TIPOS_VISITA, v.tipo)}, ${fechaCO(v.at)}`}>
+                        {datos}
+                      </button>
+                    ) : conInfo ? (
+                      <div className="min-w-0 flex-1 p-3">{datos}</div>
+                    ) : (
+                      datos
+                    )}
+                    {conInfo && (
+                      <button type="button" onClick={() => setInfo(v)} className="m-2 inline-flex min-h-11 shrink-0 items-center gap-1 self-center rounded-lg border border-sky-700 px-3 text-sm font-medium text-sky-800" aria-label={`Info de la visita: actas y evidencias (${etiqueta(TIPOS_VISITA, v.tipo)}, ${fechaCO(v.at)})`}>
+                        <Info aria-hidden className="size-4" /> Info
+                      </button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </Paginado>
       </section>
+      {info && <InfoVisita v={info} alCerrar={() => setInfo(null)} />}
     </div>
   )
 }

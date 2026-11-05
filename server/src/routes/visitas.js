@@ -2,7 +2,9 @@ import { Router } from 'express'
 import { novedadAprobada } from '../../../shared/control.js'
 import { ESTABLECIMIENTOS, TIPOS_VISITA, tiene } from '../../../shared/visitas.js'
 import { requireAuth, requireIdentidad, requirePerm } from '../auth.js'
-import { crearVisita, listarVisitas } from '../datos.js'
+import { formulario, nombreDe } from '../../../shared/formularios/index.js'
+import { NOMBRES_MUNICIPIOS } from '../../../shared/municipios.js'
+import { actasDeVisita, crearVisita, listarEvidencias, listarVisitas, visitaPorId } from '../datos.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError, rateLimit } from '../security.js'
 import { readContent } from '../store.js'
@@ -25,7 +27,12 @@ router.post('/', requirePerm('visitas.registrar'), rateLimit({ name: 'visita', m
   if (!TIPOS_VISITA.some((t) => t.id === tipo)) throw new HttpError(400, 'Elige el tipo de visita.')
   const establecimiento = b.establecimiento ? String(b.establecimiento) : null
   if (establecimiento && !ESTABLECIMIENTOS.some((t) => t.id === establecimiento)) throw new HttpError(400, 'Ese tipo de establecimiento no existe.')
+  // «Mapa de visitas: alfileres, municipio…»: el municipio del Cesar donde se hizo la visita
+  const conMunicipio = novedadAprobada(await readContent(), 'visitas-mejoras')
+  const municipio = conMunicipio ? String(b.municipio ?? '') : null
+  if (conMunicipio && !NOMBRES_MUNICIPIOS.includes(municipio)) throw new HttpError(400, 'Elige el municipio de la visita.')
   const v = await crearVisita({
+    municipio,
     userId: req.user.id,
     nombre: req.user.nombre,
     tipo,
@@ -51,6 +58,21 @@ router.get('/', h(async (req, res) => {
     desde,
   })
   res.json({ visitas, todos, puedeTodos })
+}))
+
+// «Evidencias de las visitas»: las actas hechas en esa visita y sus fotos (solo las que quien pregunta puede ver)
+router.get('/:id/info', h(async (req, res) => {
+  const c = await readContent()
+  if (!novedadAprobada(c, 'evidencias')) throw new HttpError(403, 'Esta opción no está disponible.', { code: 'NOVELTY_PENDING' })
+  const vi = await visitaPorId(Number(req.params.id))
+  const supervisa = novedadAprobada(c, 'visitas-ver-equipo') && tiene(req.user, 'visitas.ver')
+  if (!vi || (vi.userId !== req.user.id && !supervisa)) throw new HttpError(404, 'Esa visita no existe.')
+  const actas = (await actasDeVisita(vi.id)).filter((a) => a.userId === req.user.id || tiene(req.user, 'evidencias.todas'))
+  const fotos = await listarEvidencias(actas.map((a) => a.id))
+  res.json({
+    visita: vi,
+    actas: actas.map((a) => ({ id: a.id, numero: a.numero, estado: a.estado, formulario: formulario(a.tipo)?.corto ?? a.tipo, establecimiento: nombreDe(formulario(a.tipo), a.datos), evidencias: fotos.filter((e) => e.actaId === a.id) })),
+  })
 }))
 
 export default router

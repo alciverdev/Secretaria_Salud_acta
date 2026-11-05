@@ -47,6 +47,20 @@ export function ensureDatosReady() {
       user_id int NOT NULL REFERENCES app_users(id), datos jsonb NOT NULL DEFAULT '{}', creado timestamptz NOT NULL DEFAULT now(),
       actualizado timestamptz NOT NULL DEFAULT now(), finalizado timestamptz, envios jsonb NOT NULL DEFAULT '[]')`)
     await db.query('CREATE INDEX IF NOT EXISTS app_actas_user ON app_actas (user_id, actualizado DESC)')
+    // mapa de visitas y evidencias (solo se agrega)
+    await db.query('ALTER TABLE app_visits ADD COLUMN IF NOT EXISTS municipio text')
+    await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS visita_id int REFERENCES app_visits(id)')
+    await db.query(`CREATE TABLE IF NOT EXISTS app_evidencias (
+      id serial PRIMARY KEY, acta_id int NOT NULL REFERENCES app_actas(id), user_id int NOT NULL REFERENCES app_users(id),
+      lat double precision, lng double precision, precision real, municipio text, tomada timestamptz, mime text NOT NULL, datos bytea NOT NULL,
+      creado timestamptz NOT NULL DEFAULT now())`)
+    await db.query('CREATE INDEX IF NOT EXISTS app_evidencias_acta ON app_evidencias (acta_id, creado)')
+    // subcomponentes: dentro de cada componente, solo para ordenar las evidencias (no tocan el número del acta)
+    await db.query(`CREATE TABLE IF NOT EXISTS app_subcomponentes (
+      id serial PRIMARY KEY, componente_id int NOT NULL REFERENCES app_componentes(id), nombre text NOT NULL, activo boolean NOT NULL DEFAULT true,
+      creado timestamptz NOT NULL DEFAULT now(), UNIQUE (componente_id, nombre))`)
+    await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS subcomponente_id int REFERENCES app_subcomponentes(id)')
+    await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS subcomponente_id int REFERENCES app_subcomponentes(id)')
   })()
   return ready
 }
@@ -79,9 +93,10 @@ const fila = (r) =>
     identidad: r.identidad || null,
     identidadInfo: r.identidad_info && typeof r.identidad_info === 'object' ? r.identidad_info : {},
     componenteId: r.componente_id ?? null,
+    subcomponenteId: r.subcomponente_id ?? null,
     perfil: r.perfil && typeof r.perfil === 'object' ? r.perfil : {},
   }
-const visita = (r) => r && { id: r.id, userId: r.user_id, nombre: r.nombre, tipo: r.tipo, establecimiento: r.establecimiento || null, nota: r.nota || '', lat: Number(r.lat), lng: Number(r.lng), precision: r.precision == null ? null : Number(r.precision), at: new Date(r.at).toISOString() }
+const visita = (r) => r && { id: r.id, userId: r.user_id, nombre: r.nombre, tipo: r.tipo, establecimiento: r.establecimiento || null, nota: r.nota || '', lat: Number(r.lat), lng: Number(r.lng), precision: r.precision == null ? null : Number(r.precision), municipio: r.municipio || null, at: new Date(r.at).toISOString() }
 
 // ---------- usuarios ----------
 export async function listarUsuarios() {
@@ -124,8 +139,8 @@ export async function actualizarUsuario(id, patch) {
   const db = await pg()
   // identidadInfo se guarda en la columna identidad_info
   const campos = Object.entries(patch)
-    .map(([k, v]) => [k === 'identidadInfo' ? 'identidad_info' : k === 'componenteId' ? 'componente_id' : k, v])
-    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'perfil'].includes(k) && v !== undefined)
+    .map(([k, v]) => [k === 'identidadInfo' ? 'identidad_info' : k === 'componenteId' ? 'componente_id' : k === 'subcomponenteId' ? 'subcomponente_id' : k, v])
+    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil'].includes(k) && v !== undefined)
   if (!campos.length) return usuarioPorId(id)
   if (db) {
     const sets = campos.map(([k], i) => `${k} = $${i + 2}`)
@@ -158,11 +173,11 @@ export async function contarUsuariosActivos() {
 export async function crearVisita(v) {
   const db = await pg()
   if (db) {
-    const { rows } = await db.query('INSERT INTO app_visits (user_id, nombre, tipo, establecimiento, nota, lat, lng, precision) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *', [v.userId, v.nombre, v.tipo, v.establecimiento, v.nota, v.lat, v.lng, v.precision])
+    const { rows } = await db.query('INSERT INTO app_visits (user_id, nombre, tipo, establecimiento, nota, lat, lng, precision, municipio) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *', [v.userId, v.nombre, v.tipo, v.establecimiento, v.nota, v.lat, v.lng, v.precision, v.municipio ?? null])
     return visita(rows[0])
   }
   const d = leer()
-  const r = { id: ++d.seq.visits, user_id: v.userId, nombre: v.nombre, tipo: v.tipo, establecimiento: v.establecimiento, nota: v.nota, lat: v.lat, lng: v.lng, precision: v.precision, at: new Date().toISOString() }
+  const r = { id: ++d.seq.visits, user_id: v.userId, nombre: v.nombre, tipo: v.tipo, establecimiento: v.establecimiento, nota: v.nota, lat: v.lat, lng: v.lng, precision: v.precision, municipio: v.municipio ?? null, at: new Date().toISOString() }
   d.visits.push(r)
   escribir(d)
   return visita(r)
@@ -185,6 +200,11 @@ export async function listarVisitas({ userId, tipo, desde, limite = 500 } = {}) 
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.id - a.id))
     .slice(0, limite)
     .map(visita)
+}
+
+export async function visitaPorId(id) {
+  const db = await pg()
+  return visita(db ? (await db.query('SELECT * FROM app_visits WHERE id = $1', [id])).rows[0] : leer().visits.find((v) => v.id === id))
 }
 
 // ---------- archivos (cédula en PDF, foto, cara de la cédula): llegan ya cifrados (ver archivos.js) ----------
@@ -317,6 +337,61 @@ export async function actualizarComponente(id, patch) {
   return componente(c)
 }
 
+// ---------- subcomponentes (solo para ordenar las evidencias) ----------
+const subcomponente = (r) => r && { id: r.id, componenteId: r.componente_id, nombre: r.nombre, activo: r.activo !== false, creado: new Date(r.creado).toISOString() }
+
+export async function listarSubcomponentes() {
+  const db = await pg()
+  const rows = db ? (await db.query('SELECT * FROM app_subcomponentes ORDER BY nombre')).rows : (leer().subcomponentes ?? []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre))
+  return rows.map(subcomponente)
+}
+
+export async function subcomponentePorId(id) {
+  const db = await pg()
+  return subcomponente(db ? (await db.query('SELECT * FROM app_subcomponentes WHERE id = $1', [id])).rows[0] : (leer().subcomponentes ?? []).find((s) => s.id === id))
+}
+
+export async function crearSubcomponente({ componenteId, nombre }) {
+  const db = await pg()
+  if (db) {
+    try {
+      return subcomponente((await db.query('INSERT INTO app_subcomponentes (componente_id, nombre) VALUES ($1, $2) RETURNING *', [componenteId, nombre])).rows[0])
+    } catch (err) {
+      if (err.code === '23505') throw new HttpError(409, `Ese componente ya tiene el subcomponente «${nombre}».`)
+      throw err
+    }
+  }
+  const d = leer()
+  d.subcomponentes = d.subcomponentes ?? []
+  if (d.subcomponentes.some((s) => s.componente_id === componenteId && s.nombre.toLowerCase() === nombre.toLowerCase())) throw new HttpError(409, `Ese componente ya tiene el subcomponente «${nombre}».`)
+  d.seq.subcomponentes = (d.seq.subcomponentes ?? 0) + 1
+  const s = { id: d.seq.subcomponentes, componente_id: componenteId, nombre, activo: true, creado: new Date().toISOString() }
+  d.subcomponentes.push(s)
+  escribir(d)
+  return subcomponente(s)
+}
+
+export async function actualizarSubcomponente(id, patch) {
+  const db = await pg()
+  const campos = Object.entries(patch).filter(([k, v]) => ['nombre', 'activo'].includes(k) && v !== undefined)
+  if (!campos.length) return subcomponentePorId(id)
+  if (db) {
+    try {
+      const sets = campos.map(([k], i) => `${k} = $${i + 2}`).join(', ')
+      return subcomponente((await db.query(`UPDATE app_subcomponentes SET ${sets} WHERE id = $1 RETURNING *`, [id, ...campos.map(([, v]) => v)])).rows[0])
+    } catch (err) {
+      if (err.code === '23505') throw new HttpError(409, 'Ese componente ya tiene un subcomponente con ese nombre.')
+      throw err
+    }
+  }
+  const d = leer()
+  const s = (d.subcomponentes ?? []).find((x) => x.id === id)
+  if (!s) return null
+  Object.assign(s, Object.fromEntries(campos))
+  escribir(d)
+  return subcomponente(s)
+}
+
 // ---------- actas ----------
 const acta = (r) =>
   r && {
@@ -331,15 +406,17 @@ const acta = (r) =>
     actualizado: new Date(r.actualizado).toISOString(),
     finalizadoEn: r.finalizado ? new Date(r.finalizado).toISOString() : null,
     envios: Array.isArray(r.envios) ? r.envios : [],
+    visitaId: r.visita_id ?? null,
+    subcomponenteId: r.subcomponente_id ?? null,
   }
 
-export async function crearActa({ tipo, userId, componenteId, datos }) {
+export async function crearActa({ tipo, userId, componenteId, datos, visitaId = null, subcomponenteId = null }) {
   const db = await pg()
-  if (db) return acta((await db.query('INSERT INTO app_actas (tipo, user_id, componente_id, datos) VALUES ($1, $2, $3, $4) RETURNING *', [tipo, userId, componenteId, JSON.stringify(datos)])).rows[0])
+  if (db) return acta((await db.query('INSERT INTO app_actas (tipo, user_id, componente_id, datos, visita_id, subcomponente_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *', [tipo, userId, componenteId, JSON.stringify(datos), visitaId, subcomponenteId])).rows[0])
   const d = leer()
   d.seq.actas = (d.seq.actas ?? 0) + 1
   const ahora = new Date().toISOString()
-  const r = { id: d.seq.actas, tipo, estado: 'borrador', numero: null, componente_id: componenteId, user_id: userId, datos, creado: ahora, actualizado: ahora, finalizado: null, envios: [] }
+  const r = { id: d.seq.actas, tipo, estado: 'borrador', numero: null, componente_id: componenteId, user_id: userId, datos, creado: ahora, actualizado: ahora, finalizado: null, envios: [], visita_id: visitaId, subcomponente_id: subcomponenteId }
   d.actas = [...(d.actas ?? []), r]
   escribir(d)
   return acta(r)
@@ -432,10 +509,93 @@ export async function registrarEnvio(id, envio) {
 
 export async function borrarBorrador(id) {
   const db = await pg()
-  if (db) return (await db.query("DELETE FROM app_actas WHERE id = $1 AND estado = 'borrador'", [id])).rowCount > 0
+  if (db) {
+    // por si quedó alguna foto (hoy solo se cargan con el acta finalizada)
+    await db.query("DELETE FROM app_evidencias WHERE acta_id = $1 AND EXISTS (SELECT 1 FROM app_actas WHERE id = $1 AND estado = 'borrador')", [id])
+    return (await db.query("DELETE FROM app_actas WHERE id = $1 AND estado = 'borrador'", [id])).rowCount > 0
+  }
   const d = leer()
   const antes = (d.actas ?? []).length
+  if ((d.actas ?? []).some((a) => a.id === id && a.estado === 'borrador')) d.evidencias = (d.evidencias ?? []).filter((e) => e.acta_id !== id)
   d.actas = (d.actas ?? []).filter((a) => !(a.id === id && a.estado === 'borrador'))
   escribir(d)
   return d.actas.length < antes
+}
+
+/** Las actas hechas en una visita. */
+export async function actasDeVisita(visitaId) {
+  const db = await pg()
+  const rows = db ? (await db.query('SELECT * FROM app_actas WHERE visita_id = $1 ORDER BY creado, id', [visitaId])).rows : (leer().actas ?? []).filter((a) => a.visita_id === visitaId)
+  return rows.map(acta)
+}
+
+/** Une el acta con la visita en que se hizo (evidencias). */
+export async function ponerVisitaActa(id, visitaId) {
+  const db = await pg()
+  if (db) return acta((await db.query('UPDATE app_actas SET visita_id = $2 WHERE id = $1 RETURNING *', [id, visitaId])).rows[0])
+  const d = leer()
+  const a = (d.actas ?? []).find((x) => x.id === id)
+  if (!a) return null
+  a.visita_id = visitaId
+  escribir(d)
+  return acta(a)
+}
+
+// ---------- evidencias (fotos de la visita con su georreferencia): llegan ya cifradas ----------
+const evidencia = (r) =>
+  r && {
+    id: r.id,
+    actaId: r.acta_id,
+    userId: r.user_id,
+    lat: r.lat == null ? null : Number(r.lat),
+    lng: r.lng == null ? null : Number(r.lng),
+    precision: r.precision == null ? null : Number(r.precision),
+    municipio: r.municipio || null,
+    tomada: r.tomada ? new Date(r.tomada).toISOString() : null,
+    creado: new Date(r.creado).toISOString(),
+  }
+
+export async function crearEvidencia(e) {
+  const db = await pg()
+  if (db) {
+    const { rows } = await db.query(
+      'INSERT INTO app_evidencias (acta_id, user_id, lat, lng, precision, municipio, tomada, mime, datos) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, acta_id, user_id, lat, lng, precision, municipio, tomada, creado',
+      [e.actaId, e.userId, e.lat, e.lng, e.precision, e.municipio, e.tomada, e.mime, e.datos],
+    )
+    return evidencia(rows[0])
+  }
+  const d = leer()
+  d.seq.evidencias = (d.seq.evidencias ?? 0) + 1
+  const r = { id: d.seq.evidencias, acta_id: e.actaId, user_id: e.userId, lat: e.lat, lng: e.lng, precision: e.precision, municipio: e.municipio, tomada: e.tomada, mime: e.mime, datos: e.datos.toString('base64'), creado: new Date().toISOString() }
+  d.evidencias = [...(d.evidencias ?? []), r]
+  escribir(d)
+  return evidencia(r)
+}
+
+/** Las evidencias de varias actas (sin la imagen). */
+export async function listarEvidencias(actaIds) {
+  if (!actaIds.length) return []
+  const db = await pg()
+  if (db) return (await db.query('SELECT id, acta_id, user_id, lat, lng, precision, municipio, tomada, creado FROM app_evidencias WHERE acta_id = ANY($1) ORDER BY creado, id', [actaIds])).rows.map(evidencia)
+  return (leer().evidencias ?? []).filter((e) => actaIds.includes(e.acta_id)).map(evidencia)
+}
+
+export async function imagenEvidencia(id) {
+  const db = await pg()
+  if (db) {
+    const r = (await db.query('SELECT acta_id, mime, datos FROM app_evidencias WHERE id = $1', [id])).rows[0]
+    return r ? { actaId: r.acta_id, mime: r.mime, datos: r.datos } : null
+  }
+  const e = (leer().evidencias ?? []).find((x) => x.id === id)
+  return e ? { actaId: e.acta_id, mime: e.mime, datos: Buffer.from(e.datos, 'base64') } : null
+}
+
+export async function borrarEvidencia(id) {
+  const db = await pg()
+  if (db) return (await db.query('DELETE FROM app_evidencias WHERE id = $1', [id])).rowCount > 0
+  const d = leer()
+  const antes = (d.evidencias ?? []).length
+  d.evidencias = (d.evidencias ?? []).filter((e) => e.id !== id)
+  escribir(d)
+  return d.evidencias.length < antes
 }

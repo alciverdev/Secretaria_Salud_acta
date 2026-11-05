@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { FilePlus2, FileText, House, Layers, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
+import { Camera, FilePlus2, FileText, House, Layers, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
 import { moduloEncendido, novedadAprobada, type Content } from '../shared/control.js'
 import Layout from './components/Layout'
 import LayoutEscudo, { type ItemEscudo } from './components/LayoutEscudo.tsx'
@@ -16,6 +16,7 @@ import ActasDigitales, { ElegirFormato } from './pages/ActasDigitales.tsx'
 import EditorActa from './pages/EditorActa.tsx'
 import ActasDigitalesV1, { ElegirFormato as ElegirFormatoV1 } from './pages/v1/ActasDigitales.tsx'
 import EditorActaV1 from './pages/v1/EditorActa.tsx'
+import Evidencias from './pages/Evidencias.tsx'
 import Usuarios from './pages/Usuarios.tsx'
 import ValidarIdentidad from './pages/ValidarIdentidad.tsx'
 import Visitas from './pages/Visitas.tsx'
@@ -56,12 +57,15 @@ function Actas() {
 
 const visitasVisible = (c: Content, u: Usuario | null) =>
   novedadAprobada(c, 'visitas-mapa') && (puede(u, 'visitas.registrar') || (novedadAprobada(c, 'visitas-ver-equipo') && puede(u, 'visitas.ver')))
+/** «Permiso para usar cada módulo»: con la novedad aprobada, el módulo solo sale a quien tiene su permiso. */
+const conUso = (c: Content, u: Usuario | null, perm: string) => !novedadAprobada(c, 'permisos-por-modulo') || puede(u, perm)
 
 const SECCIONES: Seccion[] = [
   { ruta: '/inicio', modulo: 'inicio', grupo: 'inicio', label: 'Inicio', icon: '🏠', Icono: House, desc: '', pagina: () => <Inicio /> },
   { ruta: '/visitas', modulo: 'visitas', grupo: 'campo', label: 'Visitas', icon: '📍', Icono: MapPin, desc: 'Mapa con las visitas en terreno.', visible: visitasVisible, pagina: () => <Visitas /> },
-  { ruta: '/nueva', modulo: 'nueva', grupo: 'campo', label: 'Nueva acta', icon: '➕', Icono: FilePlus2, desc: 'Diligenciar un acta nueva.', pagina: () => <p className="text-slate-600">Crear actas: próximamente.</p> },
-  { ruta: '/actas', modulo: 'actas', grupo: 'documentos', label: 'Actas', icon: '📄', Icono: FileText, desc: 'Consultar las actas registradas.', pagina: () => <Actas /> },
+  { ruta: '/nueva', modulo: 'nueva', grupo: 'campo', label: 'Nueva acta', icon: '➕', Icono: FilePlus2, desc: 'Diligenciar un acta nueva.', visible: (c, u) => conUso(c, u, 'actas.usar'), pagina: () => <p className="text-slate-600">Crear actas: próximamente.</p> },
+  { ruta: '/actas', modulo: 'actas', grupo: 'documentos', label: 'Actas', icon: '📄', Icono: FileText, desc: 'Consultar las actas registradas.', visible: (c, u) => conUso(c, u, 'actas.usar'), pagina: () => <Actas /> },
+  { ruta: '/evidencias', modulo: 'evidencias', grupo: 'documentos', label: 'Evidencias', icon: '📷', Icono: Camera, desc: 'Fotos de las visitas por componente, municipio y establecimiento.', visible: (c, u) => novedadAprobada(c, 'evidencias') && conUso(c, u, 'evidencias.usar'), pagina: () => <Evidencias /> },
   { ruta: '/usuarios', modulo: 'usuarios', grupo: 'admin', label: 'Usuarios', icon: '👥', Icono: Users, desc: 'Crear usuarios y darles permisos.', visible: (c, u) => novedadAprobada(c, 'usuarios-acceso') && puede(u, 'usuarios.admin'), pagina: () => <Usuarios /> },
   { ruta: '/componentes', modulo: 'componentes', grupo: 'admin', label: 'Componentes', icon: '🧩', Icono: Layers, desc: 'Componentes y la sigla del número de las actas.', visible: (c, u) => novedadAprobada(c, 'componentes') && puede(u, 'usuarios.admin'), pagina: () => <Componentes /> },
   { ruta: '/permisos', modulo: 'permisos', grupo: 'admin', label: 'Permisos', icon: '🔐', Icono: ShieldCheck, desc: 'Qué puede hacer cada persona.', visible: (c, u) => novedadAprobada(c, 'permisos-modulo') && puede(u, 'usuarios.admin'), pagina: () => <Permisos /> },

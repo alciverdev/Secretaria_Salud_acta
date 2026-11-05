@@ -12,7 +12,7 @@ export default {
     {
       titulo: 'Datos de la visita',
       campos: [
-        { id: 'ciudad', etiqueta: 'En (ciudad o municipio)', tipo: 'texto', obligatorio: true },
+        { id: 'ciudad', etiqueta: 'En (ciudad o municipio)', tipo: 'municipio', obligatorio: true },
         { id: 'fecha', etiqueta: 'Fecha', tipo: 'fecha', obligatorio: true },
         { id: 'funcionarios', etiqueta: 'Funcionarios de la Entidad Territorial de Salud (ETS)', tipo: 'texto', obligatorio: true },
       ],
