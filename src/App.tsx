@@ -1,6 +1,11 @@
+import { moduloEncendido } from '../shared/control.js'
 import Layout from './components/Layout'
+import { useControl } from './lib/control.tsx'
 
 function App() {
+  const { content } = useControl()
+  // Módulo «Actas» apagado desde el Centro de control: la lista no existe para esta entidad.
+  if (!moduloEncendido(content, 'actas')) return <Layout><p className="text-slate-600">Esta sección no está disponible.</p></Layout>
   return (
     <Layout>
       <h2 className="mb-4 text-xl font-bold sm:text-2xl">Actas</h2>

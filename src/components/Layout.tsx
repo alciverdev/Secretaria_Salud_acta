@@ -1,13 +1,19 @@
 import type { ReactNode } from 'react'
 
-const items = [
-  { label: 'Inicio', icon: '🏠' },
-  { label: 'Actas', icon: '📄' },
-  { label: 'Nueva', icon: '➕' },
-  { label: 'Ajustes', icon: '⚙️' },
+import { moduloEncendido } from '../../shared/control.js'
+import { useControl } from '../lib/control.tsx'
+
+// `modulo` es la clave del módulo en el Centro de control (shared/control.js): si el desarrollador lo apaga, no sale en el menú.
+const todos = [
+  { modulo: 'inicio', label: 'Inicio', icon: '🏠' },
+  { modulo: 'actas', label: 'Actas', icon: '📄' },
+  { modulo: 'nueva', label: 'Nueva', icon: '➕' },
+  { modulo: 'ajustes', label: 'Ajustes', icon: '⚙️' },
 ]
 
 export default function Layout({ children }: { children: ReactNode }) {
+  const { content } = useControl()
+  const items = todos.filter((i) => moduloEncendido(content, i.modulo))
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900 md:flex">
       {/* Barra lateral: tablet y escritorio */}
@@ -41,7 +47,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       {/* Barra inferior: solo móvil */}
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white md:hidden">
-        <ul className="grid grid-cols-4">
+        <ul className="grid" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
           {items.map((i) => (
             <li key={i.label}>
               <a

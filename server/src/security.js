@@ -1,0 +1,78 @@
+import crypto from 'node:crypto'
+
+// Error con un mensaje que SÍ se puede mostrar al usuario. Cualquier otro error se registra en el servidor y el cliente solo recibe un mensaje genérico.
+export class HttpError extends Error {
+  constructor(status, message, extra = {}) {
+    super(message)
+    this.status = status
+    this.expose = true
+    Object.assign(this, extra)
+  }
+}
+
+// Clave del desarrollador (DEV_KEY, mínimo 16 caracteres, cabecera x-dev-key). Sin DEV_KEY en el entorno, nadie puede usar lo que la pide.
+export function hasDevKey(req) {
+  const want = process.env.DEV_KEY
+  const given = String(req.headers['x-dev-key'] ?? '')
+  if (!want || want.length < 16 || !given) return false
+  const a = crypto.createHash('sha256').update(want).digest()
+  const b = crypto.createHash('sha256').update(given).digest()
+  return crypto.timingSafeEqual(a, b)
+}
+
+export function clientIp(req) {
+  const vercel = String(req.headers['x-vercel-forwarded-for'] || '').split(',')[0].trim()
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+  return vercel || xff || req.socket?.remoteAddress || 'desconocida'
+}
+
+export function securityHeaders(req, res, next) {
+  res.removeHeader('X-Powered-By')
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Cross-Origin-Resource-Policy': 'cross-origin', // la app móvil (Capacitor) llama desde otro origen
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+    'Cache-Control': 'no-store',
+  })
+  next()
+}
+
+// Orígenes que pueden llamar a la API desde el navegador. ALLOWED_ORIGINS (separados por comas) suma los propios.
+// Capacitor usa https://localhost (Android) y capacitor://localhost (iOS).
+const BASE_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173', 'https://localhost', 'capacitor://localhost', 'http://localhost']
+const allowed = () => new Set([...BASE_ORIGINS, ...String(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean)])
+export const corsOptions = {
+  origin(origin, cb) {
+    cb(null, !origin || allowed().has(origin))
+  },
+  methods: ['GET', 'PUT', 'POST', 'PATCH', 'DELETE'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-dev-key'],
+  maxAge: 600,
+}
+
+// Límite de intentos en memoria (por IP). En un despliegue con varias instancias cada una cuenta aparte; la clave larga es la defensa real.
+const hits = new Map()
+export function rateLimit({ name, max, windowSec }) {
+  return (req, res, next) => {
+    const now = Date.now()
+    const key = `${name}|${clientIp(req)}`
+    let h = hits.get(key)
+    if (!h || h.reset <= now) h = { count: 0, reset: now + windowSec * 1000 }
+    h.count += 1
+    hits.set(key, h)
+    if (hits.size > 5000) for (const [k, v] of hits) if (v.reset <= now) hits.delete(k)
+    if (h.count > max) {
+      res.set('Retry-After', String(Math.ceil((h.reset - now) / 1000)))
+      return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.' })
+    }
+    next()
+  }
+}
+
+export function checkSecrets() {
+  const key = process.env.DEV_KEY || ''
+  if (key.length < 16) console.warn('SEGURIDAD: DEV_KEY falta o tiene menos de 16 caracteres; el Centro de control no podrá entrar.')
+}
