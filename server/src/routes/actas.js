@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { FORMULARIOS, faltantes, formulario, numeroActa } from '../../../shared/formularios/index.js'
+import { FORMULARIOS, GRUPOS, camposIdentificacion, faltantes, firmasDe, formulario, nombreDe, numeroActa } from '../../../shared/formularios/index.js'
 import { CORREO_OK } from '../../../shared/identidad.js'
 import { tiene } from '../../../shared/visitas.js'
 import { requireAuth, requireIdentidad } from '../auth.js'
@@ -27,7 +27,9 @@ async function actaPermitida(req) {
   return a
 }
 
-router.get('/formularios', (req, res) => res.json({ formularios: FORMULARIOS.map((f) => ({ id: f.id, titulo: f.titulo, corto: f.corto, familia: f.familia })) }))
+router.get('/formularios', (req, res) =>
+  res.json({ grupos: GRUPOS, formularios: FORMULARIOS.map((f) => ({ id: f.id, titulo: f.titulo, corto: f.corto, familia: f.familia, grupo: f.grupo, orden: f.orden })) }),
+)
 
 router.get('/', h(async (req, res) => {
   const actas = await listarActas({ userId: esAdmin(req.user) ? undefined : req.user.id })
@@ -39,7 +41,7 @@ router.get('/', h(async (req, res) => {
       formulario: formulario(a.tipo)?.corto ?? a.tipo,
       estado: a.estado,
       numero: a.numero,
-      establecimiento: a.datos.nombreComercial || a.datos.establecimiento || a.datos.razonSocial || '',
+      establecimiento: nombreDe(formulario(a.tipo), a.datos),
       autor: nombres.get(a.userId) ?? '',
       actualizado: a.actualizado,
       finalizadoEn: a.finalizadoEn,
@@ -55,13 +57,21 @@ router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h
   const comp = req.user.componenteId ? await componentePorId(req.user.componenteId) : null
   if (!comp || !comp.activo) throw new HttpError(409, 'Todavía no tienes un componente asignado. Pídele al administrador que te asigne uno (Componentes).', { code: 'SIN_COMPONENTE' })
   const p = req.user.perfil ?? {}
-  const yo = { nombre: req.user.nombre, documento: p.documento || (req.user.identidad === 'verificada' ? req.user.usuario : ''), cargo: p.cargo || '', institucion: p.institucion || 'Secretaría de Salud Departamental del Cesar' }
-  const datos = { entidad: 'Secretaría de Salud Departamental del Cesar', firmas: { funcionarios: [yo], establecimiento: [] } }
-  if (def.familia === 'diligencia') datos.funcionarios = req.user.nombre
-  else {
-    datos.departamento = 'Cesar'
-    datos.departamentoNotificacion = 'Cesar'
+  const institucion = p.institucion || 'Secretaría de Salud Departamental del Cesar'
+  const yo = { nombre: req.user.nombre, documento: p.documento || (req.user.identidad === 'verificada' ? req.user.usuario : ''), cargo: p.cargo || '', institucion, correo: req.user.email || '', calidad: p.cargo || '' }
+  // quien hace el documento va como primer funcionario (si el formato tiene firmas de funcionarios)
+  const grupos = firmasDe(def)
+  const firmas = Object.fromEntries(grupos.map((g) => [g.grupo, []]))
+  if (firmas.funcionarios) firmas.funcionarios = [yo]
+  const datos = { entidad: 'Secretaría de Salud Departamental del Cesar', firmas }
+  if (def.familia === 'inspeccion') {
+    for (const c of camposIdentificacion(def)) if (c.inicial) datos[c.id] = c.inicial
     datos.respuestas = {}
+  } else {
+    for (const s of def.secciones ?? []) for (const c of s.campos) if (c.inicial) datos[c.id] = c.inicial
+    // espacios que piden el nombre de los funcionarios
+    for (const k of ['funcionarios', 'delegados', 'conceptuan', 'funcionarioInscripcion'])
+      if (def.secciones?.some((s) => s.campos.some((c) => c.id === k))) datos[k] = req.user.nombre
   }
   const a = await crearActa({ tipo: def.id, userId: req.user.id, componenteId: comp.id, datos })
   res.status(201).json({ acta: a })
@@ -91,11 +101,14 @@ router.post('/:id/finalizar', h(async (req, res) => {
   if (a.estado !== 'borrador') throw new HttpError(409, 'Esta acta ya se finalizó.')
   const def = formulario(a.tipo)
   const datos = req.body?.datos && typeof req.body.datos === 'object' ? req.body.datos : a.datos
-  const yo = datos.firmas?.funcionarios?.[0] ?? {}
-  if (!yo.firma) {
-    const guardada = await firmaDe(req.user.id)
-    if (!guardada) throw new HttpError(400, 'Falta tu firma. Agrégala en Ajustes → Mi firma (dibujada o cargada) o fírmala aquí.', { code: 'SIN_FIRMA' })
-    datos.firmas = { ...datos.firmas, funcionarios: [{ ...yo, firma: guardada }, ...(datos.firmas?.funcionarios ?? []).slice(1)] }
+  // la firma de quien hace el documento (si el formato lleva firmas de funcionarios): la que dibujó aquí o la guardada en «Mi firma»
+  if (firmasDe(def).some((g) => g.grupo === 'funcionarios')) {
+    const yo = datos.firmas?.funcionarios?.[0] ?? {}
+    if (!yo.firma) {
+      const guardada = await firmaDe(req.user.id)
+      if (!guardada) throw new HttpError(400, 'Falta tu firma. Agrégala en Ajustes → Mi firma (dibujada o cargada) o fírmala aquí.', { code: 'SIN_FIRMA' })
+      datos.firmas = { ...datos.firmas, funcionarios: [{ ...yo, firma: guardada }, ...(datos.firmas?.funcionarios ?? []).slice(1)] }
+    }
   }
   const falta = faltantes(def, datos)
   if (falta.length) throw new HttpError(400, `Falta: ${falta.join(', ')}.`, { code: 'INCOMPLETA', faltan: falta })
@@ -117,13 +130,14 @@ router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3
   const para = String(req.body?.para || a.datos.correo || '').trim().toLowerCase()
   if (!CORREO_OK.test(para)) throw new HttpError(400, 'Escribe un correo válido para el establecimiento.')
   const def = formulario(a.tipo)
-  const establecimiento = a.datos.nombreComercial || a.datos.establecimiento || a.datos.razonSocial || 'el establecimiento'
+  const establecimiento = nombreDe(def, a.datos) || 'el establecimiento'
+  const ficha = def.grupo === 'fichas'
   const pdf = await pdfActa(a)
   await enviarCorreo({
     para,
     copia: req.user.email || undefined,
-    asunto: `Acta ${a.numero} — Secretaría de Salud Departamental del Cesar`,
-    texto: `Señores ${establecimiento}:\n\nAdjuntamos el acta ${a.numero} (${def.titulo.toLowerCase()}) correspondiente a la visita realizada por la Secretaría de Salud Departamental del Cesar.\n\nFuncionario: ${req.user.nombre}\n\nEste es un correo automático; si tiene preguntas, comuníquese con la Secretaría de Salud.`,
+    asunto: `${ficha ? 'Documento' : 'Acta'} ${a.numero} — Secretaría de Salud Departamental del Cesar`,
+    texto: `Señores ${establecimiento}:\n\nAdjuntamos ${ficha ? 'el documento' : 'el acta'} ${a.numero} (${def.corto.toLowerCase()}) de la Secretaría de Salud Departamental del Cesar.\n\nFuncionario: ${req.user.nombre}\n\nEste es un correo automático; si tiene preguntas, comuníquese con la Secretaría de Salud.`,
     adjuntos: [{ filename: `${a.numero}.pdf`, content: pdf, contentType: 'application/pdf' }],
   })
   const envio = { para, en: new Date().toISOString(), por: req.user.id }

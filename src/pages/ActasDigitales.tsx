@@ -19,18 +19,32 @@ interface Formato {
   titulo: string
   corto: string
   familia: string
+  grupo: string
+  orden: number
 }
+interface Grupo {
+  id: string
+  titulo: string
+}
+const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-/** Elegir el formato de una acta nueva (también es la página «Nueva acta»). */
+/** Elegir el formato de un documento nuevo (también es la página «Nueva acta»): los 22 formatos por grupo, con buscador. */
 export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
   const [formatos, setFormatos] = useState<Formato[]>([])
+  const [grupos, setGrupos] = useState<Grupo[]>([])
+  const [buscar, setBuscar] = useState('')
   const [error, setError] = useState('')
   const [creando, setCreando] = useState('')
   useEffect(() => {
-    api<{ formularios: Formato[] }>('/actas/formularios')
-      .then((d) => setFormatos(d.formularios))
+    api<{ formularios: Formato[]; grupos?: Grupo[] }>('/actas/formularios')
+      .then((d) => {
+        setFormatos(d.formularios)
+        setGrupos(d.grupos ?? [{ id: 'inspeccion', titulo: 'Actas de inspección' }])
+      })
       .catch((e) => setError(e.message))
   }, [])
+  const q = sinTildes(buscar.trim())
+  const coincide = (f: Formato) => !q || sinTildes(`${f.corto} ${f.titulo}`).includes(q)
   const crear = async (f: Formato) => {
     setCreando(f.id)
     setError('')
@@ -44,24 +58,37 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
     }
   }
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-lg font-bold">¿Qué acta vas a llenar?</h3>
+        <h3 className="text-lg font-bold">¿Qué documento vas a llenar?</h3>
         {alCerrar && <button type="button" onClick={alCerrar} className="min-h-11 px-2 text-sm underline">Cerrar</button>}
       </div>
+      <label className="block">
+        <span className="sr-only">Buscar formato</span>
+        <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar: carne, vehículos, medida, ficha…" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3" />
+      </label>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-      <ul className="grid gap-3 sm:grid-cols-2">
-        {formatos.map((f) => (
-          <li key={f.id}>
-            <button type="button" disabled={Boolean(creando)} onClick={() => crear(f)} className="h-full w-full rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-sky-600 hover:shadow disabled:opacity-60">
-              <span className="block text-xs font-semibold uppercase tracking-wider text-sky-800">{f.familia === 'inspeccion' ? 'Inspección con enfoque de riesgo' : 'Diligencia'}</span>
-              <span className="mt-1 block font-bold">{f.corto}</span>
-              <span className="mt-1 block text-sm text-slate-600">{f.titulo}</span>
-              {creando === f.id && <span className="mt-2 block text-sm text-sky-800">Creando…</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {grupos.map((g) => {
+        const lista = formatos.filter((f) => (f.grupo ?? 'inspeccion') === g.id && coincide(f)).sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0))
+        if (!lista.length) return null
+        return (
+          <section key={g.id} className="space-y-2">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-sky-800">{g.titulo}</h4>
+            <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {lista.map((f) => (
+                <li key={f.id}>
+                  <button type="button" disabled={Boolean(creando)} onClick={() => crear(f)} className="h-full w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:border-sky-600 hover:shadow disabled:opacity-60">
+                    <span className="block font-bold">{f.corto}</span>
+                    <span className="mt-1 line-clamp-2 block text-xs text-slate-600">{f.titulo}</span>
+                    {creando === f.id && <span className="mt-1 block text-sm text-sky-800">Creando…</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      })}
+      {formatos.length > 0 && !formatos.some(coincide) && <p className="text-sm text-slate-600">Ningún formato coincide con «{buscar}».</p>}
     </div>
   )
 }

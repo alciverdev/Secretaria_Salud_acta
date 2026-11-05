@@ -176,11 +176,11 @@ export const NOVEDADES = [
     id: 'actas-digitales',
     modulo: 'Actas',
     titulo: 'Actas digitales',
-    desc: 'Llenar en la app los formatos de la Secretaría —por ahora el Acta de Diligencia IVC y el Acta de Inspección para Preparación de Alimentos— con calificación automática (% de cumplimiento y concepto sanitario), firmas, número automático SSD-SIGLA-AÑO-# del componente al finalizar, PDF igual al formato oficial y envío al correo del establecimiento desde el correo institucional.',
+    desc: 'Llenar en la app los 22 formatos de la Secretaría: las 12 actas de inspección sanitaria con enfoque de riesgo (preparación, expendio, grandes superficies, plazas de mercado, ensamble, almacenamiento, expendios de carne, bebidas alcohólicas, vía pública, almacenamiento temporal y vehículos de carne y de alimentos) con calificación automática (% de cumplimiento y concepto sanitario); la diligencia de IVC; la aplicación y el levantamiento de medida sanitaria con su anexo de congelamiento; el acta de capacitación y las fichas de inscripción (establecimientos, vehículos de alimentos y de carne, leche cruda y expendio de carne). Con firmas, número automático SSD-SIGLA-AÑO-# del componente al finalizar, PDF igual al formato oficial y envío por correo desde el correo institucional.',
     requiere: ['componentes', 'firma-usuario'],
     pasos: [
-      { ruta: '/actas', objetivo: 'actas-nueva', titulo: 'Una acta nueva', texto: 'Elige el formato y llénalo en la visita. Se guarda solo mientras escribes: puedes cerrar y seguir después.' },
-      { ruta: '/actas', objetivo: 'actas-lista', titulo: 'Tus actas', texto: 'Aquí ves tus borradores y tus actas finalizadas con su número. Al finalizar una, se descarga el PDF igual al formato oficial y se envía al correo del establecimiento.' },
+      { ruta: '/actas', objetivo: 'actas-nueva', titulo: 'Un documento nuevo', texto: 'Elige el formato (puedes buscarlo por nombre) y llénalo en la visita. Se guarda solo mientras escribes: puedes cerrar y seguir después.' },
+      { ruta: '/actas', objetivo: 'actas-lista', titulo: 'Tus documentos', texto: 'Aquí ves tus borradores y tus documentos finalizados con su número. Al finalizar uno, se descarga el PDF igual al formato oficial y se envía por correo.' },
     ],
   },
   {

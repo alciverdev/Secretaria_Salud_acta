@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
-import { calificar, formulario } from '../shared/formularios/index.js'
+import { FORMULARIOS, calificar, camposIdentificacion, firmasDe, formulario, visible } from '../shared/formularios/index.js'
 
 // Actas digitales: componentes, consecutivo SSD-SIGLA-AÑO-#, calificación, finalizar, PDF y envío. Archivos temporales; nunca la base real.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'actas-ad-'))
@@ -243,4 +243,100 @@ test('una imagen de firma dañada no se acepta ni traba el PDF', async () => {
   const pdf = await call('GET', `/actas/${c.data.acta.id}/pdf`, { token: maria })
   assert.equal(pdf.status, 200)
   assert.equal(pdf.buf.subarray(0, 5).toString(), '%PDF-')
+})
+
+// ---------- los 22 formatos ----------
+test('catálogo: los 22 formatos de documents/, cada uno con su grupo', () => {
+  assert.equal(FORMULARIOS.length, 22)
+  assert.equal(new Set(FORMULARIOS.map((f) => f.id)).size, 22, 'sin repetidos')
+  const porGrupo = Object.groupBy(FORMULARIOS, (f) => f.grupo)
+  assert.equal(porGrupo.inspeccion.length, 12)
+  assert.equal(porGrupo.diligencias.length, 4)
+  assert.equal(porGrupo.capacitacion.length, 1)
+  assert.equal(porGrupo.fichas.length, 5)
+  // todas las actas de inspección suman 100 puntos y sus bloques los porcentajes del formato
+  for (const f of porGrupo.inspeccion) {
+    const items = f.bloques.flatMap((b) => b.items)
+    assert.equal(Math.round(items.reduce((n, it) => n + it.puntos.A, 0)), 100, f.id)
+    for (const b of f.bloques) assert.equal(Math.round(b.items.reduce((n, it) => n + it.puntos.A, 0) * 10) / 10, b.peso, `${f.id} bloque ${b.codigo}`)
+    assert.ok(items.every((it) => it.ayuda), `${f.id}: cada aspecto trae su «¿Qué revisar?» del instructivo`)
+  }
+})
+
+test('vehículos de carne: favorable desde 80 % y sin «con requerimientos», como su formato', () => {
+  const def = formulario('inspeccion-vehiculos-carne')
+  assert.deepEqual(def.conceptos, ['FAVORABLE', 'DESFAVORABLE'])
+  const todas = Object.fromEntries(def.bloques.flatMap((b) => b.items.map((it) => [it.codigo, { cal: 'A' }])))
+  const conI = (codigos) => ({ ...todas, ...Object.fromEntries(codigos.map((c) => [c, { cal: 'I' }])) })
+  assert.equal(calificar(def, conI(['1.1', '2.1'])).concepto, 'DESFAVORABLE', '78 % → desfavorable')
+  assert.equal(calificar(def, conI(['1.1'])).concepto, 'FAVORABLE', '89 % → favorable')
+  assert.equal(formulario('inspeccion-bebidas').conceptos[1], 'PENDIENTE', 'bebidas usa «pendiente»')
+})
+
+const PAGINAS = { 'diligencia-ivc': 3, 'medida-aplicacion': 4, 'medida-levantamiento': 1, congelamiento: 3, capacitacion: 3, 'ficha-establecimientos': 1, 'ficha-vehiculos-alimentos': 1, 'ficha-vehiculos-carne': 1, 'ficha-leche': 2, 'ficha-expendio-carne': 1 }
+const paginasDe = (buf) => (buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length
+const valorDe = (c) =>
+  c.tipo === 'fecha' ? `${ANIO}-11-05`
+  : c.tipo === 'hora' ? '16:00'
+  : c.tipo === 'correo' ? 'contacto@ejemplo.co'
+  : c.tipo === 'numero' ? '12'
+  : c.tipo === 'sino' ? 'SI'
+  : c.tipo === 'opcion' ? c.opciones[0]
+  : c.tipo === 'casillas' ? [c.opciones[0]]
+  : c.tipo === 'tabla' ? [Object.fromEntries(c.columnas.map((col) => [col.id, col.opciones?.[0] ?? 'Dato de prueba']))]
+  : `${c.etiqueta} de prueba`
+/** Lo mínimo para finalizar: lo obligatorio de cada formato y la firma de quien la requiere. */
+function llenar(def, actual) {
+  const d = structuredClone(actual)
+  if (def.familia === 'inspeccion') {
+    Object.assign(d, { ciudad: 'Valledupar', fecha: `${ANIO}-11-05`, motivo: 'PROGRAMACIÓN', medida: 'NO' })
+    if (def.tipo && !def.tipo.libre) d.tipo = def.tipo.filas[0][0]
+    for (const c of camposIdentificacion(def)) if (c.obligatorio && visible(c, d) && !d[c.id]) d[c.id] = valorDe(c)
+    d.respuestas = Object.fromEntries(def.bloques.flatMap((b) => b.items.map((it) => [it.codigo, { cal: 'A' }])))
+  } else {
+    for (const s of def.secciones) for (const c of s.campos) if (c.obligatorio && visible(c, d) && (d[c.id] == null || d[c.id] === '')) d[c.id] = valorDe(c)
+    for (const g of def.alMenosUno ?? []) d[g.campos[0]] = 'Nombre de prueba'
+  }
+  for (const g of firmasDe(def)) if (g.requerida) d.firmas[g.grupo] = [{ nombre: 'Persona de prueba', documento: '123', cargo: 'Cargo', firma: FIRMA }]
+  return d
+}
+
+test('los 22 formatos: borrador con los datos del funcionario, no se finaliza incompleto, toma el consecutivo y da su PDF', async () => {
+  await reiniciar()
+  let n = 10 // María va en SSD-SAM-AÑO-09
+  for (const def of FORMULARIOS) {
+    const c = await call('POST', '/actas', { token: maria, body: { tipo: def.id } })
+    assert.equal(c.status, 201, def.id)
+    const a = c.data.acta
+    if (firmasDe(def).some((g) => g.grupo === 'funcionarios')) assert.equal(a.datos.firmas.funcionarios[0].nombre, 'María Pérez', `${def.id}: María va como funcionaria`)
+    const inc = await call('POST', `/actas/${a.id}/finalizar`, { token: maria })
+    assert.equal(inc.status, 400, `${def.id}: incompleto no se finaliza`)
+    assert.equal(inc.data.code, 'INCOMPLETA')
+    const datos = llenar(def, a.datos)
+    assert.equal((await call('PUT', `/actas/${a.id}`, { token: maria, body: { datos } })).status, 200)
+    const f = await call('POST', `/actas/${a.id}/finalizar`, { token: maria })
+    assert.equal(f.status, 200, `${def.id}: ${f.data?.error}`)
+    assert.equal(f.data.acta.numero, `SSD-SAM-${ANIO}-${String(n++).padStart(2, '0')}`, def.id)
+    const pdf = await call('GET', `/actas/${a.id}/pdf`, { token: maria })
+    assert.equal(pdf.status, 200, def.id)
+    assert.equal(pdf.buf.subarray(0, 5).toString(), '%PDF-', def.id)
+    if (PAGINAS[def.id]) assert.equal(paginasDe(pdf.buf), PAGINAS[def.id], `${def.id}: las mismas hojas del original`)
+    else assert.ok(paginasDe(pdf.buf) >= 3, `${def.id}: el acta de inspección completa`)
+  }
+})
+
+test('«No aplica» solo en los aspectos que lo traen en el formato', async () => {
+  const def = formulario('inspeccion-expendio')
+  const c = await call('POST', '/actas', { token: maria, body: { tipo: def.id } })
+  const datos = llenar(def, c.data.acta.datos)
+  const conNA = def.bloques.flatMap((b) => b.items).find((it) => it.na)
+  const sinNA = def.bloques.flatMap((b) => b.items).find((it) => !it.na)
+  datos.respuestas[sinNA.codigo] = { cal: 'NA', hallazgos: 'No se hace.' }
+  let r = await call('POST', `/actas/${c.data.acta.id}/finalizar`, { token: maria, body: { datos } })
+  assert.equal(r.status, 400)
+  assert.match(r.data.error, new RegExp(`${sinNA.codigo.replace('.', '\\.')} no tiene «No aplica»`))
+  datos.respuestas[sinNA.codigo] = { cal: 'A' }
+  datos.respuestas[conNA.codigo] = { cal: 'NA', hallazgos: 'No vende productos refrigerados.' }
+  r = await call('POST', `/actas/${c.data.acta.id}/finalizar`, { token: maria, body: { datos } })
+  assert.equal(r.status, 200)
 })

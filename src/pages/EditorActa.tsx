@@ -1,13 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { calificar, formulario, type Campo, type Formulario, type Item } from '../../shared/formularios/index.js'
-import { CONCEPTOS_ULTIMA, IDENTIFICACION, MOTIVOS, REQUERIMIENTO_FIJO } from '../../shared/formularios/inspeccion-comun.js'
+import { calificar, camposIdentificacion, firmasDe, formulario, visible, type Campo, type Formulario, type GrupoFirmas, type Item } from '../../shared/formularios/index.js'
+import { CONCEPTOS_ULTIMA, MOTIVOS, REQUERIMIENTO_FIJO } from '../../shared/formularios/inspeccion-comun.js'
 import { fechaCO } from '../../shared/visitas.js'
 import PanelFirma from '../components/PanelFirma.tsx'
 import { API, api, leerToken } from '../lib/api.ts'
 
-// Editor de una acta: se llena en la visita, se guarda solo mientras se escribe, calcula la calificación en vivo (inspección),
-// recoge las firmas y, al finalizar, recibe el número SSD-SIGLA-AÑO-#. Después: PDF igual al formato oficial y envío por correo.
+// Editor de un documento: se llena en la visita, se guarda solo mientras se escribe, calcula la calificación en vivo (inspección),
+// recoge las firmas de cada formato y, al finalizar, recibe el número SSD-SIGLA-AÑO-#. Después: PDF igual al formato oficial y envío por correo.
 
 type Datos = { [k: string]: any }
 interface Acta {
@@ -21,7 +21,13 @@ interface Acta {
 }
 
 const inp = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 disabled:bg-slate-50 disabled:text-slate-700'
-const COLOR_CONCEPTO: Record<string, string> = { FAVORABLE: 'bg-green-100 text-green-900', 'FAVORABLE CON REQUERIMIENTOS': 'bg-amber-100 text-amber-900', DESFAVORABLE: 'bg-red-100 text-red-900' }
+const COLOR_CONCEPTO: Record<string, string> = {
+  FAVORABLE: 'bg-green-100 text-green-900',
+  'FAVORABLE CON REQUERIMIENTOS': 'bg-amber-100 text-amber-900',
+  PENDIENTE: 'bg-amber-100 text-amber-900',
+  DESFAVORABLE: 'bg-red-100 text-red-900',
+}
+const oracion = (t: string) => (t ? t.charAt(0) + t.slice(1).toLowerCase() : t)
 
 function Tarjeta({ titulo, children, guia }: { titulo: string; children: ReactNode; guia?: string }) {
   return (
@@ -32,19 +38,75 @@ function Tarjeta({ titulo, children, guia }: { titulo: string; children: ReactNo
   )
 }
 
-function CampoForm({ c, valor, cambiar }: { c: Campo; valor: any; cambiar: (v: any) => void }) {
+/** Una tabla del formato (productos, proveedores, intervinientes, temas…): filas que se agregan y se quitan. */
+function TablaForm({ c, valor, cambiar }: { c: Campo; valor: any; cambiar: (v: any) => void }) {
+  const filas: Datos[] = Array.isArray(valor) && valor.length ? valor : [{}]
+  const poner = (i: number, k: string, v: string) => cambiar(filas.map((f, j) => (j === i ? { ...f, [k]: v } : f)))
+  const cols = c.columnas ?? []
+  const una = cols.length === 1
+  return (
+    <fieldset className="space-y-2 sm:col-span-2">
+      <legend className="text-sm font-medium">
+        {c.etiqueta}
+        {c.obligatorio && <span className="text-red-700"> *</span>}
+      </legend>
+      {c.ayuda && <p className="text-xs text-slate-500">{c.ayuda}</p>}
+      <ol className="space-y-2">
+        {filas.map((f, i) => (
+          <li key={i} className={una ? 'flex items-center gap-2' : 'space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3'}>
+            {!una && <p className="text-xs font-semibold text-slate-600">{c.etiqueta.replace(/s$/, '')} {i + 1}</p>}
+            <div className={una ? 'flex-1' : 'grid gap-2 sm:grid-cols-2'}>
+              {cols.map((col) => (
+                <label key={col.id} className={`block space-y-1 ${col.ancho === 'completo' ? 'sm:col-span-2' : ''}`}>
+                  {!una && <span className="text-xs">{col.etiqueta}</span>}
+                  {col.opciones ? (
+                    <select value={f[col.id] ?? ''} onChange={(e) => poner(i, col.id, e.target.value)} className={inp} aria-label={`${col.etiqueta} ${i + 1}`}>
+                      <option value="">Elige…</option>
+                      {col.opciones.map((o) => <option key={o}>{o}</option>)}
+                    </select>
+                  ) : (
+                    <input
+                      type={col.tipo === 'fecha' ? 'date' : 'text'}
+                      inputMode={col.tipo === 'numero' ? 'decimal' : undefined}
+                      value={f[col.id] ?? ''}
+                      onChange={(e) => poner(i, col.id, e.target.value)}
+                      aria-label={`${col.etiqueta} ${i + 1}`}
+                      className={inp}
+                    />
+                  )}
+                </label>
+              ))}
+            </div>
+            {filas.length > 1 && (
+              <button type="button" onClick={() => cambiar(filas.filter((_, j) => j !== i))} className="min-h-11 shrink-0 px-2 text-sm text-red-800 underline">
+                Quitar
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+      <button type="button" onClick={() => cambiar([...filas, {}])} className="min-h-11 rounded-lg border border-sky-700 px-4 text-sm font-medium text-sky-800">
+        + Agregar {una ? 'renglón' : 'otro'}
+      </button>
+    </fieldset>
+  )
+}
+
+function CampoForm({ c, valor, cambiar, sugerencias }: { c: Campo; valor: any; cambiar: (v: any) => void; sugerencias?: string[] }) {
   const etiqueta = (
     <span className="text-sm font-medium">
       {c.etiqueta}
       {c.obligatorio && <span className="text-red-700"> *</span>}
     </span>
   )
+  const ayuda = c.ayuda && <span className="block text-xs text-slate-500">{c.ayuda}</span>
+  if (c.tipo === 'tabla') return <TablaForm c={c} valor={valor} cambiar={cambiar} />
   if (c.tipo === 'parrafo')
     return (
       <label className="block space-y-1 sm:col-span-2">
         {etiqueta}
         <textarea rows={4} value={valor ?? ''} onChange={(e) => cambiar(e.target.value)} className={`${inp} py-2`} />
-        {c.ayuda && <span className="block text-xs text-slate-500">{c.ayuda}</span>}
+        {ayuda}
       </label>
     )
   if (c.tipo === 'sino')
@@ -60,6 +122,34 @@ function CampoForm({ c, valor, cambiar }: { c: Campo; valor: any; cambiar: (v: a
         </div>
       </fieldset>
     )
+  if (c.tipo === 'casillas') {
+    const lista: string[] = Array.isArray(valor) ? valor : []
+    const alternar = (o: string) => cambiar(lista.includes(o) ? lista.filter((x) => x !== o) : [...lista, o])
+    const caja = (o: string) => (
+      <label key={o} className="flex min-h-11 items-center gap-3 rounded-lg border border-slate-200 px-3 text-sm">
+        <input type="checkbox" className="size-5 shrink-0" checked={lista.includes(o)} onChange={() => alternar(o)} />
+        {o}
+      </label>
+    )
+    return (
+      <fieldset className="space-y-2 sm:col-span-2">
+        <legend className="text-sm font-medium">{c.etiqueta}{c.obligatorio && <span className="text-red-700"> *</span>}</legend>
+        {c.grupos ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {c.grupos.map(([g, ops]) => (
+              <div key={g} className="space-y-1">
+                <p className="text-xs font-semibold text-slate-600">{g}</p>
+                <div className="grid gap-1">{ops.map(caja)}</div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2">{c.opciones?.map(caja)}</div>
+        )}
+        {ayuda}
+      </fieldset>
+    )
+  }
   if (c.tipo === 'opcion')
     return (
       <label className="block space-y-1">
@@ -68,31 +158,39 @@ function CampoForm({ c, valor, cambiar }: { c: Campo; valor: any; cambiar: (v: a
           <option value="">Elige…</option>
           {c.opciones?.map((o) => <option key={o}>{o}</option>)}
         </select>
+        {ayuda}
       </label>
     )
+  const lista = sugerencias?.length ? `sug-${c.id}` : undefined
   return (
     <label className="block space-y-1">
       {etiqueta}
       <input
-        type={c.tipo === 'fecha' ? 'date' : c.tipo === 'correo' ? 'email' : 'text'}
-        inputMode={c.tipo === 'numero' ? 'numeric' : c.tipo === 'correo' ? 'email' : undefined}
+        type={c.tipo === 'fecha' ? 'date' : c.tipo === 'hora' ? 'time' : c.tipo === 'correo' ? 'email' : c.tipo === 'telefono' ? 'tel' : 'text'}
+        inputMode={c.tipo === 'numero' ? 'decimal' : c.tipo === 'correo' ? 'email' : c.tipo === 'telefono' ? 'tel' : undefined}
         value={valor ?? ''}
+        list={lista}
         onChange={(e) => cambiar(e.target.value)}
         className={inp}
       />
-      {c.ayuda && <span className="block text-xs text-slate-500">{c.ayuda}</span>}
+      {lista && (
+        <datalist id={lista}>
+          {sugerencias!.map((s) => <option key={s} value={s} />)}
+        </datalist>
+      )}
+      {ayuda}
     </label>
   )
 }
 
-/** Un aspecto a evaluar: A / AR / I / NA, crítico y hallazgos. */
+/** Un aspecto a evaluar: A / AR / I (y NA donde el formato trae la casilla), crítico y hallazgos. */
 function Aspecto({ it, r, cambiar }: { it: Item; r: Datos; cambiar: (r: Datos) => void }) {
   const opciones: [string, string, number | null][] = [
     ['A', 'Aceptable', it.puntos.A],
     ['AR', 'Acept. con requerim.', it.puntos.AR],
     ['I', 'Inaceptable', it.puntos.I],
-    ['NA', 'No aplica', null],
   ]
+  if (it.na) opciones.push(['NA', 'No aplica', null])
   return (
     <li className="space-y-2 py-4 first:pt-0 last:pb-0">
       <p className="font-semibold">
@@ -102,10 +200,10 @@ function Aspecto({ it, r, cambiar }: { it: Item; r: Datos; cambiar: (r: Datos) =
       {it.ayuda && (
         <details className="text-sm text-slate-700">
           <summary className="min-h-11 cursor-pointer py-2 text-sky-800">¿Qué revisar?</summary>
-          <p className="pb-2">{it.ayuda}</p>
+          <p className="whitespace-pre-line pb-2">{it.ayuda}</p>
         </details>
       )}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label={`Calificación ${it.codigo}`}>
+      <div className={`grid grid-cols-2 gap-2 ${it.na ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`} role="group" aria-label={`Calificación ${it.codigo}`}>
         {opciones.map(([k, nombre, pts]) => {
           const noPermite = k === 'AR' && pts == null
           return (
@@ -135,16 +233,20 @@ function Aspecto({ it, r, cambiar }: { it: Item; r: Datos; cambiar: (r: Datos) =
   )
 }
 
-/** Quien firma: datos y firma (dibujada o cargada). */
-function Firmante({ titulo, p, cambiar, institucion, nota, alFirmar }: { titulo: string; p: Datos; cambiar: (p: Datos) => void; institucion?: boolean; nota?: string; alFirmar: () => void }) {
+const DATO_FIRMANTE: Record<string, string> = { nombre: 'Nombre', documento: 'Documento de identidad', cargo: 'Cargo', institucion: 'Institución', correo: 'Correo electrónico', telefono: 'Teléfono', calidad: 'En calidad de' }
+
+/** Quien firma: sus datos (los que pide el formato) y la firma (dibujada o cargada). */
+function Firmante({ titulo, p, campos, cambiar, nota, alFirmar }: { titulo: string; p: Datos; campos: string[]; cambiar: (p: Datos) => void; nota?: string; alFirmar: () => void }) {
   return (
     <div className="space-y-3 rounded-xl bg-slate-50 p-3">
       <p className="font-semibold">{titulo}</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block space-y-1"><span className="text-sm">Nombre</span><input value={p.nombre ?? ''} onChange={(e) => cambiar({ ...p, nombre: e.target.value })} className={inp} /></label>
-        <label className="block space-y-1"><span className="text-sm">Documento de identidad</span><input value={p.documento ?? ''} onChange={(e) => cambiar({ ...p, documento: e.target.value })} className={inp} /></label>
-        <label className="block space-y-1"><span className="text-sm">Cargo</span><input value={p.cargo ?? ''} onChange={(e) => cambiar({ ...p, cargo: e.target.value })} className={inp} /></label>
-        {institucion && <label className="block space-y-1"><span className="text-sm">Institución</span><input value={p.institucion ?? ''} onChange={(e) => cambiar({ ...p, institucion: e.target.value })} className={inp} /></label>}
+        {campos.map((k) => (
+          <label key={k} className="block space-y-1">
+            <span className="text-sm">{DATO_FIRMANTE[k] ?? k}</span>
+            <input type={k === 'correo' ? 'email' : k === 'telefono' ? 'tel' : 'text'} value={p[k] ?? ''} onChange={(e) => cambiar({ ...p, [k]: e.target.value })} className={inp} />
+          </label>
+        ))}
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="grid h-20 w-48 place-items-center rounded-lg border border-slate-200 bg-white">
@@ -178,11 +280,12 @@ export default function EditorActa({ id }: { id: number }) {
   const [datos, setDatos] = useState<Datos>({})
   const [guardado, setGuardado] = useState<'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'>('listo')
   const [error, setError] = useState('')
-  const [firmando, setFirmando] = useState<null | { grupo: 'funcionarios' | 'establecimiento'; i: number }>(null)
+  const [firmando, setFirmando] = useState<null | { grupo: string; i: number }>(null)
   const [confirmar, setConfirmar] = useState(false)
   const [ocupado, setOcupado] = useState('')
   const [para, setPara] = useState('')
   const [aviso, setAviso] = useState<{ ok: boolean; t: string } | null>(null)
+  const [otras, setOtras] = useState<{ tipo: string; numero: string | null; estado: string }[]>([])
   const ultimo = useRef<Datos | null>(null)
 
   useEffect(() => {
@@ -198,6 +301,15 @@ export default function EditorActa({ id }: { id: number }) {
 
   const def: Formulario | null = acta ? formulario(acta.tipo) : null
   const editable = Boolean(acta && acta.estado === 'borrador' && propia)
+  // números de otras actas para sugerir (p. ej. el acta de aplicación de medida en el levantamiento o el anexo de congelamiento)
+  const pideSugerencias = Boolean(def?.secciones?.some((s) => s.campos.some((c) => c.sugerir)))
+  useEffect(() => {
+    if (!pideSugerencias) return
+    api<{ actas: { tipo: string; numero: string | null; estado: string }[] }>('/actas')
+      .then((d) => setOtras(d.actas))
+      .catch(() => {})
+  }, [pideSugerencias])
+  const sugerenciasDe = (c: Campo) => (c.sugerir ? otras.filter((a) => a.tipo === c.sugerir && a.numero).map((a) => a.numero as string) : undefined)
 
   const cambiar = useCallback((k: string, v: any) => {
     setDatos((d) => {
@@ -226,18 +338,27 @@ export default function EditorActa({ id }: { id: number }) {
   }, [datos, guardado, editable, id])
 
   const cal = useMemo(() => (def?.familia === 'inspeccion' ? calificar(def, datos.respuestas) : null), [def, datos.respuestas])
+  const identificacion = useMemo(() => (def?.familia === 'inspeccion' ? camposIdentificacion(def) : []), [def])
 
   if (error && !acta) return <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>
   if (!acta || !def) return <p className="text-slate-500">Cargando el acta…</p>
 
-  const firmas = datos.firmas ?? { funcionarios: [], establecimiento: [] }
-  const ponerFirmante = (grupo: 'funcionarios' | 'establecimiento', i: number, p: Datos) => {
+  const firmas: Record<string, Datos[]> = datos.firmas ?? {}
+  const ponerFirmante = (grupo: string, i: number, p: Datos) => {
     const lista = [...(firmas[grupo] ?? [])]
     lista[i] = p
     cambiar('firmas', { ...firmas, [grupo]: lista })
   }
   const respuesta = (codigo: string) => datos.respuestas?.[codigo] ?? {}
   const ponerRespuesta = (codigo: string, r: Datos) => cambiar('respuestas', { ...(datos.respuestas ?? {}), [codigo]: r })
+  const grupos: GrupoFirmas[] = firmasDe(def)
+  const tituloFirmante = (g: GrupoFirmas, i: number) => {
+    if (g.grupo === 'funcionarios') return i === 0 ? 'Funcionario (tú)' : `Funcionario ${i + 1} (opcional)`
+    if (g.requerida) return i === 0 ? 'Quien firma *' : `Persona ${i + 1} (opcional)`
+    return g.cantidad > 1 ? `Persona ${i + 1} (opcional)` : 'Opcional'
+  }
+  const tipoOpciones = def.tipo && !def.tipo.libre ? [...(def.tipo.filas ?? []).flat(), ...(def.tipo.cual ? ['Otro'] : [])] : []
+  const [obsAut, obsEst] = def.observaciones ?? ['Por parte de la autoridad sanitaria:', 'Por parte del establecimiento:']
 
   const finalizar = async () => {
     setConfirmar(false)
@@ -249,7 +370,7 @@ export default function EditorActa({ id }: { id: number }) {
       setDatos(final.datos)
       setPara(final.datos.correo ?? '')
       setGuardado('listo')
-      setAviso({ ok: true, t: `Acta finalizada con el número ${final.numero}.` })
+      setAviso({ ok: true, t: `Documento finalizado con el número ${final.numero}.` })
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) {
       setError((e as Error).message)
@@ -264,7 +385,7 @@ export default function EditorActa({ id }: { id: number }) {
       await api(`/actas/${id}/enviar`, { method: 'POST', body: { para } })
       const d = await api<{ acta: Acta }>(`/actas/${id}`)
       setActa(d.acta)
-      setAviso({ ok: true, t: `Acta enviada a ${para}.` })
+      setAviso({ ok: true, t: `Enviado a ${para}.` })
     } catch (e) {
       setAviso({ ok: false, t: (e as Error).message })
     } finally {
@@ -287,7 +408,7 @@ export default function EditorActa({ id }: { id: number }) {
         {editable && <span className="ml-auto text-xs text-slate-500" aria-live="polite">{guardado === 'guardando' ? 'Guardando…' : guardado === 'guardado' ? 'Guardado ✓' : guardado === 'error' ? 'Sin conexión: se guardará al volver' : guardado === 'pendiente' ? 'Cambios sin guardar…' : ''}</span>}
       </div>
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-sky-800">{acta.estado === 'finalizada' ? 'Acta finalizada' : 'Borrador'}</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-sky-800">{acta.estado === 'finalizada' ? 'Finalizado' : 'Borrador'}</p>
         <h2 className="text-xl font-bold sm:text-2xl">{acta.numero ?? def.corto}</h2>
         <p className="text-sm text-slate-600">{def.titulo}</p>
       </div>
@@ -302,13 +423,13 @@ export default function EditorActa({ id }: { id: number }) {
           </div>
           <div className="space-y-2">
             <label className="block space-y-1">
-              <span className="text-sm font-medium">Enviar al correo del establecimiento</span>
+              <span className="text-sm font-medium">Enviar al correo</span>
               <input type="email" value={para} onChange={(e) => setPara(e.target.value)} className={inp} />
             </label>
-            <button type="button" disabled={Boolean(ocupado)} onClick={enviarCorreo} className="min-h-11 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">Enviar el acta con el PDF</button>
+            <button type="button" disabled={Boolean(ocupado)} onClick={enviarCorreo} className="min-h-11 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">Enviar con el PDF</button>
             {acta.envios.length > 0 && (
               <ul className="text-sm text-slate-700">
-                {acta.envios.map((e, i) => <li key={i}>Enviada a {e.para} · {fechaCO(e.en)}</li>)}
+                {acta.envios.map((e, i) => <li key={i}>Enviado a {e.para} · {fechaCO(e.en)}</li>)}
               </ul>
             )}
           </div>
@@ -316,14 +437,17 @@ export default function EditorActa({ id }: { id: number }) {
       )}
 
       <fieldset disabled={!editable} className="space-y-4">
-        {def.familia === 'diligencia' &&
-          def.secciones!.map((s) => (
-            <Tarjeta key={s.titulo} titulo={s.titulo}>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {s.campos.map((c) => <CampoForm key={c.id} c={c} valor={datos[c.id]} cambiar={(v) => cambiar(c.id, v)} />)}
-              </div>
-            </Tarjeta>
-          ))}
+        {def.familia !== 'inspeccion' &&
+          def.secciones!.map((s) => {
+            const campos = s.campos.filter((c) => visible(c, datos))
+            return (
+              <Tarjeta key={s.titulo} titulo={s.titulo}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {campos.map((c) => <CampoForm key={c.id} c={c} valor={datos[c.id]} cambiar={(v) => cambiar(c.id, v)} sugerencias={sugerenciasDe(c)} />)}
+                </div>
+              </Tarjeta>
+            )
+          })}
 
         {def.familia === 'inspeccion' && (
           <>
@@ -332,15 +456,14 @@ export default function EditorActa({ id }: { id: number }) {
                 <CampoForm c={{ id: 'ciudad', etiqueta: 'Ciudad', tipo: 'texto', obligatorio: true }} valor={datos.ciudad} cambiar={(v) => cambiar('ciudad', v)} />
                 <CampoForm c={{ id: 'fecha', etiqueta: 'Fecha', tipo: 'fecha', obligatorio: true }} valor={datos.fecha} cambiar={(v) => cambiar('fecha', v)} />
                 <CampoForm c={{ id: 'entidad', etiqueta: 'Entidad territorial de salud', tipo: 'texto' }} valor={datos.entidad} cambiar={(v) => cambiar('entidad', v)} />
-                {def.tipos?.length ? (
-                  <CampoForm c={{ id: 'tipo', etiqueta: 'Tipo de establecimiento', tipo: 'opcion', opciones: [...def.tipos, 'Otro'], obligatorio: true }} valor={datos.tipo} cambiar={(v) => cambiar('tipo', v)} />
-                ) : null}
-                {datos.tipo === 'Otro' && <CampoForm c={{ id: 'tipoCual', etiqueta: 'Cuál', tipo: 'texto' }} valor={datos.tipoCual} cambiar={(v) => cambiar('tipoCual', v)} />}
+                {def.tipo?.libre && <CampoForm c={{ id: 'tipo', etiqueta: 'Tipo de establecimiento', tipo: 'texto' }} valor={datos.tipo} cambiar={(v) => cambiar('tipo', v)} />}
+                {tipoOpciones.length > 0 && <CampoForm c={{ id: 'tipo', etiqueta: 'Tipo de establecimiento', tipo: 'opcion', opciones: tipoOpciones, obligatorio: true }} valor={datos.tipo} cambiar={(v) => cambiar('tipo', v)} />}
+                {datos.tipo === 'Otro' && def.tipo?.cual && <CampoForm c={{ id: 'tipoCual', etiqueta: 'Cuál', tipo: 'texto', obligatorio: true }} valor={datos.tipoCual} cambiar={(v) => cambiar('tipoCual', v)} />}
               </div>
             </Tarjeta>
-            <Tarjeta titulo="Identificación del establecimiento">
+            <Tarjeta titulo={oracion(def.identificacion?.titulo ?? 'IDENTIFICACIÓN DEL ESTABLECIMIENTO')}>
               <div className="grid gap-3 sm:grid-cols-2">
-                {IDENTIFICACION.filter((c) => !c.si || Object.entries(c.si).every(([k, v]) => datos[k] === v)).map((c) => (
+                {identificacion.filter((c) => visible(c, datos)).map((c) => (
                   <CampoForm key={c.id} c={c} valor={datos[c.id]} cambiar={(v) => cambiar(c.id, v)} />
                 ))}
               </div>
@@ -348,7 +471,7 @@ export default function EditorActa({ id }: { id: number }) {
             <Tarjeta titulo="Concepto sanitario de la última visita">
               <div className="grid gap-3 sm:grid-cols-3">
                 <CampoForm c={{ id: 'ultimaFecha', etiqueta: 'Fecha de la última inspección', tipo: 'fecha' }} valor={datos.ultimaFecha} cambiar={(v) => cambiar('ultimaFecha', v)} />
-                <CampoForm c={{ id: 'ultimoConcepto', etiqueta: 'Concepto', tipo: 'opcion', opciones: CONCEPTOS_ULTIMA }} valor={datos.ultimoConcepto} cambiar={(v) => cambiar('ultimoConcepto', v)} />
+                <CampoForm c={{ id: 'ultimoConcepto', etiqueta: 'Concepto', tipo: 'opcion', opciones: def.ultimaConceptos ?? CONCEPTOS_ULTIMA }} valor={datos.ultimoConcepto} cambiar={(v) => cambiar('ultimoConcepto', v)} />
                 <CampoForm c={{ id: 'ultimoPorcentaje', etiqueta: '% de cumplimiento', tipo: 'numero' }} valor={datos.ultimoPorcentaje} cambiar={(v) => cambiar('ultimoPorcentaje', v)} />
               </div>
             </Tarjeta>
@@ -370,9 +493,10 @@ export default function EditorActa({ id }: { id: number }) {
                 <span className="text-xl font-extrabold">{String(cal.porcentaje).replace('.', ',')} %</span>
                 <span className={`rounded-md px-2 py-1 text-xs font-bold ${COLOR_CONCEPTO[cal.concepto] ?? ''}`}>{cal.concepto}</span>
                 {cal.sinCalificar > 0 && <span className="text-xs text-slate-600">{cal.sinCalificar} sin calificar</span>}
-                {cal.criticoInaceptable && <span className="basis-full text-xs text-red-800">Hay un aspecto crítico inaceptable: el concepto es DESFAVORABLE y corresponde aplicar medida sanitaria.</span>}
+                {cal.criticoInaceptable && <span className="basis-full text-xs text-red-800">Hay un aspecto crítico inaceptable: el concepto es {cal.concepto} y corresponde aplicar medida sanitaria.</span>}
               </div>
             )}
+            {def.notaEvaluacion && <p className="rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-900">{def.notaEvaluacion}</p>}
             {def.bloques.map((b, bi) => (
               <Tarjeta key={b.codigo} titulo={`${b.codigo}. ${b.titulo} · ${String(cal?.bloques[bi]?.obtenido ?? 0).replace('.', ',')} de ${b.peso}`}>
                 <ul className="divide-y divide-slate-100">
@@ -387,7 +511,7 @@ export default function EditorActa({ id }: { id: number }) {
               </div>
             </Tarjeta>
             <Tarjeta titulo="Requerimientos sanitarios">
-              <p className="text-sm text-slate-700">{REQUERIMIENTO_FIJO}</p>
+              <p className="text-sm text-slate-700">{def.requerimientoFijo ?? REQUERIMIENTO_FIJO}</p>
               <CampoForm c={{ id: 'requerimientos', etiqueta: 'Requerimientos adicionales', tipo: 'parrafo' }} valor={datos.requerimientos} cambiar={(v) => cambiar('requerimientos', v)} />
             </Tarjeta>
             <Tarjeta titulo="Aplicación de medida sanitaria de seguridad">
@@ -396,37 +520,33 @@ export default function EditorActa({ id }: { id: number }) {
             </Tarjeta>
             <Tarjeta titulo="Observaciones">
               <div className="grid gap-3">
-                <CampoForm c={{ id: 'observacionesAutoridad', etiqueta: 'Por parte de la autoridad sanitaria', tipo: 'parrafo' }} valor={datos.observacionesAutoridad} cambiar={(v) => cambiar('observacionesAutoridad', v)} />
-                <CampoForm c={{ id: 'observacionesEstablecimiento', etiqueta: 'Por parte del establecimiento', tipo: 'parrafo' }} valor={datos.observacionesEstablecimiento} cambiar={(v) => cambiar('observacionesEstablecimiento', v)} />
+                <CampoForm c={{ id: 'observacionesAutoridad', etiqueta: obsAut.replace(/:$/, ''), tipo: 'parrafo' }} valor={datos.observacionesAutoridad} cambiar={(v) => cambiar('observacionesAutoridad', v)} />
+                <CampoForm c={{ id: 'observacionesEstablecimiento', etiqueta: obsEst.replace(/:$/, ''), tipo: 'parrafo' }} valor={datos.observacionesEstablecimiento} cambiar={(v) => cambiar('observacionesEstablecimiento', v)} />
               </div>
             </Tarjeta>
           </>
         )}
 
-        <Tarjeta titulo="Firmas" guia="acta-firmas">
-          <p className="text-sm font-semibold text-slate-700">{def.familia === 'inspeccion' ? 'Por parte de los funcionarios que realizan la visita' : 'Por la Entidad Territorial'}</p>
-          {[0, 1].map((i) => (
-            <Firmante
-              key={`f${i}`}
-              titulo={i === 0 ? 'Funcionario (tú)' : 'Segundo funcionario (opcional)'}
-              p={firmas.funcionarios?.[i] ?? {}}
-              institucion={def.familia === 'inspeccion'}
-              nota={i === 0 ? 'Al finalizar se pone tu firma guardada (Ajustes → Mi firma)' : undefined}
-              cambiar={(p) => ponerFirmante('funcionarios', i, p)}
-              alFirmar={() => setFirmando({ grupo: 'funcionarios', i })}
-            />
-          ))}
-          <p className="pt-2 text-sm font-semibold text-slate-700">{def.familia === 'inspeccion' ? 'Por parte del establecimiento' : 'Responsable del establecimiento'}</p>
-          {[0, 1].map((i) => (
-            <Firmante
-              key={`e${i}`}
-              titulo={i === 0 ? 'Quien atiende la visita *' : 'Segunda persona (opcional)'}
-              p={firmas.establecimiento?.[i] ?? {}}
-              cambiar={(p) => ponerFirmante('establecimiento', i, p)}
-              alFirmar={() => setFirmando({ grupo: 'establecimiento', i })}
-            />
-          ))}
-        </Tarjeta>
+        {grupos.length > 0 && (
+          <Tarjeta titulo="Firmas" guia="acta-firmas">
+            {grupos.map((g) => (
+              <div key={g.grupo} className="space-y-3">
+                <p className="pt-1 text-sm font-semibold text-slate-700">{g.titulo}</p>
+                {Array.from({ length: g.cantidad }, (_, i) => (
+                  <Firmante
+                    key={`${g.grupo}${i}`}
+                    titulo={tituloFirmante(g, i)}
+                    p={firmas[g.grupo]?.[i] ?? {}}
+                    campos={g.campos}
+                    nota={g.grupo === 'funcionarios' && i === 0 ? 'Al finalizar se pone tu firma guardada (Ajustes → Mi firma)' : undefined}
+                    cambiar={(p) => ponerFirmante(g.grupo, i, p)}
+                    alFirmar={() => setFirmando({ grupo: g.grupo, i })}
+                  />
+                ))}
+              </div>
+            ))}
+          </Tarjeta>
+        )}
       </fieldset>
 
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
@@ -435,15 +555,15 @@ export default function EditorActa({ id }: { id: number }) {
         <div className="pb-safe fixed inset-x-0 bottom-[4.5rem] z-[950] border-t border-slate-200 bg-white/95 p-3 backdrop-blur md:bottom-0 md:left-72">
           <div className="mx-auto flex max-w-6xl flex-wrap justify-end gap-2">
             <button type="button" onClick={verPdf} className="min-h-12 rounded-xl border border-slate-300 px-4 font-medium">Ver PDF</button>
-            <button type="button" disabled={Boolean(ocupado)} onClick={() => setConfirmar(true)} className="min-h-12 rounded-xl bg-sky-700 px-5 font-bold text-white disabled:opacity-60">Finalizar acta</button>
+            <button type="button" disabled={Boolean(ocupado)} onClick={() => setConfirmar(true)} className="min-h-12 rounded-xl bg-sky-700 px-5 font-bold text-white disabled:opacity-60">Finalizar</button>
           </div>
         </div>
       )}
 
       {confirmar && (
-        <div role="dialog" aria-modal="true" aria-label="Finalizar acta" className="fixed inset-0 z-[1300] grid place-items-center bg-black/50 p-4">
+        <div role="dialog" aria-modal="true" aria-label="Finalizar" className="fixed inset-0 z-[1300] grid place-items-center bg-black/50 p-4">
           <div className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
-            <h3 className="text-lg font-bold">¿Finalizar el acta?</h3>
+            <h3 className="text-lg font-bold">¿Finalizar el documento?</h3>
             <p className="text-sm text-slate-700">Se le asigna el siguiente número de tu componente y ya no se podrá cambiar. Revisa que todo esté bien.</p>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={() => setConfirmar(false)} className="min-h-12 rounded-xl border border-slate-300">Revisar</button>

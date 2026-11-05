@@ -2,10 +2,13 @@
 // Los campos siguen el orden del párrafo inicial y de las secciones del formato original.
 export default {
   id: 'diligencia-ivc',
-  familia: 'diligencia',
+  familia: 'formulario',
+  grupo: 'diligencias',
+  orden: 1,
   archivo: 'ACTA DE DILIGENCIA IVC.docx',
   titulo: 'ACTA DE VISITA – DILIGENCIA DE INSPECCIÓN, VIGILANCIA Y CONTROL',
   corto: 'Diligencia de IVC',
+  nombreDe: ['establecimiento'],
   secciones: [
     {
       titulo: 'Datos de la visita',
@@ -22,7 +25,7 @@ export default {
         { id: 'establecimiento', etiqueta: 'Establecimiento denominado', tipo: 'texto', obligatorio: true },
         { id: 'direccion', etiqueta: 'Ubicado en la (dirección)', tipo: 'texto', obligatorio: true },
         { id: 'nit', etiqueta: 'NIT', tipo: 'texto' },
-        { id: 'telefono', etiqueta: 'Teléfono', tipo: 'texto' },
+        { id: 'telefono', etiqueta: 'Teléfono', tipo: 'telefono' },
         { id: 'correo', etiqueta: 'Fax o correo electrónico', tipo: 'correo', ayuda: 'A este correo se envía el acta cuando la finalices.' },
         { id: 'fin', etiqueta: 'Con el fin de', tipo: 'texto', obligatorio: true },
       ],
@@ -46,6 +49,8 @@ export default {
       ],
     },
   ],
-  // firmas: «Por la Entidad Territorial» (dos) y «Responsable del establecimiento» (dos), con firma, nombre, documento de identidad y cargo
-  firmas: { funcionarios: 2, establecimiento: 2, institucion: false },
+  firmas: [
+    { grupo: 'funcionarios', titulo: 'Por la Entidad Territorial', cantidad: 2, campos: ['nombre', 'documento', 'cargo'] },
+    { grupo: 'establecimiento', titulo: 'Responsable del establecimiento', cantidad: 2, campos: ['nombre', 'documento', 'cargo'], requerida: true },
+  ],
 }
