@@ -3,6 +3,7 @@ import { enEntradaAdmin } from '../lib/ruta.ts'
 import { useNovedad } from '../lib/novedad.ts'
 import { useSesion } from '../lib/sesion.tsx'
 import { AvisoAlmacenamiento, EnlacesLegales } from '../components/Legales.tsx'
+import ActualizarApp from '../components/ActualizarApp.tsx'
 
 const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
 
@@ -49,6 +50,7 @@ export default function Entrar() {
         <p className="text-xs text-slate-500">¿Olvidaste tu contraseña? Pídele una nueva al administrador.</p>
         <EnlacesLegales />
         <AvisoAlmacenamiento />
+        <ActualizarApp />
       </form>
     </main>
   )

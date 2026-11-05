@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { enPausa, type Content } from '../../shared/control.js'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { enPausa, novedadAprobada, type Content } from '../../shared/control.js'
+import { APP_EN_PAUSA } from './api.ts'
 
 // Estado del Centro de control para la pantalla: se pide a /api/config al abrir y se guarda la última respuesta para cuando no hay red.
 // Sin respuesta (ni guardada) la app se muestra completa: el servidor es quien manda de verdad, la pantalla solo refleja.
@@ -29,9 +30,8 @@ function guardado(): Estado {
 export function ControlProvider({ children }: { children: ReactNode }) {
   const [estado, setEstado] = useState<Estado>(guardado)
 
-  useEffect(() => {
-    const ac = new AbortController()
-    fetch(`${API}/api/config`, { signal: ac.signal })
+  const pedir = useCallback((signal?: AbortSignal) => {
+    fetch(`${API}/api/config`, { signal, cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((d: { name: string; content: Content; apk?: Estado['apk'] }) => {
         const nuevo = { name: d.name, content: d.content ?? {}, listo: true, apk: d.apk ?? null }
@@ -43,8 +43,31 @@ export function ControlProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch(() => setEstado((e) => ({ ...e, listo: true })))
-    return () => ac.abort()
   }, [])
+
+  useEffect(() => {
+    const ac = new AbortController()
+    pedir(ac.signal)
+    return () => ac.abort()
+  }, [pedir])
+
+  // «Estado de la app en el Centro y pausa en la web y el celular» (interna): la pausa (y la reactivación) se ve aunque la app ya
+  // estuviera abierta: se revisa al volver a la pantalla, cada 3 minutos y en cuanto el servidor contesta que está en pausa
+  const vigilar = novedadAprobada(estado.content, 'centro-estado-app')
+  useEffect(() => {
+    if (!vigilar) return
+    const revisar = () => document.visibilityState === 'visible' && pedir()
+    const t = window.setInterval(revisar, 180000)
+    document.addEventListener('visibilitychange', revisar)
+    window.addEventListener('focus', revisar)
+    window.addEventListener(APP_EN_PAUSA, revisar)
+    return () => {
+      window.clearInterval(t)
+      document.removeEventListener('visibilitychange', revisar)
+      window.removeEventListener('focus', revisar)
+      window.removeEventListener(APP_EN_PAUSA, revisar)
+    }
+  }, [vigilar, pedir])
 
   return <Ctx.Provider value={estado}>{children}</Ctx.Provider>
 }

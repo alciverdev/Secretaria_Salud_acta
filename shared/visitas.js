@@ -39,6 +39,7 @@ export const PERMISOS = [
   { id: 'visitas.ver', label: 'Ver visitas de todos', desc: 'Ve en el mapa y en la lista las visitas de todo el equipo.', novedad: 'visitas-ver-equipo' },
   // «Permiso para usar cada módulo»
   { id: 'actas.usar', label: 'Actas', desc: 'Crear, llenar y finalizar sus actas y cargar sus evidencias.', novedad: ['permisos-por-modulo', 'actas-digitales'] },
+  { id: 'actas.todas', label: 'Ver actas de todos', desc: 'Ve las actas de todo el equipo (las abre y baja su PDF), sin poder cambiarlas.', novedad: 'actas-ver-todas' },
   { id: 'evidencias.usar', label: 'Evidencias', desc: 'Entrar al módulo Evidencias (ve las de sus actas).', novedad: ['permisos-por-modulo', 'evidencias'] },
   // funciones dentro de un módulo
   { id: 'evidencias.todas', label: 'Ver evidencias de todos', desc: 'En Evidencias ve las actas y las fotos de todo el equipo.', novedad: 'evidencias' },

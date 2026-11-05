@@ -2,8 +2,10 @@
 // encabezado INVIMA + título + Gobernación del Cesar, párrafo con los espacios llenos, secciones con renglones y firmas.
 import { LOGOS, casilla, fechaPartes, imagenDe, limpio, nuevoDoc, parrafoLleno, partirRenglones, terminar } from './comun.js'
 
-export function pdfDiligencia(acta, def) {
+export function pdfDiligencia(acta, def, opciones = {}) {
   const d = acta.datos ?? {}
+  // «PDF sin espacios vacíos»: sin renglones de más y sin saltar de hoja si lo que sigue cabe
+  const continuo = Boolean(opciones.continuo)
   const doc = nuevoDoc('LETTER')
   const L = 75
   const R = 540
@@ -50,7 +52,7 @@ export function pdfDiligencia(acta, def) {
     if (extra) extra(y)
     let linea = y + 27
     const lineas = partirRenglones(doc, texto, W - 38)
-    const total = Math.max(minimo, lineas.length + 1)
+    const total = continuo ? Math.max(1, lineas.length) : Math.max(minimo, lineas.length + 1)
     for (let i = 0; i < total; i++) {
       if (linea > FIN) {
         pagina()
@@ -73,11 +75,12 @@ export function pdfDiligencia(acta, def) {
 
   // constancia y firmas (juntas en la misma página)
   y -= 24
-  if (y + 370 > 785) pagina()
+  if (y + (continuo ? 80 : 370) > 785) pagina()
   const ff = fechaPartes(acta.finalizadoEn ?? d.fecha)
   const constancia = [['Para constancia se firma por quienes intervinieron en la presente diligencia el día '], [ff.dia, 1], [' del mes de '], [ff.mes, 1], [' de '], [ff.anio, 1], [', de acuerdo a la normatividad sanitaria vigente.']]
   y = parrafoLleno(doc, constancia, L + 10, y, W - 23, { size: 9.5, paso: 23.5 }) + 14
   const bloqueFirmas = (titulo, personas) => {
+    if (continuo && y + 140 > 785) pagina()
     doc.font('Helvetica').fontSize(9).fillColor('#000').text(titulo, L + 10, y, { lineBreak: false })
     const col = [85, 304]
     const filas = [['Firma', 'firma'], ['Nombre', 'nombre'], ['Documento de identidad', 'documento'], ['Cargo', 'cargo']]

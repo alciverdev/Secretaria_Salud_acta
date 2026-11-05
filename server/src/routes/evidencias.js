@@ -8,6 +8,7 @@ import { actaPorId, borrarEvidencia, crearEvidencia, imagenEvidencia, listarActa
 import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
 import { imagenSana } from '../imagenes.js'
 import { HttpError, rateLimit } from '../security.js'
+import { veActasDeTodos } from '../acceso.js'
 
 // Evidencias de las visitas (novedad «evidencias»): fotos de cada acta con la marca de agua de la georreferencia (la pone la app al
 // tomarlas o cargarlas), guardadas cifradas. El módulo «Evidencias» las muestra por componente, subcomponente, persona, municipio y
@@ -61,7 +62,7 @@ router.post('/', requireUso('actas.usar'), rateLimit({ name: 'evidencia', max: 2
 router.get('/:id/imagen', h(async (req, res) => {
   const img = await imagenEvidencia(Number(req.params.id))
   const a = img ? await actaPorId(img.actaId) : null
-  if (!a || (a.userId !== req.user.id && !veTodas(req.user))) throw new HttpError(404, 'Esa foto no existe.')
+  if (!a || (a.userId !== req.user.id && !veTodas(req.user) && !(await veActasDeTodos(req)))) throw new HttpError(404, 'Esa foto no existe.')
   res.set({ 'Content-Type': img.mime, 'Cache-Control': 'private, no-store' }).send(descifrar(img.datos))
 }))
 

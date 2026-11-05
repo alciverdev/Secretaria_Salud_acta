@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { after, before, test } from 'node:test'
+import { formulario } from '../shared/formularios/index.js'
+
+// Cuatro novedades: «La visita del acta es obligatoria», «Ver las actas de todo el equipo», «PDF sin espacios vacíos» y la interna
+// «Estado de la app en el Centro y pausa en la web y el celular». Cada una apagada no cambia nada. Archivos temporales; nunca la base real.
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'actas-mejoras-'))
+Object.assign(process.env, {
+  STATE_FILE: path.join(dir, 'estado.json'),
+  DATOS_FILE: path.join(dir, 'datos.json'),
+  DEV_KEY: 'clave-de-prueba-larga-123',
+  JWT_SECRET: 'x'.repeat(40),
+  ARCHIVOS_KEY: 'k'.repeat(40),
+  ADMIN_USER: 'admin',
+  ADMIN_PASSWORD: 'Admin-1234',
+  CORREO_SIMULADO: path.join(dir, 'correos.json'),
+  DATABASE_URL: '',
+})
+
+let server
+let u
+const DEV = { 'x-dev-key': process.env.DEV_KEY, 'content-type': 'application/json' }
+const call = async (method, p, { body, token, headers } = {}) => {
+  const r = await fetch(u + p, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined })
+  const tipo = r.headers.get('content-type') || ''
+  return { status: r.status, data: tipo.includes('json') ? await r.json() : null, buf: tipo.includes('json') ? null : Buffer.from(await r.arrayBuffer()) }
+}
+const entrar = async (usuario, clave) => (await call('POST', '/session', { body: { usuario, clave } })).data?.token
+const aprobar = (novedades) => call('PUT', '/control/novedades', { body: { novedades }, headers: DEV })
+const ANIO = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric' }).format(new Date())
+const FIRMA = 'data:image/png;base64,' + fs.readFileSync(new URL('../public/favicon.png', import.meta.url)).toString('base64')
+const FOTO = 'data:image/jpeg;base64,' + fs.readFileSync(new URL('./fixtures/evidencia.jpg', import.meta.url)).toString('base64')
+const paginas = (buf) => (buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length
+
+before(async () => {
+  const { app, ensureReady } = await import('../server/src/app.js')
+  await ensureReady()
+  await new Promise((ok) => { server = app.listen(0, ok) })
+  u = `http://localhost:${server.address().port}/api`
+})
+after(() => {
+  server.close()
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+let admin
+let ana
+let luis
+let idLuis
+const preparacion = formulario('inspeccion-preparacion')
+const datosPrep = (base) => ({
+  ...base,
+  ciudad: 'Valledupar', fecha: `${ANIO}-11-05`, tipo: 'Restaurante', nit: '900.123.456-7', inscripcion: 'INS-1', nombreComercial: 'Asadero El Fogón', direccion: 'Cra 9 # 5-10', municipio: 'Valledupar',
+  representante: 'Ana', representanteDocTipo: 'C.C.', representanteDoc: '49111222', direccionNotificacion: 'Cra 9', municipioNotificacion: 'Valledupar', horario: 'L-S', trabajadores: '5',
+  motivo: 'PROGRAMACIÓN', medida: 'NO',
+  respuestas: Object.fromEntries(preparacion.bloques.flatMap((b) => b.items.map((it) => [it.codigo, { cal: 'A' }]))),
+  firmas: { funcionarios: base.firmas.funcionarios, establecimiento: [{ nombre: 'Ana', documento: '49111222', cargo: 'Propietaria', firma: FIRMA }] },
+})
+const VISITA = { visita: { lat: 10.47, lng: -73.24, municipio: 'Valledupar' } }
+
+test('preparación: Ana y Luis en Salud Ambiental', async () => {
+  await aprobar({ 'usuarios-acceso': true, componentes: true, 'firma-usuario': true, 'actas-digitales': true, 'actas-formatos-completos': true, 'visitas-mapa': true, evidencias: true, 'permisos-modulo': true, notificaciones: true })
+  await call('PUT', '/control/permisos', { body: { permisos: { 'visitas-mapa': true } }, headers: DEV })
+  admin = await entrar('admin', 'Admin-1234')
+  const comp = (await call('POST', '/componentes', { token: admin, body: { nombre: 'Salud Ambiental', sigla: 'SA' } })).data.componente
+  for (const [usuario, nombre] of [['ana', 'Ana Ríos'], ['luis', 'Luis Díaz']]) {
+    const id = (await call('POST', '/usuarios', { token: admin, body: { usuario, nombre, clave: `${usuario}-12345` } })).data.usuario.id
+    await call('PUT', `/componentes/usuario/${id}`, { token: admin, body: { componenteId: comp.id } })
+    if (usuario === 'luis') idLuis = id
+  }
+  ana = await entrar('ana', 'ana-12345')
+  luis = await entrar('luis', 'luis-12345')
+  for (const t of [ana, luis]) await call('PUT', '/perfil/firma', { token: t, body: { imagen: FIRMA } })
+})
+
+test('«La visita del acta es obligatoria»: sin aprobarla se crea sin visita; aprobada, no', async () => {
+  assert.equal((await call('POST', '/actas', { token: ana, body: { tipo: 'diligencia-ivc' } })).status, 201, 'como antes')
+  await aprobar({ 'visita-obligatoria': true })
+  const r = await call('POST', '/actas', { token: ana, body: { tipo: 'diligencia-ivc' } })
+  assert.equal(r.status, 400)
+  assert.equal(r.data.code, 'SIN_VISITA')
+  const ok = await call('POST', '/actas', { token: ana, body: { tipo: 'inspeccion-preparacion', ...VISITA } })
+  assert.equal(ok.status, 201)
+  assert.ok(ok.data.acta.visitaId)
+})
+
+let actaAna
+test('«Ver las actas de todo el equipo»: con el permiso ve y baja las de todos, sin poder cambiarlas', async () => {
+  const c = await call('POST', '/actas', { token: ana, body: { tipo: 'inspeccion-preparacion', ...VISITA } })
+  const f = await call('POST', `/actas/${c.data.acta.id}/finalizar`, { token: ana, body: { datos: datosPrep(c.data.acta.datos) } })
+  assert.equal(f.status, 200, f.data?.error)
+  actaAna = f.data.acta
+  const e = await call('POST', '/evidencias', { token: ana, body: { actaId: actaAna.id, imagen: FOTO, municipio: 'Valledupar' } })
+  assert.equal(e.status, 201)
+  // sin la novedad: Luis solo ve las suyas
+  assert.ok(!(await call('GET', '/actas', { token: luis })).data.actas.some((a) => a.id === actaAna.id))
+  assert.equal((await call('GET', `/actas/${actaAna.id}`, { token: luis })).status, 404)
+  await aprobar({ 'actas-ver-todas': true })
+  const per = (await call('GET', '/permisos', { token: admin })).data
+  assert.ok(per.permisos.some((p) => p.id === 'actas.todas'), 'el permiso sale en Permisos')
+  assert.equal((await call('GET', `/actas/${actaAna.id}`, { token: luis })).status, 404, 'aprobada, pero sin el permiso: igual')
+  assert.equal((await call('PUT', `/permisos/${idLuis}`, { token: admin, body: { permisos: ['visitas.registrar', 'actas.todas'] } })).status, 200)
+  const lista = (await call('GET', '/actas', { token: luis })).data.actas
+  const deAna = lista.find((a) => a.id === actaAna.id)
+  assert.ok(deAna, 've las de Ana')
+  assert.equal(deAna.propia, false)
+  const det = await call('GET', `/actas/${actaAna.id}`, { token: luis })
+  assert.equal(det.status, 200)
+  assert.equal(det.data.propia, false)
+  assert.equal((await call('GET', `/actas/${actaAna.id}/pdf`, { token: luis })).buf.subarray(0, 5).toString(), '%PDF-', 'baja su PDF')
+  assert.equal((await call('GET', `/evidencias/${e.data.evidencia.id}/imagen`, { token: luis })).status, 200, 've sus fotos')
+  // pero no las cambia ni las envía
+  assert.equal((await call('POST', `/actas/${actaAna.id}/enviar`, { token: luis, body: { para: 'x@correo.co' } })).status, 404)
+  const borrador = await call('POST', '/actas', { token: ana, body: { tipo: 'inspeccion-preparacion', ...VISITA } })
+  assert.equal((await call('PUT', `/actas/${borrador.data.acta.id}`, { token: luis, body: { datos: {} } })).status, 404)
+  assert.equal((await call('POST', `/actas/${borrador.data.acta.id}/finalizar`, { token: luis, body: {} })).status, 404)
+})
+
+test('«PDF sin espacios vacíos»: las secciones siguen en la misma hoja y el PDF queda con menos hojas', async () => {
+  const antes = paginas((await call('GET', `/actas/${actaAna.id}/pdf`, { token: ana })).buf)
+  await aprobar({ 'actas-pdf-continuo': true })
+  const despues = paginas((await call('GET', `/actas/${actaAna.id}/pdf`, { token: ana })).buf)
+  assert.ok(despues <= antes, `${despues} hojas (antes ${antes})`)
+  // la diligencia: sin los renglones vacíos de más, de 3 hojas a menos
+  const c = await call('POST', '/actas', { token: ana, body: { tipo: 'diligencia-ivc', ...VISITA } })
+  const pdf = (await call('GET', `/actas/${c.data.acta.id}/pdf`, { token: ana })).buf
+  assert.ok(paginas(pdf) < 3, `diligencia en ${paginas(pdf)} hoja(s)`)
+})
+
+test('«Estado de la app en el Centro» (interna): el tablero propio y las actas reales para el tope', async () => {
+  let s = (await call('GET', '/control', { headers: DEV })).data.status
+  assert.equal(s.panel, undefined, 'sin aprobarla, como antes')
+  assert.equal(s.actas, 0)
+  await aprobar({ 'centro-estado-app': true })
+  s = (await call('GET', '/control', { headers: DEV })).data.status
+  assert.equal(s.panel.noun, 'app')
+  assert.equal(s.panel.scope, 'la web y la app del celular')
+  assert.equal(s.panel.cards.find((c) => c.label === 'actas finalizadas este mes').value, 1)
+  assert.ok(s.panel.cards.find((c) => c.label === 'borradores abiertos').value >= 3)
+  assert.match(s.panel.facts.find((f) => f.label === 'Última acta').value, new RegExp(actaAna.numero))
+  assert.equal(s.panel.facts.find((f) => f.label === 'Correo de la app').tone, 'warn', 'sin correo configurado')
+  assert.ok(s.actas >= 4, 'cuenta las actas reales')
+  const lim = (await call('GET', '/control', { headers: DEV })).data.limits.find((l) => l.key === 'actas')
+  assert.equal(lim.used, s.actas)
+})

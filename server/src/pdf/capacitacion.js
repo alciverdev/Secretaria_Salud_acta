@@ -4,8 +4,10 @@
 import { ACTIVIDADES, COMPONENTES } from '../../../shared/formularios/capacitacion.js'
 import { GRIS_CLARO, Hoja, LOGOS, fechaPartes, horaCorta, imagenDe, limpio, marcado, nuevoDoc, terminar } from './comun.js'
 
-export function pdfCapacitacion(acta, def) {
+export function pdfCapacitacion(acta, def, opciones = {}) {
   const d = acta.datos ?? {}
+  // «PDF sin espacios vacíos»: solo los renglones y los cuadros de firma que se llenaron
+  const continuo = Boolean(opciones.continuo)
   const doc = nuevoDoc([612, 936])
   const encabezado = (h) => {
     // pie decorativo con los datos de contacto de la Gobernación (detrás del contenido, como en el formato)
@@ -105,7 +107,7 @@ export function pdfCapacitacion(acta, def) {
   h.y += 17
   h.linea(L, h.y, R, h.y)
   const asistentes = lista(d.asistencia)
-  const nAs = Math.max(6, asistentes.length)
+  const nAs = Math.max(continuo ? 1 : 6, asistentes.length)
   for (let i = 0; i < nAs; i++) {
     if (h.y + ROW > h.FIN) {
       h.linea(L, inicio, L, h.y)
@@ -132,7 +134,7 @@ export function pdfCapacitacion(acta, def) {
     h.y += ROW
   }
   const temas = lista(d.temas)
-  for (let i = 0; i < Math.max(8, temas.length); i++) renglonConBorde(temas[i]?.texto ?? '')
+  for (let i = 0; i < Math.max(continuo ? 1 : 8, temas.length); i++) renglonConBorde(temas[i]?.texto ?? '')
   renglonConBorde('DESARROLLO DE LA JORNADA:', { bold: true })
   // el desarrollo: párrafos justificados dentro del cuadro, sigue en la hoja siguiente si hace falta
   const parrafos = limpio(d.desarrollo ?? '').split(/\n+/).filter((p) => p.trim())
@@ -169,7 +171,7 @@ export function pdfCapacitacion(acta, def) {
   // intervenciones
   renglonConBorde('INTERVENCIONES:', { bold: true })
   const intervenciones = lista(d.intervenciones)
-  for (let i = 0; i < Math.max(4, intervenciones.length); i++) renglonConBorde(intervenciones[i]?.texto ?? '')
+  for (let i = 0; i < Math.max(continuo ? 1 : 4, intervenciones.length); i++) renglonConBorde(intervenciones[i]?.texto ?? '')
   h.y += 26
 
   // anexos y constancia
@@ -185,9 +187,9 @@ export function pdfCapacitacion(acta, def) {
   h.y += h.alto(constancia, W, { size: F }) + 32
 
   // firmas: cinco cuadros «FUNCIONARIO SECRETARIA SALUD DPTAL»
-  const funcionarios = d.firmas?.funcionarios ?? []
+  const funcionarios = (d.firmas?.funcionarios ?? []).filter((p, i) => !continuo || i === 0 || (p && (p.nombre || p.firma)))
   const filas = [['NOMBRE Y APELLIDO', 'nombre'], ['CARGO', 'cargo'], [' CORREO ELECTRONICO', 'correo'], ['TELEFONO - CELULAR', 'telefono'], ['FIRMA', 'firma']]
-  const nF = Math.max(5, funcionarios.length)
+  const nF = continuo ? Math.max(1, funcionarios.length) : Math.max(5, funcionarios.length)
   for (let i = 0; i < nF; i++) {
     const p = funcionarios[i] ?? {}
     // el título nunca queda solo al final de la hoja: va con al menos su primer renglón

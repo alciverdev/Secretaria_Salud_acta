@@ -36,7 +36,7 @@ try {
   fs.writeFileSync(gradle, originals.get(gradle).replace(/applicationId ".*"/, `applicationId "${id}"`).replace(/versionCode \d+/, `versionCode ${code}`).replace(/versionName ".*"/, `versionName "${version}"`))
   fs.writeFileSync(strings, originals.get(strings).replace(/(name="(?:app_name|title_activity_main)">)[^<]*/g, `$1${name}`).replace(/(name="(?:package_name|custom_url_scheme)">)[^<]*/g, `$1${id}`))
 
-  run('npm', ['run', 'build'], root, { VITE_API_URL: api })
+  run('npm', ['run', 'build'], root, { VITE_API_URL: api, VITE_APK_VERSION: version, VITE_APK_CODE: String(code) })
   // la web lleva la app publicada (public/app): esa carpeta NO va dentro de la app (si no, cada APK cargaría al anterior adentro)
   fs.rmSync(path.join(root, 'dist', 'app'), { recursive: true, force: true })
   // los modelos de la validación de identidad (~50 MB) tampoco: la app los pide al servidor del cliente solo cuando los usa

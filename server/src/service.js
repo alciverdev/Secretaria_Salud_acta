@@ -1,4 +1,6 @@
-import { contarUsuariosActivos } from './datos.js'
+import { novedadAprobada } from '../../shared/control.js'
+import { configCorreo } from './correo.js'
+import { contarActas, contarUsuariosActivos, resumenActas } from './datos.js'
 import { readContent } from './store.js'
 import { hasDevKey, HttpError } from './security.js'
 
@@ -21,8 +23,9 @@ export async function pauseGuard(req, res, next) {
   }
 }
 
-// Lo que se puede limitar por plan. Los contadores dicen cuánto hay hoy (las actas cuentan 0 hasta que existan).
-export const counters = { actas: async () => 0, users: contarUsuariosActivos }
+// Lo que se puede limitar por plan. Los contadores dicen cuánto hay hoy. Las actas cuentan 0 salvo con «Estado de la app en el Centro»
+// aprobada (interna), que cuenta las reales.
+export const counters = { actas: async () => (novedadAprobada(await readContent(), 'centro-estado-app') ? contarActas() : 0), users: contarUsuariosActivos }
 export const LIMITS = [
   { key: 'actas', label: 'Actas', desc: 'Actas guardadas en la app.', noun: 'actas' },
   { key: 'users', label: 'Usuarios', desc: 'Personas activas con acceso a la app (incluye al administrador).', noun: 'usuarios activos' },
@@ -71,12 +74,44 @@ export function applyLimits(content, input) {
   return next
 }
 
-/** Estado para el Centro de control: versión y actividad. */
-export async function statusOf() {
-  return {
+const inicioDeMesCO = () => {
+  const [a, m] = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit' }).format(new Date()).split('-')
+  return new Date(`${a}-${m}-01T00:00:00-05:00`).toISOString()
+}
+const fechaCorta = (iso) => new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
+
+/**
+ * Estado para el Centro de control: versión y actividad. Con «Estado de la app en el Centro» (interna) va además el tablero propio de
+ * esta app (status.panel): cómo llamarla, qué se pausa y sus cifras, para que el Centro no la muestre como una tienda.
+ */
+export async function statusOf(content = {}) {
+  const base = {
     version: (process.env.VERCEL_GIT_COMMIT_SHA || 'local').slice(0, 7),
     versionNote: String(process.env.VERCEL_GIT_COMMIT_MESSAGE || '').split('\n')[0].slice(0, 120),
     actas: await counters.actas(),
     users: await counters.users(),
+  }
+  if (!novedadAprobada(content, 'centro-estado-app')) return base
+  const r = await resumenActas(inicioDeMesCO())
+  const correo = Boolean(await configCorreo())
+  return {
+    ...base,
+    staff: base.users,
+    mailReady: correo,
+    panel: {
+      noun: 'app',
+      scope: 'la web y la app del celular',
+      cards: [
+        { value: r.finalizadasMes, label: 'actas finalizadas este mes' },
+        { value: r.borradores, label: 'borradores abiertos' },
+        { value: r.visitasMes, label: 'visitas este mes' },
+        { value: base.users, label: 'personas activas' },
+      ],
+      facts: [
+        { label: 'Última acta', value: r.ultima ? `${r.ultima.numero} · ${fechaCorta(r.ultima.en)}` : 'Todavía no hay actas finalizadas' },
+        { label: 'Correo de la app', value: correo ? 'Listo para enviar' : 'Sin configurar', tone: correo ? 'ok' : 'warn' },
+        { label: 'Actas en total', value: String(base.actas) },
+      ],
+    },
   }
 }

@@ -343,6 +343,45 @@ export const NOVEDADES = [
     desc: 'Página pública /licencias con el origen y la licencia de lo que usa la app: el mapa (© colaboradores de OpenStreetMap, licencia ODbL) y su biblioteca (Leaflet), los íconos (Lucide), la letra (Plus Jakarta Sans), los modelos que leen la cédula y la cara (face-api, MediaPipe y Tesseract), y los escudos y logos institucionales de los formatos (de uso institucional). En el mapa, el crédito de OpenStreetMap queda completo y con su enlace.',
     pasos: [{ ruta: '/ajustes', objetivo: 'legal-enlaces', titulo: 'Créditos y licencias', texto: 'Aquí ves de dónde sale el mapa, los íconos, la letra y los logos que usa la app, con su licencia.' }],
   },
+  {
+    id: 'visita-obligatoria',
+    modulo: 'Evidencias',
+    titulo: 'La visita del acta es obligatoria',
+    desc: 'Al crear un acta ya no sale «Ahora no (la marco después)»: hay que marcar la visita (la ubicación y el municipio, o una visita de hoy) para poder crearla, y el servidor también lo exige. Las actas que ya existen sin visita la pueden marcar desde el acta.',
+    requiere: ['evidencias'],
+    pasos: [{ ruta: '/actas', objetivo: 'actas-nueva', titulo: 'Siempre con su visita', texto: 'Para crear un acta marca su visita: tu ubicación y el municipio, o una visita que ya marcaste hoy.' }],
+  },
+  {
+    id: 'actas-ver-todas',
+    modulo: 'Actas',
+    titulo: 'Ver las actas de todo el equipo',
+    desc: 'Nuevo permiso «Ver actas de todos»: quien lo tenga ve en Actas las de todas las personas (las abre, baja el PDF y ve sus fotos) sin poder cambiarlas ni enviarlas; con solo el permiso «Actas», cada quien ve únicamente las suyas. Quien ve las de todos puede filtrar la lista por persona. El administrador lo tiene todo.',
+    requiere: ['actas-digitales', 'permisos-modulo'],
+    perm: 'actas.todas',
+    pasos: [{ ruta: '/actas', objetivo: 'actas-lista', titulo: 'Las actas de todos', texto: 'Con el permiso «Ver actas de todos» aquí ves las actas de todo el equipo y las filtras por persona. Solo quien hizo cada acta la puede cambiar o enviar.' }],
+  },
+  {
+    id: 'actas-pdf-continuo',
+    modulo: 'Actas',
+    titulo: 'PDF sin espacios vacíos',
+    desc: 'En el PDF de todos los formatos, cada sección sigue en la misma hoja en vez de saltar a una nueva (antes, por ejemplo, la inspección de preparación dejaba media hoja en blanco antes de «IV. Requerimientos sanitarios»). Solo se pasa de hoja cuando lo que sigue no cabe, sin partir una firma ni el título de su contenido, y los renglones vacíos se reducen a los que hacen falta. El PDF queda con menos hojas.',
+    requiere: ['actas-formatos-completos'],
+    pasos: [{ ruta: '/actas', objetivo: 'actas-lista', titulo: 'PDF sin espacios en blanco', texto: 'Al descargar el PDF de un acta, las secciones siguen una tras otra sin dejar hojas a medio llenar.' }],
+  },
+  {
+    id: 'app-actualizar',
+    modulo: 'App móvil',
+    titulo: 'Botón «Actualizar» en la app del celular',
+    desc: 'La app del celular (APK) no se actualiza sola. Ahora, al abrirla, al volver a ella y cada media hora revisa si hay una versión más nueva publicada y muestra «Hay una versión nueva de la app» con el botón «Actualizar»: la baja con el navegador del celular y Android pregunta si la instala encima de la que hay (se conservan la sesión y los datos). Sirve desde la versión 1.5 en adelante: esa hay que instalarla una vez a mano.',
+    pasos: [{ ruta: '/inicio', objetivo: 'inicio-acciones', titulo: 'La app del celular al día', texto: 'En el celular, cuando haya una versión nueva de la app te sale «Actualizar». Tócalo y, cuando Android lo pida, instálala encima: no pierdes nada.' }],
+  },
+  {
+    id: 'centro-estado-app',
+    modulo: 'Proveedor',
+    titulo: 'Estado de la app en el Centro y pausa en la web y el celular',
+    desc: 'El Centro ve el estado propio de esta app (actas finalizadas en el mes, borradores, visitas del mes, personas activas, última acta y si el correo está listo) en vez de cifras de tienda, y cuenta las actas reales para el tope del plan. Al pausar el servicio desde el Centro, la web y la app del celular muestran «503 · Servicio no disponible» aunque ya estuvieran abiertas: lo revisan al volver a la pantalla, cada pocos minutos y en cuanto el servidor contesta que está en pausa; al reactivarlo, vuelven solas.',
+    interna: true,
+  },
 ]
 
 export const esBase = (content, id) => Array.isArray(content?.devBase) && content.devBase.includes(id)

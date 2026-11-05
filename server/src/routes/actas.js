@@ -15,6 +15,7 @@ import { pdfActa as pdfV1 } from '../pdf/v1.js'
 import { HttpError, hasDevKey, rateLimit } from '../security.js'
 import { readContent } from '../store.js'
 import { firmaDe } from './perfil.js'
+import { veActasDeTodos } from '../acceso.js'
 
 // Actas digitales (novedad «actas-digitales»): llenar los formatos de documents/, finalizarlos con el número SSD-SIGLA-AÑO-# del componente
 // de quien la hace (consecutivo compartido por el componente), exportar el PDF igual al formato oficial y enviarlo por correo
@@ -42,7 +43,11 @@ async function version(req) {
   if (!nueva) return { nueva, ajustes: false, evid: false, F: V1, pdf: pdfV1 }
   const ajustes = dev || novedadAprobada(c, 'actas-ajustes')
   const evid = dev || novedadAprobada(c, 'evidencias')
-  return { nueva, ajustes, evid, F: V2, pdf: (a) => pdfV2(a, { ajustes }) }
+  // «La visita del acta es obligatoria»: no se crea un acta sin su visita
+  const visitaObligatoria = evid && (dev || novedadAprobada(c, 'visita-obligatoria'))
+  // «PDF sin espacios vacíos»: el contenido sigue en la misma hoja en vez de saltar a otra
+  const continuo = dev || novedadAprobada(c, 'actas-pdf-continuo')
+  return { nueva, ajustes, evid, visitaObligatoria, F: V2, pdf: (a) => pdfV2(a, { ajustes, continuo }) }
 }
 
 // la visita que se crea con el acta: qué se hizo y en qué tipo de establecimiento (para el mapa de visitas)
@@ -82,10 +87,13 @@ async function visitaDelActa(req, def, b) {
 /** quiénes firman: en V1, funcionarios y establecimiento (como se aprobó) */
 const gruposDe = (v, def) => (v.nueva ? V2.firmasDe(def) : [{ grupo: 'funcionarios' }, { grupo: 'establecimiento' }])
 
-/** El acta, si quien pide puede verla (la suya; el administrador, todas). */
-async function actaPermitida(req) {
+/**
+ * El acta, si quien pide puede verla: la suya; el administrador, todas; y para solo leerla (abrirla, su PDF), también quien tiene
+ * «Ver actas de todos».
+ */
+async function actaPermitida(req, { lectura = false } = {}) {
   const a = await actaPorId(Number(req.params.id))
-  if (!a || (a.userId !== req.user.id && !esAdmin(req.user))) throw new HttpError(404, 'Esa acta no existe.')
+  if (!a || (a.userId !== req.user.id && !esAdmin(req.user) && !(lectura && (await veActasDeTodos(req))))) throw new HttpError(404, 'Esa acta no existe.')
   return a
 }
 /** …y su formato debe existir en la versión aprobada */
@@ -103,7 +111,7 @@ router.get('/formularios', h(async (req, res) => {
 
 router.get('/', h(async (req, res) => {
   const v = await version(req)
-  const actas = await listarActas({ userId: esAdmin(req.user) ? undefined : req.user.id })
+  const actas = await listarActas({ userId: (await veActasDeTodos(req)) ? undefined : req.user.id })
   const nombres = new Map((await listarUsuarios()).map((u) => [u.id, u.nombre]))
   const fotos = new Map()
   if (v.evid) for (const e of await listarEvidencias(actas.map((a) => a.id))) fotos.set(e.actaId, (fotos.get(e.actaId) ?? 0) + 1)
@@ -162,6 +170,7 @@ router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h
   }
   // «Evidencias de las visitas»: el acta nace con su visita en el mapa (y el municipio de la visita llena la ciudad o el municipio del acta)
   const vi = v.evid ? await visitaDelActa(req, def, req.body) : null
+  if (v.visitaObligatoria && !vi) throw new HttpError(400, 'Marca la visita del acta: tu ubicación y el municipio (o una visita de hoy).', { code: 'SIN_VISITA' })
   if (vi?.municipio) {
     if (def.familia === 'inspeccion') Object.assign(datos, { ciudad: datos.ciudad || vi.municipio, municipio: datos.municipio || vi.municipio })
     else for (const k of ['ciudad', 'municipio']) if (def.secciones?.some((s) => s.campos.some((c) => c.id === k)) && !datos[k]) datos[k] = vi.municipio
@@ -171,7 +180,7 @@ router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h
 }))
 
 router.get('/:id', h(async (req, res) => {
-  const a = await actaPermitida(req)
+  const a = await actaPermitida(req, { lectura: true })
   const v = await version(req)
   formatoDe(v, a)
   const comp = a.componenteId ? await componentePorId(a.componenteId) : null
@@ -228,7 +237,7 @@ router.post('/:id/finalizar', h(async (req, res) => {
 }))
 
 router.get('/:id/pdf', h(async (req, res) => {
-  const a = await actaPermitida(req)
+  const a = await actaPermitida(req, { lectura: true })
   const v = await version(req)
   formatoDe(v, a)
   const pdf = await v.pdf(a)

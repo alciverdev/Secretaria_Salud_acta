@@ -79,7 +79,7 @@ export function casilla(doc, x, y, lado, marcada, alto = lado) {
  * segmentos: [texto] · [valor, true] · [texto, 'b'] (negrita sin raya). Devuelve la «y» de debajo del párrafo.
  * Un valor vacío deja la raya del formato (ancho «blanco»).
  */
-export function parrafoLleno(doc, segmentos, x, y, ancho, { size = 9.5, paso = 17.5, justificar = true, blanco = 60, fuente = 'Helvetica', negrita = 'Helvetica-Bold' } = {}) {
+export function parrafoLleno(doc, segmentos, x, y, ancho, { size = 9.5, paso = 17.5, justificar = true, blanco = 60, fuente = 'Helvetica', negrita = 'Helvetica-Bold', medir: soloMedir = false } = {}) {
   const medir = (t, bold) => doc.font(bold ? negrita : fuente).fontSize(size).widthOfString(t)
   const sp = medir(' ', false)
   const cajas = []
@@ -128,6 +128,8 @@ export function parrafoLleno(doc, segmentos, x, y, ancho, { size = 9.5, paso = 1
     }
   }
   if (actual.length) lineas.push({ cajas: actual, natural, ultima: true })
+  // solo medir: dónde terminaría (para saber si cabe en la hoja antes de dibujarlo)
+  if (soloMedir) return y + lineas.length * paso
   doc.fontSize(size)
   const bajoTexto = doc.currentLineHeight() - 0.5
   const subrayar = (a, b, yy) => doc.moveTo(a, yy + bajoTexto).lineTo(b, yy + bajoTexto).lineWidth(0.5).strokeColor('#000').stroke()

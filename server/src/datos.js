@@ -167,6 +167,32 @@ export async function actualizarUsuario(id, patch) {
   return fila(u)
 }
 
+/** Para el Centro: cuántas actas hay (borradores y finalizadas). */
+export async function contarActas() {
+  const db = await pg()
+  return db ? (await db.query('SELECT COUNT(*)::int AS n FROM app_actas')).rows[0].n : (leer().actas ?? []).length
+}
+
+/** Para el Centro: actas finalizadas y visitas desde una fecha, borradores abiertos y la última acta finalizada. */
+export async function resumenActas(desde) {
+  const db = await pg()
+  if (db) {
+    const r = (await db.query("SELECT COUNT(*) FILTER (WHERE estado = 'finalizada' AND finalizado >= $1)::int AS fin, COUNT(*) FILTER (WHERE estado = 'borrador')::int AS bor FROM app_actas", [desde])).rows[0]
+    const u = (await db.query("SELECT numero, finalizado FROM app_actas WHERE estado = 'finalizada' ORDER BY finalizado DESC NULLS LAST, id DESC LIMIT 1")).rows[0]
+    const vis = (await db.query('SELECT COUNT(*)::int AS n FROM app_visits WHERE at >= $1', [desde])).rows[0].n
+    return { finalizadasMes: r.fin, borradores: r.bor, visitasMes: vis, ultima: u ? { numero: u.numero, en: new Date(u.finalizado).toISOString() } : null }
+  }
+  const d = leer()
+  const actas = d.actas ?? []
+  const fin = actas.filter((a) => a.estado === 'finalizada').sort((a, b) => (a.finalizado < b.finalizado ? 1 : -1))
+  return {
+    finalizadasMes: fin.filter((a) => a.finalizado >= desde).length,
+    borradores: actas.filter((a) => a.estado === 'borrador').length,
+    visitasMes: (d.visits ?? []).filter((v) => v.at >= desde).length,
+    ultima: fin[0] ? { numero: fin[0].numero, en: new Date(fin[0].finalizado).toISOString() } : null,
+  }
+}
+
 export async function contarUsuariosActivos() {
   const db = await pg()
   return db ? (await db.query('SELECT COUNT(*)::int AS n FROM app_users WHERE activo')).rows[0].n : leer().users.filter((u) => u.activo !== false).length

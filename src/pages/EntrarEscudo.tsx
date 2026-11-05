@@ -3,6 +3,7 @@ import { enEntradaAdmin } from '../lib/ruta.ts'
 import { useNovedad } from '../lib/novedad.ts'
 import { useSesion } from '../lib/sesion.tsx'
 import { AvisoAlmacenamiento, EnlacesLegales, SaltarAlContenido } from '../components/Legales.tsx'
+import ActualizarApp from '../components/ActualizarApp.tsx'
 
 const campo = 'min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 outline-none transition focus:border-escudo-verde focus:ring-4 focus:ring-escudo-verde/15'
 
@@ -52,6 +53,7 @@ export default function EntrarEscudo() {
       {/* Formulario */}
       <section className="flex items-center justify-center p-5 md:p-10">
         <form onSubmit={enviar} className={`${ajustes ? 'relative z-10 ' : ''}-mt-14 w-full max-w-sm space-y-5 rounded-3xl bg-white p-6 shadow-xl ring-1 ring-black/5 md:mt-0 md:p-8`}>
+          <ActualizarApp />
           <div>
             {admin && <p className="mb-2 inline-block rounded-full bg-escudo-amarillo px-3 py-1 text-xs font-bold text-escudo-noche">Panel del administrador</p>}
             <h2 className="text-2xl font-extrabold">Bienvenido</h2>

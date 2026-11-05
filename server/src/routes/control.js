@@ -30,7 +30,7 @@ const change = (fn) => async (req, res, next) => {
 router.get('/', async (req, res, next) => {
   try {
     const { name, content } = await readState()
-    res.json({ ...catalog(), project: name ?? '', off: offState(content), novedades: estadoNovedades(content), service: pauseOf(content), limits: await limitsState(content), status: await statusOf() })
+    res.json({ ...catalog(), project: name ?? '', off: offState(content), novedades: estadoNovedades(content), service: pauseOf(content), limits: await limitsState(content), status: await statusOf(content) })
   } catch (err) {
     next(err)
   }

@@ -9,6 +9,8 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   const d = acta.datos ?? {}
   // «Ajustes a las actas»: en el PDF final, lo que quedó vacío (hallazgos, «Cuál» de la medida) se anula con una raya
   const rayar = Boolean(opciones.ajustes) && acta.estado === 'finalizada'
+  // «PDF sin espacios vacíos»: las secciones siguen en la misma hoja; solo se pasa de hoja cuando lo que sigue no cabe
+  const continuo = Boolean(opciones.continuo)
   const raya = (x1, y1, x2, y2) => doc.save().moveTo(x1, y1).lineTo(x2, y2).lineWidth(0.8).strokeColor('#000').stroke().restore()
   const r = d.respuestas ?? {}
   const cal = calificar(def, r)
@@ -342,15 +344,18 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   h.y += 3
 
   // ---- IV. requerimientos ----
-  h.pagina()
-  barra('IV. REQUERIMIENTOS SANITARIOS', 15)
   const req = [def.requerimientoFijo ?? REQUERIMIENTO_FIJO, limpio(d.requerimientos ?? '').trim()].filter(Boolean).join('\n')
   const hReq = h.alto(req, W - 8, { size: 8 }) + 8
+  // el formato pasa aquí a una hoja nueva; sin espacios vacíos, sigue en la misma si cabe
+  if (continuo) necesita(15 + Math.min(hReq, 600))
+  else h.pagina()
+  barra('IV. REQUERIMIENTOS SANITARIOS', 15)
   celda(L, h.y, W, hReq)
   txt(req, L + 4, h.y + 4, W - 8, { size: 8 })
   h.y += hReq
 
   // ---- V. medida sanitaria ----
+  if (continuo) necesita(31)
   barra(def.medidaTitulo ?? 'V. APLICACIÓN DE MEDIDA SANITARIA DE SEGURIDAD', 15)
   celda(L, h.y, 30, 16)
   txt('Si', L + 2, h.y + 5, 16, { size: 8, align: 'center' })
@@ -365,16 +370,19 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   h.y += 16
 
   // ---- VI. observaciones ----
+  const ALTO = 27
+  // tres renglones de 27 pt como en el formato (o más si el texto es largo); sin espacios vacíos, solo los que hacen falta
+  const renglonesObs = (texto) => Math.max(continuo ? 1 : 3, Math.ceil((h.alto(limpio(texto ?? '').trim(), W - 10, { size: 8 }) + 10) / ALTO))
+  if (continuo) necesita(15 + 14 + renglonesObs(d.observacionesAutoridad) * ALTO)
   barra('VI. OBSERVACIONES', 15)
   const [obsAut, obsEst] = def.observaciones ?? ['Por parte de la autoridad sanitaria:', 'Por parte del establecimiento:']
   const obs = (titulo, texto) => {
+    const n = renglonesObs(texto)
+    if (continuo) necesita(14 + n * ALTO)
     celda(L, h.y, W, 14, { fill: GRIS })
     txt(titulo, L + 3, h.y + 3.5, W - 6, { size: 8, bold: true })
     h.y += 14
     const t = limpio(texto ?? '').trim()
-    // tres renglones de 27 pt como en el formato (o más si el texto es largo)
-    const ALTO = 27
-    const n = Math.max(3, Math.ceil((h.alto(t, W - 10, { size: 8 }) + 10) / ALTO))
     for (let i = 0; i < n; i++) celda(L, h.y + i * ALTO, W, ALTO)
     if (t) txt(t, L + 5, h.y + 5, W - 10, { size: 8 })
     h.y += n * ALTO
@@ -383,7 +391,8 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   obs(obsEst, d.observacionesEstablecimiento)
 
   // ---- VII. notificación ----
-  necesita(330)
+  // la constancia y cada grupo de firmas no se parten; sin espacios vacíos ya no tienen que ir todos juntos en una hoja
+  necesita(continuo ? 105 : 330)
   barra(def.notificacionTitulo ?? 'VII. NOTIFICACION DEL ACTA', 15)
   const fn = fechaPartes(acta.finalizadoEn ?? d.fecha)
   // como en el formato: la constancia con sus espacios llenos (subrayados), una línea en blanco, la copia, otra línea en blanco y la NOTA
@@ -399,6 +408,7 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   h.y = yP + 9.6 + 9
   celda(L, inicio, W, h.y - inicio)
   const firmas = (titulo, personas, conInstitucion) => {
+    if (continuo) necesita(14 + 30 + 23 * (conInstitucion ? 4 : 3))
     celda(L, h.y, W, 14, { fill: GRIS })
     txt(titulo, L + 3, h.y + 3.5, W - 6, { size: 7.5, bold: true })
     h.y += 14

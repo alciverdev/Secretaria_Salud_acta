@@ -61,8 +61,10 @@ function firmasDosColumnas(h, personas, filas, { x1, x2, wEt, wRaya, paso = 15, 
 // ======================================================================================================
 // ACTA DE APLICACIÓN DE MEDIDA SANITARIA DE SEGURIDAD (oficio)
 // ======================================================================================================
-export function pdfMedidaAplicacion(acta, def) {
+export function pdfMedidaAplicacion(acta, def, opciones = {}) {
   const d = acta.datos ?? {}
+  // «PDF sin espacios vacíos»: sin saltos de hoja fijos ni renglones de más; cada párrafo pasa de hoja solo si no cabe
+  const continuo = Boolean(opciones.continuo)
   const doc = nuevoDoc([612, 936])
   const encabezado = (h) => {
     cabecera(h, {
@@ -76,6 +78,11 @@ export function pdfMedidaAplicacion(acta, def) {
   const { L, W } = h
   const P = { size: 11, paso: 12.65 }
   const negrita = (t, y, { centro = false } = {}) => h.txt(t, L, y, W, { size: 11, bold: true, align: centro ? 'center' : 'left' })
+  /** Un párrafo con sus espacios llenos; sin espacios vacíos, antes de dibujarlo se mira si cabe en la hoja. */
+  const parr = (segs, despues = 0, antes = 0) => {
+    if (continuo) h.necesita(antes + parrafoLleno(doc, segs, L, 0, W, { ...P, medir: true }))
+    h.y = parrafoLleno(doc, segs, L, h.y + antes, W, P) + despues
+  }
 
   // número y a quién se aplica
   h.y = 118
@@ -92,7 +99,7 @@ export function pdfMedidaAplicacion(acta, def) {
     [d.funcionarios, 1], [', identificados como abajo aparece, en el establecimiento'], [d.establecimientoVisitado || d.establecimiento, 1], ['NIT'], [d.nit, 1], [' ubicado en '], [d.direccion, 1],
     [', teléfono: '], [d.telefono, 1], [' con el fin de'], [d.fin, 1], ['\n'],
   ], L, 220, W, P)
-  h.y = rayas(h, '', 3, { paso: 12.7, primera: h.y })
+  if (!continuo) h.y = rayas(h, '', 3, { paso: 12.7, primera: h.y })
   h.y = parrafoLleno(doc, [
     ['La visita fue atendida por el señor (a) '], [d.atendido, 1], [' identificado(a) con C.C Número'], [d.atendidoCc, 1], [' de '], [d.atendidoCcDe, 1], [' en calidad de '], [d.atendidoCalidad, 1],
   ], L, h.y + 4, W, P)
@@ -107,20 +114,26 @@ export function pdfMedidaAplicacion(acta, def) {
     h.y += 9.5
     rayas(h, texto, minimo, P)
   }
-  seccion('OBJETIVOS:', d.objetivos, 4, 30)
-  seccion('DESCRIPCIÓN FÍSICA DEL ESTABLECIMIENTO:', d.descripcion, 4)
-  seccion('SITUACIÓN SANITARIA ENCONTRADA:', d.situacion, 12)
+  seccion('OBJETIVOS:', d.objetivos, continuo ? 1 : 4, 30)
+  seccion('DESCRIPCIÓN FÍSICA DEL ESTABLECIMIENTO:', d.descripcion, continuo ? 1 : 4)
+  seccion('SITUACIÓN SANITARIA ENCONTRADA:', d.situacion, continuo ? 1 : 12)
   h.y += 32
   h.necesita(60)
   h.y = parrafoLleno(doc, [['Se hace toma de muestras   Si'], [d.muestras === 'SI' ? 'X' : '', true], ['No'], [d.muestras === 'NO' ? 'X' : '', true], [', en caso afirmativo relacione el número del acta de toma de muestras '], [d.muestras === 'SI' ? d.muestrasActa : '', true]], L, h.y, W, { ...P, blanco: 28 })
   h.y += 12
   h.y = parrafoLleno(doc, [['Constancia de contra muestras Si'], [d.contramuestras === 'SI' ? 'X' : '', true], [' No'], [d.contramuestras === 'NO' ? 'X' : '', true], [' a cargo de '], [d.contramuestras === 'SI' ? d.contramuestrasCargo : '', true], ['en calidad de'], [d.contramuestras === 'SI' ? d.contramuestrasCalidad : '', true]], L, h.y, W, { ...P, blanco: 28 })
 
-  // ---- hoja 2: vistos y considerandos ----
-  h.pagina()
-  h.y = 120
+  // ---- hoja 2: vistos y considerandos (sin espacios vacíos, siguen en la misma hoja si caben) ----
+  if (continuo) {
+    h.y += 34
+    h.necesita(26 + 4 * P.paso)
+  } else {
+    h.pagina()
+    h.y = 120
+  }
   negrita('VISTOS:', h.y, { centro: true })
-  h.y = parrafoLleno(doc, [['Teniendo en cuenta la descripción de los hechos citados en el acápite de objetivo y situación encontrada, se establece la obligatoriedad de tomar una decisión sanitaria, en aras de salvaguardar la salud pública.']], L, h.y + 26, W, P)
+  parr([['Teniendo en cuenta la descripción de los hechos citados en el acápite de objetivo y situación encontrada, se establece la obligatoriedad de tomar una decisión sanitaria, en aras de salvaguardar la salud pública.']], 0, 26)
+  if (continuo) h.necesita(38 + 5 * P.paso)
   negrita('CONSIDERANDOS:', h.y + 12, { centro: true })
   h.y += 38
   for (const t of [
@@ -128,30 +141,37 @@ export function pdfMedidaAplicacion(acta, def) {
     'Que de acuerdo a la Ley 715 de 2001, en el artículo 43.3.8. Le corresponde a los Departamentos en salud Publica ejercer acciones de inspección, vigilancia y control de los factores de riesgo del ambiente que afectan la salud humana, y de control de vectores y zoonosis de competencia del sector salud, en coordinación con las autoridades ambientales, en los corregimientos departamentales y en los municipios de categorías 4a, 5a y 6a de su jurisdicción.',
     'El artículo 33 de la Resolución 1229 de 2013 establece que las medidas sanitarias aplicables al modelo de inspección, vigilancia y control sanitario serán las establecidas en la Ley 09 de 1979, el Decreto 3518 de 2006 y las normas que los modifiques, adiciones o sustituyan.',
   ])
-    h.y = parrafoLleno(doc, [[t]], L, h.y, W, P) + 12.7
-  h.y = parrafoLleno(doc, [['Que para esta visita de inspección, control y vigilancia, se ha delegado a los funcionarios, '], [d.delegados, 1], [' de la ETS de'], [d.etsDe, 1], [', pudiendo ser acompañados por los contratistas (profesionales o técnicos) '], [d.contratistas, 1]], L, h.y, W, P) + 12.7
-  h.y = parrafoLleno(doc, [['Que en cumplimiento al objeto contractual desarrollan y apoyan las actividades de '], [d.actividades, 1]], L, h.y, W, P) + 12.7
-  h.y = parrafoLleno(doc, [['Que de conformidad con la situación sanitaria'], [d.situacionConformidad, 1], [' encontrada en'], [d.encontradaEn, 1], [' se hace necesario aplicar la Medida Sanitaria de Seguridad consistente en'], [d.medida, 1]], L, h.y, W, P)
+    parr([[t]], 12.7)
+  parr([['Que para esta visita de inspección, control y vigilancia, se ha delegado a los funcionarios, '], [d.delegados, 1], [' de la ETS de'], [d.etsDe, 1], [', pudiendo ser acompañados por los contratistas (profesionales o técnicos) '], [d.contratistas, 1]], 12.7)
+  parr([['Que en cumplimiento al objeto contractual desarrollan y apoyan las actividades de '], [d.actividades, 1]], 12.7)
+  parr([['Que de conformidad con la situación sanitaria'], [d.situacionConformidad, 1], [' encontrada en'], [d.encontradaEn, 1], [' se hace necesario aplicar la Medida Sanitaria de Seguridad consistente en'], [d.medida, 1]])
+  if (continuo) h.necesita(30)
   h.txt('Por', L, h.y, 20, { size: 11 })
-  // «Por …»: 75 renglones en el formato (18 en esta hoja y una hoja entera)
-  rayas(h, d.porque, 75, { ...P, primera: h.y + 9.5, x: L })
+  // «Por …»: 75 renglones en el formato (18 en esta hoja y una hoja entera); sin espacios vacíos, los que lleve el texto
+  rayas(h, d.porque, continuo ? 1 : 75, { ...P, primera: h.y + 9.5, x: L })
 
-  // ---- hoja 4: conceptúan, resuelven y firmas ----
-  h.pagina()
-  h.y = 120
-  h.y = parrafoLleno(doc, [['Que los siguientes funcionarios / contratistas (profesionales o técnicos) '], [d.conceptuan, 1], [', conceptúan favorablemente sobre la viabilidad de aplicar la medida sanitaria en cita.']], L, h.y, W, P) + 12.7
-  h.y = parrafoLleno(doc, [['Que en mérito de lo anterior, los funcionarios que asisten a la presente diligencia,']], L, h.y, W, P) + 22
+  // ---- hoja 4: conceptúan, resuelven y firmas (sin espacios vacíos, siguen en la misma hoja si caben) ----
+  if (continuo) h.y += 24
+  else {
+    h.pagina()
+    h.y = 120
+  }
+  parr([['Que los siguientes funcionarios / contratistas (profesionales o técnicos) '], [d.conceptuan, 1], [', conceptúan favorablemente sobre la viabilidad de aplicar la medida sanitaria en cita.']], 12.7)
+  parr([['Que en mérito de lo anterior, los funcionarios que asisten a la presente diligencia,']], 22)
+  if (continuo) h.necesita(38 + 4 * P.paso)
   negrita('RESUELVEN:', h.y, { centro: true })
   h.y += 38
-  h.y = parrafoLleno(doc, [['PRIMERO. ', 'b'], ['Aplicar la medida sanitaria de seguridad consistente en'], [d.primero || d.medida, 1], [' de conformidad con lo expuesto en la parte considerativa de esta decisión, medida que tendrá carácter preventivo, se aplicará sin perjuicio de las sanciones a que haya lugar y se levantará cuando se compruebe que ha desaparecido las causas que la originaron.']], L, h.y, W, P) + 12.7
-  h.y = parrafoLleno(doc, [['SEGUNDO. ', 'b'], ['Contra la presente decisión no procede recurso alguno.']], L, h.y, W, P) + 12.7
-  h.y = parrafoLleno(doc, [['TERCERO. ', 'b'], ['Copia íntegra de este acto se entregará a la persona que atiende la diligencia de visita.']], L, h.y, W, P) + 22
+  parr([['PRIMERO. ', 'b'], ['Aplicar la medida sanitaria de seguridad consistente en'], [d.primero || d.medida, 1], [' de conformidad con lo expuesto en la parte considerativa de esta decisión, medida que tendrá carácter preventivo, se aplicará sin perjuicio de las sanciones a que haya lugar y se levantará cuando se compruebe que ha desaparecido las causas que la originaron.']], 12.7)
+  parr([['SEGUNDO. ', 'b'], ['Contra la presente decisión no procede recurso alguno.']], 12.7)
+  parr([['TERCERO. ', 'b'], ['Copia íntegra de este acto se entregará a la persona que atiende la diligencia de visita.']], 22)
+  if (continuo) h.necesita(26 + 26 + 4 * 15 + 10)
   negrita('CÚMPLASE', h.y, { centro: true })
   h.y += 26
   negrita('Funcionarios / Contratistas (profesionales o técnicos)', h.y)
   const filas = [['Nombre', 'nombre'], ['Firma', 'firma'], ['C.C.', 'documento'], ['Cargo', 'cargo']]
   h.y = firmasDosColumnas(h, d.firmas?.funcionarios ?? [], filas, { x1: L, x2: L + 275, wEt: 62, wRaya: 208, y: h.y + 26 })
   h.y += 26
+  if (continuo) h.necesita(36 + 4 * 15 + 10)
   negrita('Quienes atienden la diligencia.', h.y)
   firmasDosColumnas(h, d.firmas?.establecimiento ?? [], filas, { x1: L, x2: L + 275, wEt: 62, wRaya: 208, y: h.y + 36 })
   return terminar(doc)
@@ -205,8 +225,10 @@ export function pdfMedidaLevantamiento(acta, def) {
 // ======================================================================================================
 // FORMATO ANEXO ACTA DE CONGELAMIENTO (carta horizontal)
 // ======================================================================================================
-export function pdfCongelamiento(acta, def) {
+export function pdfCongelamiento(acta, def, opciones = {}) {
   const d = acta.datos ?? {}
+  // «PDF sin espacios vacíos»: solo los productos escritos y todo seguido, sin hojas a medio llenar
+  const continuo = Boolean(opciones.continuo)
   const doc = nuevoDoc('LETTER', 'landscape')
   const encabezado = (h) => {
     cabecera(h, {
@@ -237,7 +259,7 @@ export function pdfCongelamiento(acta, def) {
     h.y += 21
   }
   const productos = Array.isArray(d.productos) ? d.productos.filter((p) => p && Object.values(p).some((x) => String(x ?? '').trim())) : []
-  const n = Math.max(8, productos.length)
+  const n = continuo ? Math.max(1, productos.length) : Math.max(8, productos.length)
   h.y = 260
   cabeceraTabla()
   const filaProducto = (p) => {
@@ -254,30 +276,56 @@ export function pdfCongelamiento(acta, def) {
     if (p.motivo) h.txt(p.motivo, L + 48, h.y + 3, W - 54, { size: 9, h: 27, valign: 'center' })
     h.y += 32
   }
-  for (let i = 0; i < n; i++) {
-    const p = productos[i] ?? {}
-    if (i > 0 && i !== 5) filaMotivo(productos[i - 1] ?? {})
-    if (i === 5 || h.y + 47 > h.FIN) {
-      // el formato pasa a la segunda hoja después del 5.º producto, con la cabecera de la tabla y su motivo
-      h.pagina()
-      cabeceraTabla()
-      filaMotivo(productos[i - 1] ?? {})
+  if (continuo) {
+    // cada producto con su motivo; si no caben juntos, pasan a la hoja siguiente con la cabecera de la tabla
+    for (let i = 0; i < n; i++) {
+      const p = productos[i] ?? {}
+      if (h.y + 15.6 + 32 > h.FIN) {
+        h.pagina()
+        cabeceraTabla()
+      }
+      filaProducto(p)
+      filaMotivo(p)
     }
-    filaProducto(p)
+  } else {
+    for (let i = 0; i < n; i++) {
+      const p = productos[i] ?? {}
+      if (i > 0 && i !== 5) filaMotivo(productos[i - 1] ?? {})
+      if (i === 5 || h.y + 47 > h.FIN) {
+        // el formato pasa a la segunda hoja después del 5.º producto, con la cabecera de la tabla y su motivo
+        h.pagina()
+        cabeceraTabla()
+        filaMotivo(productos[i - 1] ?? {})
+      }
+      filaProducto(p)
+    }
+    filaMotivo(productos[n - 1] ?? {})
   }
-  filaMotivo(productos[n - 1] ?? {})
+  const NOTA = 'NOTA: En caso que los productos en congelamiento no procedan de fábricas de alimentos, diligenciar únicamente los espacios correspondientes a nombre del producto, cantidad y motivo o causal de destrucción.'
+  if (continuo) h.necesita(26 + 51 + h.alto(NOTA, W, { size: 10, bold: true }))
   h.celda(L, h.y, W, 26)
   h.txt(`PESO TOTAL DEL CONGELAMIENTO: ${limpio(d.pesoTotal ?? '')}`, L + 3, h.y + 9, W - 6, { size: 10, bold: true })
   h.y += 26
   h.txt('RS: Registro Sanitario       PS: Permiso Sanitario    NS: Notificación Sanitaria', L, h.y + 23, W, { size: 10, bold: true })
-  h.txt('NOTA: En caso que los productos en congelamiento no procedan de fábricas de alimentos, diligenciar únicamente los espacios correspondientes a nombre del producto, cantidad y motivo o causal de destrucción.', L, h.y + 51, W, { size: 10, bold: true, align: 'justify' })
+  h.txt(NOTA, L, h.y + 51, W, { size: 10, bold: true, align: 'justify' })
 
   // ---- hoja 3: responsable, notificación y firmas ----
-  h.pagina()
   const J = { size: 11, paso: 19, fuente: 'Helvetica-Bold', negrita: 'Helvetica-Bold' }
-  parrafoLleno(doc, [['Los productos se guardan bajo la absoluta responsabilidad de: '], [d.responsable, 1], [' en calidad de '], [d.responsableCalidad, 1], [' del establecimiento en mención y solo serán utilizados cuando se notifique expresamente por la autoridad competente.']], L, 155, W, { ...J, blanco: 200 })
-  parrafoLleno(doc, [['Se le notifica al propietario de los productos congelados que el término de la medida sanitaria de congelamiento es de sesenta (60) días calendario improrrogables o fecha inferior a la fecha de vencimiento.']], L, 243, W, J)
-  h.y = 282
+  const responsable = [['Los productos se guardan bajo la absoluta responsabilidad de: '], [d.responsable, 1], [' en calidad de '], [d.responsableCalidad, 1], [' del establecimiento en mención y solo serán utilizados cuando se notifique expresamente por la autoridad competente.']]
+  const notifica = [['Se le notifica al propietario de los productos congelados que el término de la medida sanitaria de congelamiento es de sesenta (60) días calendario improrrogables o fecha inferior a la fecha de vencimiento.']]
+  if (continuo) {
+    // sigue debajo de la nota si cabe todo junto (responsable, notificación y firmas); si no, en la hoja siguiente
+    h.y += 51 + h.alto(NOTA, W, { size: 10, bold: true }) + 24
+    const alto = parrafoLleno(doc, responsable, L, 0, W, { ...J, blanco: 200, medir: true }) + 12 + parrafoLleno(doc, notifica, L, 0, W, { ...J, medir: true }) + 92
+    h.necesita(alto)
+    const y1 = parrafoLleno(doc, responsable, L, h.y, W, { ...J, blanco: 200 })
+    h.y = parrafoLleno(doc, notifica, L, y1 + 12, W, J)
+  } else {
+    h.pagina()
+    parrafoLleno(doc, responsable, L, 155, W, { ...J, blanco: 200 })
+    parrafoLleno(doc, notifica, L, 243, W, J)
+    h.y = 282
+  }
   const firmaLinea = (et, p, y) => {
     doc.font('Helvetica-Bold').fontSize(11)
     const w = doc.widthOfString(et)

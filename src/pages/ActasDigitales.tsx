@@ -41,6 +41,8 @@ const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
   // «Evidencias de las visitas»: después del formato se marca la visita (ubicación y municipio)
   const conVisita = useNovedad('evidencias')
+  // «La visita del acta es obligatoria»: sin «Ahora no (la marco después)»
+  const obligatoria = useNovedad('visita-obligatoria')
   // «Listas paginadas en una sola columna»
   const paginadas = usePaginadas()
   const [formatos, setFormatos] = useState<Formato[]>([])
@@ -79,7 +81,7 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
           Formato: <strong>{elegido.corto}</strong> ·{' '}
           <button type="button" onClick={() => setElegido(null)} className="min-h-11 text-sky-800 underline">cambiar</button>
         </p>
-        <MarcarVisita ocupado={Boolean(creando)} error={error} alListo={(v) => crear(elegido, v)} alOmitir={() => crear(elegido)} alCerrar={alCerrar} />
+        <MarcarVisita ocupado={Boolean(creando)} error={error} alListo={(v) => crear(elegido, v)} alOmitir={obligatoria ? undefined : () => crear(elegido)} alCerrar={alCerrar} />
       </div>
     )
 
@@ -128,6 +130,9 @@ export default function ActasDigitales() {
   const { usuario } = useSesion()
   // «Eliminar borradores»: con el permiso, y confirmando dos veces
   const puedeBorrar = useNovedad('actas-borrar-borradores') && puede(usuario, 'actas.borrar')
+  // «Ver las actas de todo el equipo»: quien las ve todas filtra por persona
+  const veTodas = useNovedad('actas-ver-todas') && puede(usuario, 'actas.todas')
+  const [persona, setPersona] = useState('')
   const [actas, setActas] = useState<Resumen[]>([])
   const [error, setError] = useState('')
   const [elegir, setElegir] = useState(false)
@@ -154,7 +159,8 @@ export default function ActasDigitales() {
     }
   }
 
-  const visibles = actas.filter((a) => filtro === 'todas' || a.estado === filtro)
+  const personas = veTodas ? [...new Set(actas.map((a) => a.autor).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'es')) : []
+  const visibles = actas.filter((a) => (filtro === 'todas' || a.estado === filtro) && (!persona || a.autor === persona))
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -174,9 +180,17 @@ export default function ActasDigitales() {
             {f === 'todas' ? 'Todas' : f === 'borrador' ? 'Borradores' : 'Finalizadas'}
           </button>
         ))}
+        {veTodas && personas.length > 1 && (
+          <select aria-label="Persona" value={persona} onChange={(e) => setPersona(e.target.value)} className="min-h-11 w-full min-w-0 rounded-full border border-slate-300 bg-white px-4 text-sm sm:w-auto sm:max-w-xs">
+            <option value="">Todas las personas</option>
+            {personas.map((p) => (
+              <option key={p}>{p}</option>
+            ))}
+          </select>
+        )}
       </div>
       <div data-guia="actas-lista">
-        <Paginado items={visibles} reinicio={filtro} etiqueta="actas">
+        <Paginado items={visibles} reinicio={`${filtro}|${persona}`} etiqueta="actas">
           {(pagina) => (
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
               {!visibles.length && <li className="p-4 text-slate-600">{actas.length ? 'No hay actas con ese filtro.' : 'Todavía no hay actas. Toca «+ Nueva acta» para empezar.'}</li>}

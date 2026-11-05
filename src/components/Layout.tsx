@@ -4,6 +4,7 @@ import { useSesion } from '../lib/sesion.tsx'
 import Campana from './Campana.tsx'
 import DescargarApk from './DescargarApk.tsx'
 import { AvisoAlmacenamiento, SaltarAlContenido } from './Legales.tsx'
+import ActualizarApp from './ActualizarApp.tsx'
 
 export interface ItemMenu {
   ruta: string
@@ -48,6 +49,7 @@ export default function Layout({ items, ruta, children }: { items: ItemMenu[]; r
         <DescargarApk className="mx-4 mt-4 md:hidden" />
 
         <main id="contenido" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 pb-24 outline-none sm:px-6 sm:py-6 md:pb-6">
+          <ActualizarApp className="mb-4" />
           <AvisoAlmacenamiento className="mb-4" />
           <AvisoNovedades />
           {children}
