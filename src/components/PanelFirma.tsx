@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { useEscape } from '../lib/teclado.ts'
 
 /**
  * Firma: dibujada con el dedo (o el mouse) en pantalla, o cargada como imagen. Entrega un PNG (data URL) con fondo transparente.
  * Se usa en «Mi firma» (Ajustes) y en las firmas de cada acta.
  */
 export default function PanelFirma({ alGuardar, alCerrar, titulo = 'Firma' }: { alGuardar: (png: string) => void; alCerrar: () => void; titulo?: string }) {
+  // «App accesible»: se cierra con Esc
+  useEscape(true, alCerrar)
   const lienzo = useRef<HTMLCanvasElement>(null)
   const dibujando = useRef(false)
   const [vacio, setVacio] = useState(true)

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useEscape } from '../lib/teclado.ts'
 import { ESTADOS } from '../../shared/identidad.js'
 import { api, archivoLocal } from '../lib/api.ts'
 
@@ -31,6 +32,8 @@ const parecido = (d: number | null, umbral: number) => (d == null ? 'Sin compara
 
 /** Revisión del administrador: cara de la cédula y foto lado a lado, el PDF, y aprobar o rechazar con motivo. */
 export default function RevisionIdentidad({ id, alCerrar }: { id: number; alCerrar: (cambio: boolean) => void }) {
+  // «App accesible»: se cierra con Esc
+  useEscape(true, () => alCerrar(false))
   const [d, setD] = useState<Detalle | null>(null)
   const [imgs, setImgs] = useState<{ cara: string | null; foto: string | null }>({ cara: null, foto: null })
   const [motivo, setMotivo] = useState('')

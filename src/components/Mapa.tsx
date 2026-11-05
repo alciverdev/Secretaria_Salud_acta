@@ -1,6 +1,7 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useEffect, useRef } from 'react'
+import { useNovedad } from '../lib/novedad.ts'
 
 // Mapa con OpenStreetMap (sin llave ni costo). Otra fuente de mapas: VITE_TILES_URL al construir (p. ej. un proveedor pagado para mucho uso).
 const TILES = import.meta.env.VITE_TILES_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
@@ -62,6 +63,10 @@ export default function Mapa({ puntos, marcado, onMarcar, yo, centrarEnMi, alfil
   const marcadores = useRef(new Map<number | string, L.Marker | L.CircleMarker>())
   const centrado = useRef(false)
   const marcar = useRef(onMarcar)
+  // «Créditos y licencias»: el crédito de OpenStreetMap completo y con su enlace; «App accesible»: el mapa con nombre
+  const credito = useNovedad('legal-licencias')
+  const accesible = useNovedad('app-accesible')
+  const creditoInicial = useRef(credito)
   useEffect(() => {
     marcar.current = onMarcar
   }, [onMarcar])
@@ -69,7 +74,7 @@ export default function Mapa({ puntos, marcado, onMarcar, yo, centrarEnMi, alfil
   useEffect(() => {
     if (!caja.current) return
     const m = L.map(caja.current, { zoomControl: true }).setView(COLOMBIA, 6)
-    L.tileLayer(TILES, { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(m)
+    L.tileLayer(TILES, { maxZoom: 19, attribution: creditoInicial.current ? '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">colaboradores de OpenStreetMap</a>' : '&copy; OpenStreetMap' }).addTo(m)
     capaPuntos.current = L.layerGroup().addTo(m)
     capaYo.current = L.layerGroup().addTo(m)
     m.on('click', (e: L.LeafletMouseEvent) => marcar.current?.(e.latlng.lat, e.latlng.lng))
@@ -144,5 +149,5 @@ export default function Mapa({ puntos, marcado, onMarcar, yo, centrarEnMi, alfil
       : null
   }, [marcado, alfiler])
 
-  return <div ref={caja} className={`z-0 h-80 w-full overflow-hidden rounded-xl border border-slate-200 md:h-[28rem] ${className}`} />
+  return <div ref={caja} role={accesible ? 'region' : undefined} aria-label={accesible ? 'Mapa' : undefined} className={`z-0 h-80 w-full overflow-hidden rounded-xl border border-slate-200 md:h-[28rem] ${className}`} />
 }

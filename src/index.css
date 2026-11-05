@@ -114,3 +114,26 @@
 [data-diseno='escudo'] .guia-foco {
   outline-color: #ffc000;
 }
+
+/* ===== «App accesible» (novedad «app-accesible»): App pone data-accesible en <html> ===== */
+/* Borde de foco visible en todo lo que se puede tocar: anillo verde oscuro pegado y amarillo afuera (se ve en fondo claro y oscuro). */
+[data-accesible] :focus-visible {
+  outline: 3px solid #ffd800;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #062b19;
+}
+[data-accesible] main:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+/* Si el equipo pide menos movimiento, sin animaciones ni desplazamientos suaves */
+@media (prefers-reduced-motion: reduce) {
+  [data-accesible] *,
+  [data-accesible] *::before,
+  [data-accesible] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

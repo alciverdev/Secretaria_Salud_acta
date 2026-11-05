@@ -61,6 +61,9 @@ export function ensureDatosReady() {
       creado timestamptz NOT NULL DEFAULT now(), UNIQUE (componente_id, nombre))`)
     await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS subcomponente_id int REFERENCES app_subcomponentes(id)')
     await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS subcomponente_id int REFERENCES app_subcomponentes(id)')
+    // cumplimiento: correos dados de baja y pedidos de borrar los datos personales (solo se agrega)
+    await db.query('CREATE TABLE IF NOT EXISTS app_bajas (correo text PRIMARY KEY, creado timestamptz NOT NULL DEFAULT now())')
+    await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS borrado jsonb NOT NULL DEFAULT '{}'")
   })()
   return ready
 }
@@ -95,6 +98,7 @@ const fila = (r) =>
     componenteId: r.componente_id ?? null,
     subcomponenteId: r.subcomponente_id ?? null,
     perfil: r.perfil && typeof r.perfil === 'object' ? r.perfil : {},
+    borrado: r.borrado && typeof r.borrado === 'object' ? r.borrado : {},
   }
 const visita = (r) => r && { id: r.id, userId: r.user_id, nombre: r.nombre, tipo: r.tipo, establecimiento: r.establecimiento || null, nota: r.nota || '', lat: Number(r.lat), lng: Number(r.lng), precision: r.precision == null ? null : Number(r.precision), municipio: r.municipio || null, at: new Date(r.at).toISOString() }
 
@@ -140,11 +144,11 @@ export async function actualizarUsuario(id, patch) {
   // identidadInfo se guarda en la columna identidad_info
   const campos = Object.entries(patch)
     .map(([k, v]) => [k === 'identidadInfo' ? 'identidad_info' : k === 'componenteId' ? 'componente_id' : k === 'subcomponenteId' ? 'subcomponente_id' : k, v])
-    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil'].includes(k) && v !== undefined)
+    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil', 'borrado'].includes(k) && v !== undefined)
   if (!campos.length) return usuarioPorId(id)
   if (db) {
     const sets = campos.map(([k], i) => `${k} = $${i + 2}`)
-    const vals = campos.map(([k, v]) => (k === 'permisos' || k === 'identidad_info' || k === 'perfil' ? JSON.stringify(v) : v))
+    const vals = campos.map(([k, v]) => (k === 'permisos' || k === 'identidad_info' || k === 'perfil' || k === 'borrado' ? JSON.stringify(v) : v))
     try {
       const { rows } = await db.query(`UPDATE app_users SET ${sets.join(', ')}, actualizado = now() WHERE id = $1 RETURNING *`, [id, ...vals])
       return fila(rows[0])
@@ -253,6 +257,38 @@ export async function crearAviso(userId, { titulo, texto = '', ruta = null }) {
   d.seq.avisos = (d.seq.avisos ?? 0) + 1
   d.avisos = [...(d.avisos ?? []), { id: d.seq.avisos, user_id: userId, titulo, texto, ruta, leido_at: null, creado: new Date().toISOString() }]
   escribir(d)
+}
+
+/** Borra los avisos de una persona (al borrar sus datos personales). */
+export async function borrarAvisos(userId) {
+  const db = await pg()
+  if (db) {
+    await db.query('DELETE FROM app_avisos WHERE user_id = $1', [userId])
+    return
+  }
+  const d = leer()
+  d.avisos = (d.avisos ?? []).filter((a) => a.user_id !== userId)
+  escribir(d)
+}
+
+// ---------- correos dados de baja (el enlace «No quiero recibir más correos») ----------
+export async function darDeBaja(correo) {
+  const c = String(correo).trim().toLowerCase()
+  const db = await pg()
+  if (db) {
+    await db.query('INSERT INTO app_bajas (correo) VALUES ($1) ON CONFLICT (correo) DO NOTHING', [c])
+    return
+  }
+  const d = leer()
+  if (!(d.bajas ?? []).some((b) => b.correo === c)) d.bajas = [...(d.bajas ?? []), { correo: c, creado: new Date().toISOString() }]
+  escribir(d)
+}
+
+export async function estaDeBaja(correo) {
+  const c = String(correo).trim().toLowerCase()
+  const db = await pg()
+  if (db) return (await db.query('SELECT 1 FROM app_bajas WHERE correo = $1', [c])).rowCount > 0
+  return (leer().bajas ?? []).some((b) => b.correo === c)
 }
 
 /** A todos los administradores activos. */

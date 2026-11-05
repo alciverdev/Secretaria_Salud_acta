@@ -7,7 +7,8 @@ import { tiene } from '../../../shared/visitas.js'
 import { requireAuth, requireIdentidad } from '../auth.js'
 import { enviarCorreo } from '../correo.js'
 import { NOMBRES_MUNICIPIOS } from '../../../shared/municipios.js'
-import { actaPorId, borrarBorrador, componentePorId, crearActa, crearAviso, crearVisita, finalizarActa, guardarDatosActa, listarActas, listarEvidencias, listarUsuarios, ponerVisitaActa, registrarEnvio, visitaPorId } from '../datos.js'
+import { actaPorId, borrarBorrador, componentePorId, crearActa, crearAviso, crearVisita, estaDeBaja, finalizarActa, guardarDatosActa, listarActas, listarEvidencias, listarUsuarios, ponerVisitaActa, registrarEnvio, visitaPorId } from '../datos.js'
+import { tokenBaja } from './legal.js'
 import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
 import { pdfActa as pdfV2 } from '../pdf/actas.js'
 import { pdfActa as pdfV1 } from '../pdf/v1.js'
@@ -241,6 +242,11 @@ router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3
   if (a.estado !== 'finalizada') throw new HttpError(409, 'Primero finaliza el acta.')
   const para = String(req.body?.para || a.datos.correo || '').trim().toLowerCase()
   if (!CORREO_OK.test(para)) throw new HttpError(400, 'Escribe un correo válido para el establecimiento.')
+  const c = await readContent()
+  // «Correo del acta: aceptación y baja»: solo si quien atiende aceptó recibirla por correo, y nunca a un correo dado de baja
+  const conAceptacion = hasDevKey(req) || novedadAprobada(c, 'correo-acepta-baja')
+  if (conAceptacion && req.body?.acepta !== true) throw new HttpError(400, 'Confirma que quien atiende la visita aceptó recibir el acta por correo.', { code: 'SIN_ACEPTACION' })
+  if (conAceptacion && (await estaDeBaja(para))) throw new HttpError(409, 'Ese correo pidió no recibir más correos de la Secretaría. Entrega el acta impresa.', { code: 'CORREO_DE_BAJA' })
   const v = await version(req)
   const def = formatoDe(v, a)
   const pdf = await v.pdf(a)
@@ -256,8 +262,18 @@ router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3
     asunto = `${ficha ? 'Documento' : 'Acta'} ${a.numero} — Secretaría de Salud Departamental del Cesar`
     texto = `Señores ${establecimiento}:\n\nAdjuntamos ${ficha ? 'el documento' : 'el acta'} ${a.numero} (${def.corto.toLowerCase()}) de la Secretaría de Salud Departamental del Cesar.\n\nFuncionario: ${req.user.nombre}\n\nEste es un correo automático; si tiene preguntas, comuníquese con la Secretaría de Salud.`
   }
-  await enviarCorreo({ para, copia: req.user.email || undefined, asunto, texto, adjuntos: [{ filename: `${a.numero}.pdf`, content: pdf, contentType: 'application/pdf' }] })
-  const envio = { para, en: new Date().toISOString(), por: req.user.id }
+  // al pie: el aviso de privacidad («Política de tratamiento de datos») y la baja con un clic
+  const web = process.env.APP_URL?.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
+  let encabezados
+  if (hasDevKey(req) || novedadAprobada(c, 'legal-privacidad'))
+    texto += `\n\n—\nTratamiento de datos personales: la Secretaría de Salud Departamental del Cesar trata los datos de este documento para ejercer sus funciones de inspección, vigilancia y control sanitario (Ley 1581 de 2012). Conozca sus derechos y cómo ejercerlos: ${web}/#/privacidad`
+  if (conAceptacion) {
+    const t = tokenBaja(para)
+    texto += `\n\nSi no desea recibir más correos de la Secretaría en esta dirección, use este enlace (un clic): ${web}/#/baja?t=${t}`
+    encabezados = { 'List-Unsubscribe': `<${web}/api/legal/baja?t=${t}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+  }
+  await enviarCorreo({ para, copia: req.user.email || undefined, asunto, texto, encabezados, adjuntos: [{ filename: `${a.numero}.pdf`, content: pdf, contentType: 'application/pdf' }] })
+  const envio = { para, en: new Date().toISOString(), por: req.user.id, ...(conAceptacion ? { acepta: true } : {}) }
   await registrarEnvio(a.id, envio)
   res.json({ ok: true, envio })
 }))

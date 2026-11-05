@@ -17,6 +17,8 @@ import EditorActa from './pages/EditorActa.tsx'
 import ActasDigitalesV1, { ElegirFormato as ElegirFormatoV1 } from './pages/v1/ActasDigitales.tsx'
 import EditorActaV1 from './pages/v1/EditorActa.tsx'
 import Evidencias from './pages/Evidencias.tsx'
+import PaginaLegal, { Baja } from './pages/Legal.tsx'
+import { PAGINAS_LEGALES } from '../shared/legal.js'
 import Usuarios from './pages/Usuarios.tsx'
 import ValidarIdentidad from './pages/ValidarIdentidad.tsx'
 import Visitas from './pages/Visitas.tsx'
@@ -118,6 +120,18 @@ export default function App() {
     document.querySelector<HTMLLinkElement>('link[rel=icon]')?.setAttribute('type', ajustes ? 'image/png' : 'image/svg+xml')
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', ajustes ? '#0b4a2a' : '#0369a1')
   }, [ajustes])
+
+  // «App accesible»: foco visible, sin animaciones si el equipo pide menos movimiento (ver index.css)
+  const accesible = novedadAprobada(content, 'app-accesible')
+  useEffect(() => {
+    if (accesible) document.documentElement.dataset.accesible = ''
+    else delete document.documentElement.dataset.accesible
+  }, [accesible])
+
+  // Páginas legales: públicas, se ven con o sin sesión (cada una con su novedad), y la página de baja de los correos.
+  const legal = PAGINAS_LEGALES.find((p) => p.ruta === ruta && novedadAprobada(content, p.novedad))
+  if (legal) return <PaginaLegal ruta={legal.ruta} />
+  if (ruta === '/baja' && novedadAprobada(content, 'correo-acepta-baja')) return <Baja />
 
   // Con «Usuarios y contraseñas» aprobada en el Centro, nada se ve sin entrar.
   if (conAcceso && cargando) return <main className="grid min-h-dvh place-items-center text-slate-500">Cargando…</main>

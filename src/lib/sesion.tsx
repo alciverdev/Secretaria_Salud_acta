@@ -14,6 +14,9 @@ export interface Usuario {
   email?: string | null
   /** validación de identidad: pendiente, correo, cedula, foto, en_revision, verificada, rechazada */
   identidad?: string
+  /** «Eliminación de datos personales»: cuándo lo pidió y cuándo se hizo */
+  borradoPedido?: string | null
+  borradoHecho?: string | null
 }
 
 interface Sesion {

@@ -3,6 +3,7 @@ import { AvisoNovedades, BotonGuia } from '../lib/guia.tsx'
 import { useSesion } from '../lib/sesion.tsx'
 import Campana from './Campana.tsx'
 import DescargarApk from './DescargarApk.tsx'
+import { AvisoAlmacenamiento, SaltarAlContenido } from './Legales.tsx'
 
 export interface ItemMenu {
   ruta: string
@@ -15,6 +16,7 @@ export default function Layout({ items, ruta, children }: { items: ItemMenu[]; r
   const { usuario } = useSesion()
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900 md:flex">
+      <SaltarAlContenido />
       {/* Barra lateral: tablet y escritorio */}
       <aside className="hidden md:flex md:w-56 lg:w-64 shrink-0 flex-col gap-1 border-r border-slate-200 bg-white p-4 pl-safe">
         <h2 className="mb-4 text-lg font-bold text-sky-700">Actas Salud</h2>
@@ -45,7 +47,8 @@ export default function Layout({ items, ruta, children }: { items: ItemMenu[]; r
         {/* En el celular (web) el botón va arriba, porque no hay barra lateral */}
         <DescargarApk className="mx-4 mt-4 md:hidden" />
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 pb-24 sm:px-6 sm:py-6 md:pb-6">
+        <main id="contenido" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 pb-24 outline-none sm:px-6 sm:py-6 md:pb-6">
+          <AvisoAlmacenamiento className="mb-4" />
           <AvisoNovedades />
           {children}
         </main>

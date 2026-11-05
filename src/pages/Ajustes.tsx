@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
 import ModoDesarrollador from '../components/ModoDesarrollador.tsx'
 import MiFirma from '../components/MiFirma.tsx'
-import { novedadAprobada } from '../../shared/control.js'
+import { novedadAprobada, opcionVisible } from '../../shared/control.js'
+import { DatosEntidad, MisDatos, SeccionLegal } from '../components/AjustesLegal.tsx'
 import { api } from '../lib/api.ts'
 import { useControl } from '../lib/control.tsx'
 import { useGuia } from '../lib/guia.tsx'
@@ -18,6 +19,9 @@ export default function Ajustes() {
   const conModoDev = novedadAprobada(content, 'modo-desarrollador')
   // «Mi firma»: la firma y los datos con que se firman las actas
   const conFirma = novedadAprobada(content, 'firma-usuario')
+  // cumplimiento: datos de la entidad (administrador), pedir que borren mis datos y las páginas legales
+  const conEntidad = novedadAprobada(content, 'legal-datos-entidad') && opcionVisible(content, 'entidad')
+  const conBorrado = novedadAprobada(content, 'borrar-mis-datos')
   const [modoDev, setModoDev] = useState(false)
   const toques = useRef<number[]>([])
   const tocarTitulo = () => {
@@ -79,6 +83,10 @@ export default function Ajustes() {
       )}
 
       {usuario && conFirma && <MiFirma />}
+
+      {usuario?.rol === 'admin' && conEntidad && <DatosEntidad />}
+      {usuario && usuario.rol !== 'admin' && conBorrado && <MisDatos />}
+      <SeccionLegal />
 
       {!ajustes && disponibles.length > 0 && (
         <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">

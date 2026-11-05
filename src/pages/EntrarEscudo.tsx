@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { enEntradaAdmin } from '../lib/ruta.ts'
 import { useNovedad } from '../lib/novedad.ts'
 import { useSesion } from '../lib/sesion.tsx'
+import { AvisoAlmacenamiento, EnlacesLegales, SaltarAlContenido } from '../components/Legales.tsx'
 
 const campo = 'min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 outline-none transition focus:border-escudo-verde focus:ring-4 focus:ring-escudo-verde/15'
 
@@ -13,6 +14,8 @@ export default function EntrarEscudo() {
   const ajustes = useNovedad('diseno-ajustes')
   // «Entrada más limpia en el celular»: sin la franja de colores cruzando detrás de la tarjeta; el verde termina en curva
   const limpia = useNovedad('entrada-celular-limpia')
+  // «App accesible»: el botón «Entrar» con contraste suficiente
+  const accesible = useNovedad('app-accesible')
   const [usuario, setUsuario] = useState('')
   const [clave, setClave] = useState('')
   const [ver, setVer] = useState(false)
@@ -33,7 +36,8 @@ export default function EntrarEscudo() {
   }
 
   return (
-    <main className="min-h-dvh bg-escudo-crema-suave text-slate-900 md:grid md:grid-cols-[1.1fr_1fr]">
+    <main id="contenido" tabIndex={-1} className="min-h-dvh bg-escudo-crema-suave text-slate-900 outline-none md:grid md:grid-cols-[1.1fr_1fr]">
+      <SaltarAlContenido />
       {/* El escudo sobre sus rayos */}
       <section className={`relative isolate flex flex-col items-center justify-center overflow-hidden bg-escudo-verde-oscuro px-6 pb-16 pt-10 text-center text-white md:pb-10 ${limpia ? 'rounded-b-[2.5rem] md:rounded-none' : ''}`}>
         <div aria-hidden className="rayos-fuertes girar-lento absolute left-1/2 top-1/2 -z-10 size-[160vmax] -translate-x-1/2 -translate-y-1/2" />
@@ -67,10 +71,12 @@ export default function EntrarEscudo() {
             </span>
           </label>
           {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-escudo-rojo">{error}</p>}
-          <button disabled={enviando} className="min-h-12 w-full rounded-xl bg-escudo-verde font-bold text-white shadow-lg shadow-escudo-verde/25 transition hover:bg-escudo-verde-medio disabled:opacity-60">
+          <button disabled={enviando} className={`min-h-12 w-full rounded-xl font-bold text-white shadow-lg shadow-escudo-verde/25 transition disabled:opacity-60 ${accesible ? 'bg-escudo-verde-medio hover:bg-escudo-verde-oscuro' : 'bg-escudo-verde hover:bg-escudo-verde-medio'}`}>
             {enviando ? 'Entrando…' : 'Entrar'}
           </button>
           <p className="text-center text-xs text-slate-500">¿Olvidaste tu contraseña? Pídele una nueva al administrador.</p>
+          <EnlacesLegales />
+          <AvisoAlmacenamiento className="shadow-none" />
         </form>
       </section>
     </main>

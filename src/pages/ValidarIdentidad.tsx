@@ -73,6 +73,8 @@ function Error({ texto }: { texto: string }) {
 // ---------------- paso 1 ----------------
 function PasoDatos({ alTerminar }: { alTerminar: (e: Estado) => void }) {
   const { renovar } = useSesion()
+  // «Política de tratamiento de datos»: la autorización enlaza la política y declara la mayoría de edad
+  const conPolitica = useNovedad('legal-privacidad')
   const [f, setF] = useState({ cedula: '', cedula2: '', clave: '', clave2: '', email: '', email2: '', acepto: false })
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
@@ -131,7 +133,14 @@ function PasoDatos({ alTerminar }: { alTerminar: (e: Estado) => void }) {
       </fieldset>
       <label className="flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm">
         <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={f.acepto} onChange={(e) => setF({ ...f, acepto: e.target.checked })} />
-        <span>Autorizo a la Secretaría de Salud a tratar mis datos personales, mi cédula y mi foto —datos biométricos, que son sensibles— solo para verificar mi identidad en esta app, según la Ley 1581 de 2012. Sé que no estoy obligado a entregar datos sensibles y que puedo pedir conocerlos, corregirlos o eliminarlos.</span>
+        {conPolitica ? (
+          <span>
+            Declaro que soy mayor de edad y autorizo a la Secretaría de Salud a tratar mis datos personales, mi cédula y mi foto —datos biométricos, que son sensibles— solo para verificar mi identidad en esta app, según la Ley 1581 de 2012 y la{' '}
+            <a href="#/privacidad" target="_blank" rel="noopener" className="font-medium text-sky-800 underline">política de tratamiento de datos</a>. Sé que no estoy obligado a entregar datos sensibles y que puedo pedir conocerlos, corregirlos o eliminarlos.
+          </span>
+        ) : (
+          <span>Autorizo a la Secretaría de Salud a tratar mis datos personales, mi cédula y mi foto —datos biométricos, que son sensibles— solo para verificar mi identidad en esta app, según la Ley 1581 de 2012. Sé que no estoy obligado a entregar datos sensibles y que puedo pedir conocerlos, corregirlos o eliminarlos.</span>
+        )}
       </label>
       <Error texto={error} />
       <button disabled={enviando} className={boton}>{enviando ? 'Guardando…' : 'Guardar y seguir'}</button>

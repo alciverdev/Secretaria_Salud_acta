@@ -1,7 +1,8 @@
+import crypto from 'node:crypto'
 import { Router } from 'express'
 import { PERMISOS } from '../../../shared/visitas.js'
 import { hashClave, publico, requireAuth, requirePerm, USUARIO_OK, validarClave } from '../auth.js'
-import { actualizarUsuario, crearUsuario, listarUsuarios, usuarioPorId } from '../datos.js'
+import { actualizarUsuario, borrarArchivo, borrarAvisos, crearUsuario, listarUsuarios, usuarioPorId } from '../datos.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError } from '../security.js'
 import { assertLimit } from '../service.js'
@@ -23,6 +24,29 @@ const permisosOk = (v) => {
 }
 
 router.get('/', h(async (req, res) => res.json({ usuarios: (await listarUsuarios()).map(publico) })))
+
+// «Eliminación de datos personales»: borra los archivos (cédula, foto, firma), el correo, los datos con que firmaba y sus avisos, y
+// desactiva la cuenta. Se conservan el nombre y las actas y visitas que hizo: son documentos públicos que la Secretaría debe guardar.
+router.post('/:id/borrar-datos', requireNovedad('borrar-mis-datos'), h(async (req, res) => {
+  const u = await usuarioPorId(Number(req.params.id))
+  if (!u) throw new HttpError(404, 'Esa persona no existe.')
+  if (u.rol === 'admin') throw new HttpError(400, 'La cuenta del administrador no se borra.')
+  if (req.body?.confirmo !== true) throw new HttpError(400, 'Confirma que quieres borrar los datos personales de esta persona.')
+  for (const t of ['cedula_pdf', 'cara_cedula', 'foto', 'firma']) await borrarArchivo(u.id, t)
+  await borrarAvisos(u.id)
+  const n = await actualizarUsuario(u.id, {
+    usuario: `borrado-${u.id}`,
+    email: null,
+    hash: await hashClave(crypto.randomBytes(24).toString('base64url')),
+    activo: false,
+    permisos: [],
+    perfil: {},
+    identidad: null,
+    identidadInfo: {},
+    borrado: { ...u.borrado, hecho: new Date().toISOString(), por: req.user.id },
+  })
+  res.json({ usuario: publico(n) })
+}))
 
 router.post('/', h(async (req, res) => {
   const usuario = String(req.body?.usuario ?? '').trim().toLowerCase()

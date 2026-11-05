@@ -14,6 +14,8 @@ import componentesRoutes from './routes/componentes.js'
 import perfilRoutes from './routes/perfil.js'
 import actasRoutes from './routes/actas.js'
 import evidenciasRoutes from './routes/evidencias.js'
+import legalRoutes from './routes/legal.js'
+import misDatosRoutes from './routes/misdatos.js'
 import visitasRoutes from './routes/visitas.js'
 import { asegurarAdmin } from './auth.js'
 import { ensureDatosReady } from './datos.js'
@@ -49,6 +51,8 @@ app.use('/api/componentes', componentesRoutes)
 app.use('/api/perfil', perfilRoutes)
 app.use('/api/actas', actasRoutes)
 app.use('/api/evidencias', evidenciasRoutes)
+app.use('/api/legal', legalRoutes)
+app.use('/api/mis-datos', misDatosRoutes)
 app.use('/api/visitas', visitasRoutes)
 
 // Descarga directa de la app móvil (APK) por internet: archivos de la carpeta server/descargas (o DESCARGAS_DIR). Solo .apk/.aab con nombre simple.

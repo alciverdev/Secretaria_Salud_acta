@@ -5,6 +5,7 @@ import { useMiFoto } from '../lib/miFoto.ts'
 import { useNovedad } from '../lib/novedad.ts'
 import { useSesion } from '../lib/sesion.tsx'
 import Campana from './Campana.tsx'
+import { AvisoAlmacenamiento, SaltarAlContenido } from './Legales.tsx'
 import DescargarApk from './DescargarApk.tsx'
 import type { ItemMenu } from './Layout.tsx'
 
@@ -140,8 +141,11 @@ function MenuCelular({ items, ruta }: { items: ItemEscudo[]; ruta: string }) {
 export default function LayoutEscudo({ items, ruta, children }: { items: ItemEscudo[]; ruta: string; children: ReactNode }) {
   const abajo = items.filter((i) => i.grupo !== 'admin')
   const lineas = useNovedad('diseno-ajustes')
+  // «App accesible»: los títulos del menú con contraste suficiente (WCAG AA)
+  const accesible = useNovedad('app-accesible')
   return (
     <div className="min-h-dvh text-slate-900 md:flex">
+      <SaltarAlContenido />
       {/* Escritorio y tableta: barra lateral verde con el escudo */}
       <aside className="sticky top-0 hidden h-dvh w-72 shrink-0 flex-col overflow-y-auto bg-escudo-verde-oscuro text-white md:flex pl-safe">
         <div className="rayos relative overflow-hidden px-5 pb-5 pt-6">
@@ -162,7 +166,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
             if (!del.length) return null
             return (
               <div key={g.id}>
-                {g.titulo && <p className="mb-1 px-3 text-[0.7rem] font-semibold uppercase tracking-[0.16em] text-white/50">{g.titulo}</p>}
+                {g.titulo && <p className={`mb-1 px-3 text-[0.7rem] font-semibold uppercase tracking-[0.16em] ${accesible ? 'text-white/80' : 'text-white/50'}`}>{g.titulo}</p>}
                 {del.map((i) => (
                   <a
                     key={i.ruta}
@@ -205,7 +209,8 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
           <Campana className="text-escudo-verde-oscuro" />
         </div>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-28 sm:px-8 sm:py-8 md:pb-10">
+        <main id="contenido" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-28 outline-none sm:px-8 sm:py-8 md:pb-10">
+          <AvisoAlmacenamiento className="mb-5" />
           <AvisoNovedades />
           {children}
         </main>

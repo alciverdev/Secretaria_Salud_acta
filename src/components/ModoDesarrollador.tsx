@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useEscape } from '../lib/teclado.ts'
 import { api } from '../lib/api.ts'
 
 // Modo desarrollador (novedad interna «modo-desarrollador»): se abre tocando 4 veces el título de Ajustes y pide la clave del
@@ -24,6 +25,8 @@ const leerClave = () => {
 const campo = 'min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3'
 
 export default function ModoDesarrollador({ alCerrar }: { alCerrar: () => void }) {
+  // «App accesible»: se cierra con Esc
+  useEscape(true, alCerrar)
   const [clave, setClave] = useState(leerClave)
   const [entrado, setEntrado] = useState(false)
   const [f, setF] = useState({ host: '', port: 587, user: '', from: '', pass: '' })

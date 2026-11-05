@@ -24,6 +24,8 @@ export default function DescargarApk({ className = '', icono }: { className?: st
   const nativa = Capacitor.isNativePlatform()
   // «App publicada junto con la web»: se usa la que viaja con la web; sin la novedad, la del servidor (como antes)
   const conLaWeb = novedadAprobada(content, 'apk-con-la-web')
+  // «App accesible»: el texto pequeño con color propio (no con transparencia), para que se lea bien
+  const accesible = novedadAprobada(content, 'app-accesible')
   useEffect(() => {
     if (nativa || !conLaWeb) return
     let vivo = true
@@ -41,7 +43,7 @@ export default function DescargarApk({ className = '', icono }: { className?: st
       {icono ?? <span aria-hidden>📲</span>}
       <span>
         Descargar app
-        <span className="block text-xs font-normal opacity-80">Android · {mb} MB</span>
+        <span className={`block text-xs font-normal ${accesible ? 'text-white/90' : 'opacity-80'}`}>Android · {mb} MB</span>
       </span>
     </a>
   )

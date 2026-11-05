@@ -282,6 +282,67 @@ export const NOVEDADES = [
       { ruta: '/permisos', objetivo: 'permisos-tabla', titulo: 'Permiso para cada módulo', texto: 'Marca a cada persona los módulos que puede usar (Actas, Evidencias, Visitas). Quien no tenga el permiso no ve ese módulo. El cambio se guarda al instante.' },
     ],
   },
+  // ---------- cumplimiento legal (Ley 1581 de 2012 y accesibilidad) ----------
+  {
+    id: 'legal-privacidad',
+    modulo: 'Legal',
+    titulo: 'Política de tratamiento de datos personales',
+    desc: 'Página pública /privacidad (se ve sin entrar) con la política de tratamiento de datos de la app según la Ley 1581 de 2012: quién es el responsable, qué datos se tratan (de los funcionarios y de los establecimientos y personas visitadas), para qué, los derechos y cómo ejercerlos (consultas en 10 días hábiles, reclamos en 15), los proveedores que ayudan a prestar el servicio, la seguridad, cuánto se conservan y los menores de edad. El enlace sale en la entrada, en Ajustes, en la autorización de la validación de identidad (que además declara la mayoría de edad), en el acta antes de las firmas de quien atiende la visita (aviso de privacidad) y al pie del correo con el acta.',
+    pasos: [{ ruta: '/ajustes', objetivo: 'legal-enlaces', titulo: 'Tus datos personales', texto: 'Aquí está la política de tratamiento de datos: qué datos guarda la app, para qué y cómo pedir conocerlos, corregirlos o borrarlos. También sale en la pantalla de entrada.' }],
+  },
+  {
+    id: 'legal-terminos',
+    modulo: 'Legal',
+    titulo: 'Términos y condiciones de uso',
+    desc: 'Página pública /terminos: quién puede usar la app (servidores públicos y contratistas autorizados, mayores de edad), la cuenta es personal, uso permitido, firmas y actas finalizadas, que la app no vende ni cobra (por eso no hay pagos, reembolsos ni cargos), disponibilidad del servicio, los formatos oficiales y la ley aplicable. El enlace sale en la entrada y en Ajustes.',
+    pasos: [{ ruta: '/ajustes', objetivo: 'legal-enlaces', titulo: 'Términos de uso', texto: 'Aquí están las reglas de uso de la app: la cuenta es personal, las actas finalizadas no se cambian y la app no cobra nada.' }],
+  },
+  {
+    id: 'legal-cookies',
+    modulo: 'Legal',
+    titulo: 'Cookies y aviso de almacenamiento',
+    desc: 'Página pública /cookies: la app no usa cookies de publicidad ni de analítica; solo guarda en el dispositivo lo necesario para funcionar (la sesión, la configuración de la app y las guías vistas) y el mapa se carga de OpenStreetMap. Un aviso sale una sola vez para contarlo, con enlace a la página. No pide aceptar o rechazar porque no hay nada opcional; si algún día se agrega analítica, deberá pedir permiso con «Aceptar» y «Rechazar» del mismo tamaño.',
+    pasos: [{ ruta: '/ajustes', objetivo: 'legal-enlaces', titulo: 'Qué guarda la app en tu equipo', texto: 'La app no usa cookies de publicidad ni de analítica: solo guarda tu sesión y la configuración. El detalle está en «Cookies».' }],
+  },
+  {
+    id: 'legal-datos-entidad',
+    modulo: 'Ajustes',
+    titulo: 'Datos de la entidad',
+    desc: 'En Ajustes → Datos de la entidad, el administrador escribe el NIT, la dirección, el teléfono, el correo para consultas y reclamos sobre datos personales, el horario y la página web de la Secretaría. Salen en las páginas legales (responsable del tratamiento y canales de atención). Mientras no se llenen, solo sale el nombre de la Secretaría.',
+    requiere: ['usuarios-acceso'],
+    perm: 'usuarios.admin',
+    pasos: [{ ruta: '/ajustes', objetivo: 'datos-entidad', titulo: 'Los datos de la Secretaría', texto: 'Escribe el NIT, la dirección, el teléfono y el correo donde se atienden las consultas sobre datos personales. Salen en la política de datos y en los términos.' }],
+  },
+  {
+    id: 'correo-acepta-baja',
+    modulo: 'Actas',
+    titulo: 'Correo del acta: aceptación y baja con un clic',
+    desc: 'Antes de enviar el acta al correo del establecimiento se marca que quien atiende la visita aceptó recibirla por ese medio (queda en el registro del envío). Cada correo lleva al pie un enlace para no recibir más correos (un clic, sin entrar a la app; también sirve el botón «Cancelar suscripción» de Gmail y Outlook). A un correo dado de baja ya no se envía nada: la app avisa que se entregue el acta impresa.',
+    requiere: ['actas-digitales'],
+    pasos: [{ ruta: '/actas', objetivo: 'actas-lista', titulo: 'Enviar el acta por correo', texto: 'Al enviar un acta finalizada, marca que quien atiende la visita aceptó recibirla en ese correo. Si esa persona se da de baja, la app te avisa para entregarla impresa.' }],
+  },
+  {
+    id: 'borrar-mis-datos',
+    modulo: 'Usuarios',
+    titulo: 'Eliminación de datos personales',
+    desc: 'Cada persona puede pedir en Ajustes → Mis datos personales que borren sus datos; al administrador le llega el aviso y los borra en Usuarios, confirmando dos veces: se borran la cédula, la foto, la firma, el correo, los datos con que firmaba y sus avisos, y la cuenta queda desactivada. El nombre y las actas y visitas que hizo se conservan, porque son documentos públicos que la Secretaría debe guardar.',
+    requiere: ['usuarios-acceso'],
+    pasos: [{ ruta: '/ajustes', objetivo: 'mis-datos', titulo: 'Pedir que borren tus datos', texto: 'Desde aquí pides que borren tus datos personales. El administrador recibe el aviso y los borra; las actas que firmaste se conservan porque son documentos públicos.' }],
+  },
+  {
+    id: 'app-accesible',
+    modulo: 'Apariencia',
+    titulo: 'App accesible: teclado, foco y contraste',
+    desc: 'Toda la app se puede usar con el teclado: botón «Saltar al contenido», un borde de foco bien visible en todo lo que se puede tocar y las ventanas se cierran con Esc. Se corrigen los textos con poco contraste (títulos del menú lateral y el botón de entrada) para cumplir WCAG 2.1 AA, y si el equipo pide menos movimiento, la app no hace animaciones. El mapa, las fotos y las firmas llevan su texto alternativo.',
+    pasos: [{ ruta: '/inicio', objetivo: 'inicio-acciones', titulo: 'También con el teclado', texto: 'Con la tecla Tab recorres la app; lo que tiene el foco se marca con un borde amarillo y verde. La primera parada es «Saltar al contenido». Las ventanas se cierran con Esc.' }],
+  },
+  {
+    id: 'legal-licencias',
+    modulo: 'Legal',
+    titulo: 'Créditos y licencias',
+    desc: 'Página pública /licencias con el origen y la licencia de lo que usa la app: el mapa (© colaboradores de OpenStreetMap, licencia ODbL) y su biblioteca (Leaflet), los íconos (Lucide), la letra (Plus Jakarta Sans), los modelos que leen la cédula y la cara (face-api, MediaPipe y Tesseract), y los escudos y logos institucionales de los formatos (de uso institucional). En el mapa, el crédito de OpenStreetMap queda completo y con su enlace.',
+    pasos: [{ ruta: '/ajustes', objetivo: 'legal-enlaces', titulo: 'Créditos y licencias', texto: 'Aquí ves de dónde sale el mapa, los íconos, la letra y los logos que usa la app, con su licencia.' }],
+  },
 ]
 
 export const esBase = (content, id) => Array.isArray(content?.devBase) && content.devBase.includes(id)

@@ -13,6 +13,7 @@ import { useControl } from '../lib/control.tsx'
 import type { Evidencia } from '../lib/evidencias.ts'
 import { navegar } from '../lib/ruta.ts'
 import { puede, useSesion } from '../lib/sesion.tsx'
+import { useEscape } from '../lib/teclado.ts'
 
 // Editor de un documento: se llena en la visita, se guarda solo mientras se escribe, calcula la calificación en vivo (inspección),
 // recoge las firmas de cada formato y, al finalizar, recibe el número SSD-SIGLA-AÑO-#. Después: PDF igual al formato oficial y envío por correo.
@@ -341,6 +342,11 @@ export default function EditorActa({ id }: { id: number }) {
   const ajustes = novedadAprobada(content, 'actas-ajustes')
   // «Eliminar borradores»: con el permiso, y confirmando dos veces
   const puedeBorrar = novedadAprobada(content, 'actas-borrar-borradores') && puede(usuario, 'actas.borrar')
+  // «Política de tratamiento de datos»: aviso de privacidad antes de que firme quien atiende la visita
+  const conPrivacidad = novedadAprobada(content, 'legal-privacidad')
+  // «Correo del acta: aceptación y baja»: el correo solo sale si quien atiende aceptó recibirlo
+  const conAceptacion = novedadAprobada(content, 'correo-acepta-baja')
+  const [acepta, setAcepta] = useState(false)
 
   useEffect(() => {
     api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[] }>(`/actas/${id}`)
@@ -392,6 +398,9 @@ export default function EditorActa({ id }: { id: number }) {
     }, 1500)
     return () => window.clearTimeout(t)
   }, [datos, guardado, editable, id])
+
+  // «App accesible»: la confirmación de finalizar se cierra con Esc
+  useEscape(confirmar, () => setConfirmar(false))
 
   const cal = useMemo(() => (def?.familia === 'inspeccion' ? calificar(def, datos.respuestas) : null), [def, datos.respuestas])
   const identificacion = useMemo(() => (def?.familia === 'inspeccion' ? camposIdentificacion(def) : []), [def])
@@ -455,7 +464,7 @@ export default function EditorActa({ id }: { id: number }) {
     setOcupado('Enviando…')
     setAviso(null)
     try {
-      await api(`/actas/${id}/enviar`, { method: 'POST', body: { para } })
+      await api(`/actas/${id}/enviar`, { method: 'POST', body: conAceptacion ? { para, acepta } : { para } })
       const d = await api<{ acta: Acta }>(`/actas/${id}`)
       setActa(d.acta)
       setAviso({ ok: true, t: `Enviado a ${para}.` })
@@ -512,7 +521,13 @@ export default function EditorActa({ id }: { id: number }) {
               <span className="text-sm font-medium">Enviar al correo</span>
               <input type="email" value={para} onChange={(e) => setPara(e.target.value)} className={inp} />
             </label>
-            <button type="button" disabled={Boolean(ocupado)} onClick={enviarCorreo} className="min-h-11 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">Enviar con el PDF</button>
+            {conAceptacion && (
+              <label className="flex items-start gap-3 rounded-xl bg-white p-3 text-sm">
+                <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={acepta} onChange={(e) => setAcepta(e.target.checked)} />
+                <span>Quien atiende la visita aceptó recibir el acta en este correo.</span>
+              </label>
+            )}
+            <button type="button" disabled={Boolean(ocupado) || (conAceptacion && !acepta)} onClick={enviarCorreo} className="min-h-11 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">Enviar con el PDF</button>
             {acta.envios.length > 0 && (
               <ul className="text-sm text-slate-700">
                 {acta.envios.map((e, i) => <li key={i}>Enviado a {e.para} · {fechaCO(e.en)}</li>)}
@@ -624,6 +639,12 @@ export default function EditorActa({ id }: { id: number }) {
             {grupos.map((g) => (
               <div key={g.grupo} className="space-y-3">
                 <p className="pt-1 text-sm font-semibold text-slate-700">{g.titulo}</p>
+                {conPrivacidad && g.grupo === 'establecimiento' && (
+                  <p className="rounded-xl bg-sky-50 p-3 text-xs text-slate-700">
+                    <strong>Aviso de privacidad para quien atiende la visita:</strong> la Secretaría de Salud Departamental del Cesar trata los datos de este documento para ejercer sus funciones de inspección, vigilancia y control sanitario (Ley 1581 de 2012). Puede conocerlos, actualizarlos y rectificarlos; la política está en{' '}
+                    <a href="#/privacidad" target="_blank" rel="noopener" className="font-medium text-sky-800 underline">la página de datos personales</a>.
+                  </p>
+                )}
                 {Array.from({ length: g.cantidad }, (_, i) => (
                   <Firmante
                     key={`${g.grupo}${i}`}
