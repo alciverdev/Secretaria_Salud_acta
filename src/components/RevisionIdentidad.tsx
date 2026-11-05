@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { useEscape } from '../lib/teclado.ts'
 import { ESTADOS } from '../../shared/identidad.js'
 import { api, archivoLocal } from '../lib/api.ts'
+import { abrirArchivo, traerArchivo } from '../lib/archivos.ts'
+import { useControl } from '../lib/control.tsx'
+import { novedadAprobada } from '../../shared/control.js'
 
 interface Detalle {
   id: number
@@ -34,6 +37,7 @@ const parecido = (d: number | null, umbral: number) => (d == null ? 'Sin compara
 export default function RevisionIdentidad({ id, alCerrar }: { id: number; alCerrar: (cambio: boolean) => void }) {
   // «App accesible»: se cierra con Esc
   useEscape(true, () => alCerrar(false))
+  const { content } = useControl()
   const [d, setD] = useState<Detalle | null>(null)
   const [imgs, setImgs] = useState<{ cara: string | null; foto: string | null }>({ cara: null, foto: null })
   const [motivo, setMotivo] = useState('')
@@ -56,6 +60,17 @@ export default function RevisionIdentidad({ id, alCerrar }: { id: number; alCerr
   }, [id])
 
   const verPdf = async () => {
+    // «Ver y descargar archivos en la app del celular»: la cédula se abre con el lector de PDF del celular
+    if (novedadAprobada(content, 'app-abrir-archivos')) {
+      const b = await traerArchivo(`/identidad/${id}/archivo/cedula_pdf`)
+      if (!b) return setError('No hay cédula cargada.')
+      try {
+        await abrirArchivo(b, `cedula-${d?.usuario ?? id}.pdf`)
+      } catch (e) {
+        setError((e as Error).message)
+      }
+      return
+    }
     const u = await archivoLocal(`/identidad/${id}/archivo/cedula_pdf`)
     if (u) window.open(u, '_blank', 'noopener')
     else setError('No hay cédula cargada.')

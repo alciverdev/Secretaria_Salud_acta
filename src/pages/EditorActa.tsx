@@ -14,6 +14,7 @@ import type { Evidencia } from '../lib/evidencias.ts'
 import { navegar } from '../lib/ruta.ts'
 import { puede, useSesion } from '../lib/sesion.tsx'
 import { useEscape } from '../lib/teclado.ts'
+import { abrirArchivo } from '../lib/archivos.ts'
 
 // Editor de un documento: se llena en la visita, se guarda solo mientras se escribe, calcula la calificación en vivo (inspección),
 // recoge las firmas de cada formato y, al finalizar, recibe el número SSD-SIGLA-AÑO-#. Después: PDF igual al formato oficial y envío por correo.
@@ -305,9 +306,11 @@ function Firmante({ titulo, p, campos, cambiar, nota, alFirmar }: { titulo: stri
   )
 }
 
-async function abrirPdf(id: number, numero: string | null) {
+async function abrirPdf(id: number, numero: string | null, nativo = false) {
   const r = await fetch(`${API}/api/actas/${id}/pdf`, { headers: { authorization: `Bearer ${leerToken()}` } })
   if (!r.ok) throw new Error('No se pudo generar el PDF.')
+  // «Ver y descargar archivos en la app del celular»: en el celular se guarda y se abre con su lector de PDF
+  if (nativo) return abrirArchivo(await r.blob(), `${numero ?? `borrador-${id}`}.pdf`, { descargar: true })
   const url = URL.createObjectURL(await r.blob())
   const a = document.createElement('a')
   a.href = url
@@ -491,7 +494,7 @@ export default function EditorActa({ id }: { id: number }) {
   const verPdf = async () => {
     setAviso(null)
     try {
-      await abrirPdf(id, acta.numero)
+      await abrirPdf(id, acta.numero, novedadAprobada(content, 'app-abrir-archivos'))
     } catch (e) {
       setAviso({ ok: false, t: (e as Error).message })
     }

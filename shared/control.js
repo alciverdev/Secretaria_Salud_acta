@@ -446,6 +446,13 @@ export const NOVEDADES = [
     pasos: [{ ruta: '/actas', objetivo: 'actas-nueva', titulo: 'Formatos de Salud Ambiental', texto: 'Al crear un acta aparece el grupo «Salud ambiental» con el acta general y, si eres de Respel, la de vivienda transitoria.' }],
   },
   {
+    id: 'app-abrir-archivos',
+    modulo: 'App móvil',
+    titulo: 'Ver y descargar archivos en la app del celular',
+    desc: 'En la app del celular, «Ver PDF» / «Descargar PDF» de las actas y «Ver cédula» en la revisión de identidad no hacían nada (el celular no abre los archivos como el navegador). Ahora el archivo se guarda en el celular y se abre con su lector de PDF; desde ahí se puede guardar o compartir. En la web sigue igual. Necesita la app del celular 2.0 o más nueva (el botón «Actualizar» la ofrece).',
+    pasos: [{ ruta: '/actas', objetivo: 'actas-lista', titulo: 'Abre el PDF desde el celular', texto: 'Entra a un acta y toca «Ver PDF»: se abre en el lector de PDF de tu celular, donde puedes guardarlo o compartirlo.' }],
+  },
+  {
     id: 'guia-segun-acceso',
     modulo: 'Guía',
     titulo: 'La guía y «Hay algo nuevo» solo muestran lo que cada quien tiene',

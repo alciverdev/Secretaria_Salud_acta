@@ -17,8 +17,10 @@
     "modelos": "node scripts/modelos.mjs"
   },
   "dependencies": {
+    "@capacitor-community/file-opener": "8.0.1",
     "@capacitor/android": "^8.5.3",
     "@capacitor/core": "^8.5.3",
+    "@capacitor/filesystem": "8.1.5",
     "@capacitor/ios": "^8.5.3",
     "@fontsource-variable/plus-jakarta-sans": "^5.2.8",
     "@mediapipe/tasks-vision": "^0.10.21",
