@@ -14,6 +14,8 @@ export const MODULES = [
   { key: 'inicio', label: 'Inicio', desc: 'Pantalla de entrada de la app.', basic: true },
   { key: 'actas', label: 'Actas', desc: 'Lista y consulta de actas.', basic: true },
   { key: 'nueva', label: 'Nueva acta', desc: 'Crear una acta nueva.', basic: true },
+  { key: 'visitas', label: 'Visitas', desc: 'Mapa con las visitas registradas en terreno (necesita la novedad «Visitas en el mapa»).', basic: true },
+  { key: 'usuarios', label: 'Usuarios', desc: 'Panel del administrador para crear usuarios y darles permisos (necesita la novedad «Usuarios y contraseñas»).', basic: true },
   { key: 'apk', label: 'Descargar app móvil', desc: 'Botón para bajar la app de Android desde la web (solo sale si hay una app publicada).', basic: false },
   { key: 'ajustes', label: 'Ajustes', desc: 'Opciones de la app.', basic: true, fixed: true },
 ]
@@ -36,7 +38,46 @@ export const SETTINGS = [
  * Campos: id (minúsculas y guiones, estable) · modulo · titulo · desc · requiere? [ids] · funcional? (además de aprobar, hay "permiso de uso")
  *         · retro? (ya existía: todas la tienen salvo las «pendientes») · interna? (solo del proveedor, sin guía) · perm? · pasos [{ ruta, titulo, texto }]
  */
-export const NOVEDADES = []
+export const NOVEDADES = [
+  {
+    id: 'usuarios-acceso',
+    modulo: 'Usuarios',
+    titulo: 'Usuarios y contraseñas',
+    desc: 'La app pide usuario y contraseña. El administrador (ADMIN_USER y ADMIN_PASSWORD en las variables) entra a un panel donde crea usuarios, les da permisos y los desactiva. Cada quien puede cambiar su contraseña.',
+    perm: 'usuarios.admin',
+    pasos: [
+      { ruta: '/usuarios', objetivo: 'usuarios-nuevo', titulo: 'Crea a tu equipo', texto: 'Aquí creas a cada persona con su nombre, su usuario y una contraseña inicial. Esa persona entra con esos datos y luego puede cambiar su contraseña.' },
+      { ruta: '/usuarios', objetivo: 'usuarios-lista', titulo: 'Permisos de cada persona', texto: 'En la lista marcas qué puede hacer cada quien. Si alguien deja de trabajar contigo, desactívalo: ya no podrá entrar, pero sus registros se conservan.' },
+      { ruta: '/ajustes', objetivo: 'cuenta-clave', titulo: 'Tu contraseña', texto: 'En Ajustes → «Mi cuenta» cambias tu propia contraseña cuando quieras. Ahí también vuelves a ver esta guía.' },
+    ],
+  },
+  {
+    id: 'visitas-mapa',
+    modulo: 'Visitas',
+    titulo: 'Visitas en el mapa',
+    desc: 'En terreno, la persona ve su ubicación en tiempo real en el mapa, marca el punto donde está y elige el tipo de visita. Queda registrado su nombre y la fecha y hora de Colombia (las pone el servidor, no el celular). Cada persona ve sus propias visitas.',
+    requiere: ['usuarios-acceso'],
+    funcional: true,
+    perm: 'visitas.registrar',
+    pasos: [
+      { ruta: '/visitas', objetivo: 'visitas-mapa', titulo: 'Tu ubicación en el mapa', texto: 'Al permitir la ubicación, el punto azul te sigue en tiempo real. Toca «Usar mi ubicación» o toca el mapa para marcar el punto exacto de la visita.' },
+      { ruta: '/visitas', objetivo: 'visitas-tipo', titulo: 'Tipo de visita', texto: 'Elige qué hiciste (inspección, medida sanitaria, capacitación…) y el tipo de establecimiento. Puedes agregar una nota corta.' },
+      { ruta: '/visitas', objetivo: 'visitas-lista', titulo: 'Queda registrado', texto: 'Al guardar, la visita queda con tu nombre y la fecha y hora de Colombia. Aquí ves tus visitas y en el mapa sus puntos.' },
+    ],
+  },
+  {
+    id: 'visitas-ver-equipo',
+    modulo: 'Visitas',
+    titulo: 'Ver las visitas del equipo',
+    desc: 'El administrador da a ciertas personas el permiso «Ver visitas de todos»: ven en el mapa y en la lista las visitas de todo el equipo, con quién, qué tipo, fecha y hora. Se actualiza solo cada pocos segundos.',
+    requiere: ['visitas-mapa'],
+    perm: 'visitas.ver',
+    pasos: [
+      { ruta: '/usuarios', objetivo: 'usuarios-lista', titulo: 'Quién puede ver', texto: 'Marca «Ver visitas de todos» solo a quien deba supervisar. Los demás siguen viendo únicamente sus propias visitas.' },
+      { ruta: '/visitas', objetivo: 'visitas-filtro', titulo: 'Todo el equipo en el mapa', texto: 'Con ese permiso ves los puntos de todos y puedes filtrar por persona y tipo de visita. La lista se actualiza sola.' },
+    ],
+  },
+]
 
 export const esBase = (content, id) => Array.isArray(content?.devBase) && content.devBase.includes(id)
 export const pendiente = (content, id) => Array.isArray(content?.devPendientes) && content.devPendientes.includes(id)

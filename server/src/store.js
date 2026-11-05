@@ -10,7 +10,8 @@ const FILE = process.env.STATE_FILE || path.join(path.dirname(fileURLToPath(impo
 const DEFAULT = { name: 'Secretaría de Salud · Actas', content: {} }
 
 let pool = null
-async function pg() {
+/** El pool de Postgres, o null si se trabaja con archivos locales. */
+export async function pg() {
   if (!process.env.DATABASE_URL) return null
   if (!pool) {
     const { default: pgLib } = await import('pg')

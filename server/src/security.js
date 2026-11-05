@@ -26,17 +26,23 @@ export function clientIp(req) {
   return vercel || xff || req.socket?.remoteAddress || 'desconocida'
 }
 
+// La web (cuando este mismo servidor la sirve, fuera de Vercel): solo lo propio, más las imágenes del mapa (https) y la ubicación.
+const WEB_CSP = "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
 export function securityHeaders(req, res, next) {
   res.removeHeader('X-Powered-By')
+  const esApi = req.path.startsWith('/api') || req.path.startsWith('/descargas')
   res.set({
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
-    'Referrer-Policy': 'no-referrer',
+    'Referrer-Policy': esApi ? 'no-referrer' : 'strict-origin-when-cross-origin',
     'Cross-Origin-Resource-Policy': 'cross-origin', // la app móvil (Capacitor) llama desde otro origen
-    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+    'Content-Security-Policy': esApi ? "default-src 'none'; frame-ancestors 'none'" : WEB_CSP,
+    'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()',
     'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
-    'Cache-Control': 'no-store',
   })
+  // las respuestas de la API nunca se guardan; la web sí (los archivos llevan huella en el nombre)
+  if (esApi) res.set('Cache-Control', 'no-store')
   next()
 }
 
@@ -75,4 +81,5 @@ export function rateLimit({ name, max, windowSec }) {
 export function checkSecrets() {
   const key = process.env.DEV_KEY || ''
   if (key.length < 16) console.warn('SEGURIDAD: DEV_KEY falta o tiene menos de 16 caracteres; el Centro de control no podrá entrar.')
+  if ((process.env.JWT_SECRET || '').length < 32) console.warn('SEGURIDAD: JWT_SECRET falta o tiene menos de 32 caracteres; nadie podrá iniciar sesión.')
 }

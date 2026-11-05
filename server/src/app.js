@@ -5,6 +5,11 @@ import path from 'node:path'
 import { DESCARGAS, NOMBRE_OK } from './descargas.js'
 import configRoutes from './routes/config.js'
 import controlRoutes from './routes/control.js'
+import sessionRoutes from './routes/session.js'
+import usuariosRoutes from './routes/usuarios.js'
+import visitasRoutes from './routes/visitas.js'
+import { asegurarAdmin } from './auth.js'
+import { ensureDatosReady } from './datos.js'
 import { validarRegistro } from './novedades.js'
 import { checkSecrets, corsOptions, securityHeaders } from './security.js'
 import { pauseGuard } from './service.js'
@@ -24,6 +29,9 @@ app.use(pauseGuard) // app en pausa por el proveedor: todo responde 503 salvo el
 app.get('/api/health', (req, res) => res.json({ ok: true }))
 app.use('/api/config', configRoutes)
 app.use('/api/control', controlRoutes)
+app.use('/api/session', sessionRoutes)
+app.use('/api/usuarios', usuariosRoutes)
+app.use('/api/visitas', visitasRoutes)
 
 // Descarga directa de la app móvil (APK) por internet: archivos de la carpeta server/descargas (o DESCARGAS_DIR). Solo .apk/.aab con nombre simple.
 app.get('/descargas/:file', (req, res) => {
@@ -44,4 +52,16 @@ app.use((err, req, res, _next) => {
   res.status(500).json({ error: 'Error del servidor.' })
 })
 
-export { ensureStoreReady as ensureReady }
+// Antes de atender: tablas listas y el administrador de las variables creado (solo la primera vez).
+let listo = null
+export function ensureReady() {
+  listo ??= (async () => {
+    await ensureStoreReady()
+    await ensureDatosReady()
+    await asegurarAdmin()
+  })().catch((err) => {
+    listo = null
+    throw err
+  })
+  return listo
+}

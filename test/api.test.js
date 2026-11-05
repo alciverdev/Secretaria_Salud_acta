@@ -8,7 +8,8 @@ import { after, before, test } from 'node:test'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'actas-'))
 process.env.STATE_FILE = path.join(dir, 'estado.json')
 process.env.DEV_KEY = 'clave-de-prueba-larga-123'
-delete process.env.DATABASE_URL
+// vacía (no borrada): dotenv no pisa una variable que ya existe, así la prueba nunca llega a la base real del .env
+process.env.DATABASE_URL = ''
 process.env.DESCARGAS_DIR = path.join(dir, 'descargas')
 fs.mkdirSync(process.env.DESCARGAS_DIR)
 fs.writeFileSync(path.join(process.env.DESCARGAS_DIR, 'demo.apk'), 'apk-falso')
@@ -68,7 +69,8 @@ test('novedades: formato y ids inexistentes se rechazan', async () => {
   assert.equal((await put('/control/novedades', {})).status, 400)
   const r = await put('/control/base', {})
   assert.equal(r.status, 200)
-  assert.deepEqual((await r.json()).changed, [])
+  assert.deepEqual((await r.json()).changed, ['usuarios-acceso', 'visitas-mapa', 'visitas-ver-equipo'])
+  assert.deepEqual((await (await put('/control/base', {})).json()).changed, [], 'la segunda vez no suma nada')
 })
 
 test('descargas: baja el APK por internet y no deja salir de la carpeta', async () => {

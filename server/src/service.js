@@ -1,3 +1,4 @@
+import { contarUsuariosActivos } from './datos.js'
 import { readContent } from './store.js'
 import { hasDevKey, HttpError } from './security.js'
 
@@ -20,12 +21,11 @@ export async function pauseGuard(req, res, next) {
   }
 }
 
-// Lo que se puede limitar por plan. Los contadores dicen cuánto hay hoy; se conectan al almacenamiento real de actas/usuarios cuando exista
-// (mientras tanto cuentan 0 y los topes se guardan, pero aún no hay nada que frenar).
-export const counters = { actas: async () => 0, users: async () => 0 }
+// Lo que se puede limitar por plan. Los contadores dicen cuánto hay hoy (las actas cuentan 0 hasta que existan).
+export const counters = { actas: async () => 0, users: contarUsuariosActivos }
 export const LIMITS = [
   { key: 'actas', label: 'Actas', desc: 'Actas guardadas en la app.', noun: 'actas' },
-  { key: 'users', label: 'Usuarios', desc: 'Personas con acceso a la app.', noun: 'usuarios' },
+  { key: 'users', label: 'Usuarios', desc: 'Personas activas con acceso a la app (incluye al administrador).', noun: 'usuarios activos' },
 ]
 
 export async function limitsState(content) {

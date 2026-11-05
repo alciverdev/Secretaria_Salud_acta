@@ -1,0 +1,74 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { novedadAprobada } from '../../shared/control.js'
+import { api, guardarToken, leerToken, SESION_TERMINADA } from './api.ts'
+import { useControl } from './control.tsx'
+
+export interface Usuario {
+  id: number
+  usuario: string
+  nombre: string
+  rol: 'admin' | 'usuario'
+  permisos: string[]
+  activo: boolean
+  creado: string
+}
+
+interface Sesion {
+  /** ¿La app pide usuario y contraseña? (novedad «Usuarios y contraseñas» aprobada en el Centro) */
+  conAcceso: boolean
+  usuario: Usuario | null
+  cargando: boolean
+  entrar: (usuario: string, clave: string) => Promise<void>
+  salir: () => void
+  renovar: (token: string, u: Usuario) => void
+}
+
+const Ctx = createContext<Sesion>({ conAcceso: false, usuario: null, cargando: false, entrar: async () => {}, salir: () => {}, renovar: () => {} })
+
+export function SesionProvider({ children }: { children: ReactNode }) {
+  const { content } = useControl()
+  const conAcceso = novedadAprobada(content, 'usuarios-acceso')
+  const [usuario, setUsuario] = useState<Usuario | null>(null)
+  const [cargando, setCargando] = useState(() => Boolean(leerToken()))
+
+  const salir = useCallback(() => {
+    guardarToken('')
+    setUsuario(null)
+  }, [])
+
+  useEffect(() => {
+    if (!conAcceso || !leerToken()) return
+    let vivo = true
+    api<{ usuario: Usuario }>('/session')
+      .then((d) => vivo && setUsuario(d.usuario))
+      .catch((e) => {
+        if (vivo && (e.status === 401 || e.status === 403)) salir()
+      })
+      .finally(() => vivo && setCargando(false))
+    return () => {
+      vivo = false
+    }
+  }, [conAcceso, salir])
+
+  useEffect(() => {
+    window.addEventListener(SESION_TERMINADA, salir)
+    return () => window.removeEventListener(SESION_TERMINADA, salir)
+  }, [salir])
+
+  const entrar = async (u: string, clave: string) => {
+    const d = await api<{ token: string; usuario: Usuario }>('/session', { method: 'POST', body: { usuario: u, clave } })
+    guardarToken(d.token)
+    setUsuario(d.usuario)
+  }
+  const renovar = (token: string, u: Usuario) => {
+    guardarToken(token)
+    setUsuario(u)
+  }
+
+  return <Ctx.Provider value={{ conAcceso, usuario, cargando, entrar, salir, renovar }}>{children}</Ctx.Provider>
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const useSesion = () => useContext(Ctx)
+// eslint-disable-next-line react-refresh/only-export-components
+export const puede = (u: Usuario | null, perm: string) => Boolean(u && u.permisos.includes(perm))

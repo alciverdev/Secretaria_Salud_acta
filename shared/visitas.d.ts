@@ -1,0 +1,12 @@
+export interface Opcion { id: string; label: string }
+export interface Permiso { id: string; label: string; desc: string; novedad: string }
+export interface UsuarioBasico { rol?: string; permisos?: string[] }
+
+export const TIPOS_VISITA: Opcion[]
+export const ESTABLECIMIENTOS: Opcion[]
+export const PERMISOS: Permiso[]
+export const PERMISOS_ADMIN: string[]
+export function permisosDe(u: UsuarioBasico | null | undefined): string[]
+export function tiene(u: UsuarioBasico | null | undefined, perm: string): boolean
+export function etiqueta(lista: Opcion[], id: string | null | undefined): string
+export function fechaCO(iso: string): string
