@@ -8,7 +8,7 @@ import { actaPorId, borrarEvidencia, crearEvidencia, imagenEvidencia, listarActa
 import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
 import { imagenSana } from '../imagenes.js'
 import { HttpError, rateLimit } from '../security.js'
-import { veActasDeTodos } from '../acceso.js'
+import { alcance, veActa, veActasDeTodos } from '../acceso.js'
 
 // Evidencias de las visitas (novedad «evidencias»): fotos de cada acta con la marca de agua de la georreferencia (la pone la app al
 // tomarlas o cargarlas), guardadas cifradas. El módulo «Evidencias» las muestra por componente, subcomponente, persona, municipio y
@@ -62,7 +62,7 @@ router.post('/', requireUso('actas.usar'), rateLimit({ name: 'evidencia', max: 2
 router.get('/:id/imagen', h(async (req, res) => {
   const img = await imagenEvidencia(Number(req.params.id))
   const a = img ? await actaPorId(img.actaId) : null
-  if (!a || (a.userId !== req.user.id && !veTodas(req.user) && !(await veActasDeTodos(req)))) throw new HttpError(404, 'Esa foto no existe.')
+  if (!a || !(veActa(await alcance(req, 'evidencias.todas', { global: veTodas(req.user) }), req.user, a) || veActa(await alcance(req, 'actas.todas', { global: await veActasDeTodos(req) }), req.user, a))) throw new HttpError(404, 'Esa foto no existe.')
   res.set({ 'Content-Type': img.mime, 'Cache-Control': 'private, no-store' }).send(descifrar(img.datos))
 }))
 
@@ -80,7 +80,8 @@ const documentosDe = (d = {}) => [d.nit, d.documento, d.identificacion, d.propie
 // el módulo: todas las actas finalizadas que quien pregunta puede ver, con lo necesario para navegar
 // componente › subcomponente › persona › municipio › tipo de acta, y buscar por número, establecimiento o NIT/CC
 router.get('/', requireModulo('evidencias'), requireUso('evidencias.usar'), h(async (req, res) => {
-  const actas = (await listarActas({ userId: veTodas(req.user) ? undefined : req.user.id })).filter((a) => a.estado === 'finalizada')
+  const alc = await alcance(req, 'evidencias.todas', { global: veTodas(req.user) })
+  const actas = (await listarActas({ userId: alc.todas || alc.subs.size ? undefined : req.user.id })).filter((a) => a.estado === 'finalizada' && veActa(alc, req.user, a))
   const usuarios = new Map((await listarUsuarios()).map((u) => [u.id, u]))
   const componentes = new Map((await listarComponentes()).map((c) => [c.id, c]))
   const subs = new Map((await listarSubcomponentes()).map((s) => [s.id, s]))

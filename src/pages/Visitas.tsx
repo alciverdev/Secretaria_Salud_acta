@@ -116,7 +116,9 @@ export default function Visitas() {
   const mejoras = novedadAprobada(content, 'visitas-mejoras')
   // «Evidencias de las visitas»: botón «Info» con las actas y fotos de cada visita
   const conInfo = novedadAprobada(content, 'evidencias')
-  const registra = puede(usuario, 'visitas.registrar')
+  // «Visitas solo para consultar»: las visitas se marcan al crear el acta; aquí solo se consultan
+  const consulta = novedadAprobada(content, 'visitas-solo-consulta')
+  const registra = puede(usuario, 'visitas.registrar') && !consulta
   const { yo, error: errorUbicacion } = useUbicacion()
   const [marcado, setMarcado] = useState<{ lat: number; lng: number; precision: number | null } | null>(null)
   const [tipo, setTipo] = useState('')

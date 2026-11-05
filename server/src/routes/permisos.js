@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import { permisosOfrecidos } from '../../../shared/visitas.js'
 import { publico, requireAuth, requirePerm } from '../auth.js'
-import { actualizarUsuario, listarUsuarios, usuarioPorId } from '../datos.js'
+import { actualizarUsuario, listarComponentes, listarSubcomponentes, listarUsuarios, usuarioPorId } from '../datos.js'
+import { equipoActivo } from '../acceso.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError } from '../security.js'
 import { readContent } from '../store.js'
@@ -19,7 +20,17 @@ const disponibles = async () => {
 }
 
 router.get('/', h(async (req, res) => {
-  res.json({ permisos: await disponibles(), usuarios: (await listarUsuarios()).map(publico) })
+  const usuarios = await listarUsuarios()
+  // «Equipo por subcomponente»: los permisos se ven por subcomponente, con su líder
+  if (await equipoActivo(req)) {
+    return res.json({
+      permisos: await disponibles(),
+      usuarios: usuarios.map((u) => ({ ...publico(u), subcomponenteId: u.subcomponenteId, apoyo: u.apoyo, lider: u.lider })),
+      componentes: (await listarComponentes()).filter((c) => c.activo).map((c) => ({ id: c.id, nombre: c.nombre, sigla: c.sigla })),
+      subcomponentes: (await listarSubcomponentes()).filter((s) => s.activo).map((s) => ({ id: s.id, componenteId: s.componenteId, nombre: s.nombre })),
+    })
+  }
+  res.json({ permisos: await disponibles(), usuarios: usuarios.map(publico) })
 }))
 
 // { permisos: [ids] } → reemplaza los permisos de esa persona (los que no se ofrecen se conservan tal cual)

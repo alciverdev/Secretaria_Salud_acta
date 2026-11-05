@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Paginado from '../components/Paginado.tsx'
 import PermisosPorNivel from '../components/PermisosPorNivel.tsx'
+import PermisosEquipo, { type PersonaEquipo } from '../components/PermisosEquipo.tsx'
 import { useNovedad } from '../lib/novedad.ts'
 import { api } from '../lib/api.ts'
 import type { Usuario } from '../lib/sesion.tsx'
@@ -18,12 +19,15 @@ export default function Permisos() {
   const [error, setError] = useState('')
   // «Permisos por módulo con tres niveles»: Sin acceso · Solo las suyas · De todos
   const porNivel = useNovedad('permisos-por-niveles')
+  // «Equipo por subcomponente»: el servidor manda componentes y subcomponentes y la pantalla es por subcomponente
+  const [equipo, setEquipo] = useState<{ componentes: { id: number; nombre: string; sigla: string }[]; subcomponentes: { id: number; componenteId: number; nombre: string }[] } | null>(null)
 
   const cargar = useCallback(() => {
-    api<{ permisos: Permiso[]; usuarios: Usuario[] }>('/permisos')
+    api<{ permisos: Permiso[]; usuarios: Usuario[]; componentes?: { id: number; nombre: string; sigla: string }[]; subcomponentes?: { id: number; componenteId: number; nombre: string }[] }>('/permisos')
       .then((d) => {
         setPermisos(d.permisos)
         setLista(d.usuarios)
+        setEquipo(d.componentes && d.subcomponentes ? { componentes: d.componentes, subcomponentes: d.subcomponentes } : null)
       })
       .catch((e) => setError(e.message))
   }, [])
@@ -36,7 +40,7 @@ export default function Permisos() {
     setLista((l) => l.map((x) => (x.id === u.id ? { ...x, permisos: nuevos } : x)))
     try {
       const { usuario } = await api<{ usuario: Usuario }>(`/permisos/${u.id}`, { method: 'PUT', body: { permisos: nuevos.filter((p) => permisos.some((x) => x.id === p)) } })
-      setLista((l) => l.map((x) => (x.id === u.id ? usuario : x)))
+      setLista((l) => l.map((x) => (x.id === u.id ? { ...x, ...usuario } : x)))
     } catch (err) {
       setLista((l) => l.map((x) => (x.id === u.id ? u : x)))
       setError((err as Error).message)
@@ -44,6 +48,24 @@ export default function Permisos() {
   }
 
   const personas = lista.filter((u) => u.rol !== 'admin')
+  if (equipo)
+    return (
+      <div className="space-y-5">
+        <div>
+          <h2 className="text-xl font-bold sm:text-2xl">Permisos</h2>
+          <p className="text-sm text-slate-600">Elige un subcomponente y una persona: si es la líder y qué puede hacer en cada módulo. Se guarda al instante.</p>
+        </div>
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        <PermisosEquipo
+          usuarios={lista as PersonaEquipo[]}
+          componentes={equipo.componentes}
+          subcomponentes={equipo.subcomponentes}
+          ofrecidos={permisos.map((p) => p.id)}
+          guardarPermisos={guardar}
+          cambiarUsuario={(u) => setLista((l) => l.map((x) => (x.id === u.id ? u : x)))}
+        />
+      </div>
+    )
   if (porNivel)
     return (
       <div className="space-y-5">

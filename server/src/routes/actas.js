@@ -7,7 +7,7 @@ import { tiene } from '../../../shared/visitas.js'
 import { requireAuth, requireIdentidad } from '../auth.js'
 import { enviarCorreo } from '../correo.js'
 import { NOMBRES_MUNICIPIOS } from '../../../shared/municipios.js'
-import { actaPorId, borrarBorrador, componentePorId, crearActa, crearAviso, crearVisita, estaDeBaja, finalizarActa, guardarDatosActa, listarActas, listarEvidencias, listarUsuarios, ponerVisitaActa, registrarEnvio, visitaPorId } from '../datos.js'
+import { actaPorId, borrarBorrador, componentePorId, listarSubcomponentes, crearActa, crearAviso, crearVisita, estaDeBaja, finalizarActa, guardarDatosActa, listarActas, listarEvidencias, listarUsuarios, ponerVisitaActa, registrarEnvio, visitaPorId } from '../datos.js'
 import { tokenBaja } from './legal.js'
 import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
 import { pdfActa as pdfV2 } from '../pdf/actas.js'
@@ -15,7 +15,8 @@ import { pdfActa as pdfV1 } from '../pdf/v1.js'
 import { HttpError, hasDevKey, rateLimit } from '../security.js'
 import { readContent } from '../store.js'
 import { firmaDe } from './perfil.js'
-import { veActasDeTodos } from '../acceso.js'
+import { alcance, equipoActivo, subsDe, veActa } from '../acceso.js'
+import { formatosDeSub } from '../../../shared/subcomponentes.js'
 
 // Actas digitales (novedad «actas-digitales»): llenar los formatos de documents/, finalizarlos con el número SSD-SIGLA-AÑO-# del componente
 // de quien la hace (consecutivo compartido por el componente), exportar el PDF igual al formato oficial y enviarlo por correo
@@ -27,6 +28,14 @@ const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
 router.use(requireNovedad('actas-digitales'), requireModulo('actas'), requireAuth, requireIdentidad, requireUso('actas.usar'))
 
 const esAdmin = (u) => tiene(u, 'usuarios.admin')
+// sin «Equipo por subcomponente»: «Ver actas de todos» ve todas (como se aprobó)
+const veTodasGlobal = async (req) => tiene(req.user, 'actas.todas') && (hasDevKey(req) || novedadAprobada(await readContent(), 'actas-ver-todas'))
+/** «Equipo por subcomponente»: los subcomponentes de la persona con los formatos que tiene cada uno. */
+async function misSubcomponentes(req) {
+  const ids = subsDe(req.user)
+  const todos = await listarSubcomponentes()
+  return ids.map((id) => todos.find((s) => s.id === id && s.activo)).filter(Boolean).map((s) => ({ id: s.id, nombre: s.nombre, principal: s.id === req.user.subcomponenteId, formatos: formatosDeSub(s) }))
+}
 const anioCO = () => Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric' }).format(new Date()))
 const nombreV1 = (datos) => datos.nombreComercial || datos.establecimiento || datos.razonSocial || ''
 
@@ -93,7 +102,7 @@ const gruposDe = (v, def) => (v.nueva ? V2.firmasDe(def) : [{ grupo: 'funcionari
  */
 async function actaPermitida(req, { lectura = false } = {}) {
   const a = await actaPorId(Number(req.params.id))
-  if (!a || (a.userId !== req.user.id && !esAdmin(req.user) && !(lectura && (await veActasDeTodos(req))))) throw new HttpError(404, 'Esa acta no existe.')
+  if (!a || (a.userId !== req.user.id && !esAdmin(req.user) && !(lectura && veActa(await alcance(req, 'actas.todas', { global: await veTodasGlobal(req) }), req.user, a)))) throw new HttpError(404, 'Esa acta no existe.')
   return a
 }
 /** …y su formato debe existir en la versión aprobada */
@@ -106,12 +115,15 @@ const formatoDe = (v, a) => {
 router.get('/formularios', h(async (req, res) => {
   const v = await version(req)
   const formularios = v.F.FORMULARIOS.map((f) => ({ id: f.id, titulo: f.titulo, corto: f.corto, familia: f.familia, grupo: f.grupo, orden: f.orden }))
-  res.json(v.nueva ? { grupos: V2.GRUPOS, formularios } : { formularios })
+  // «Equipo por subcomponente»: cada quien elige su subcomponente y ve solo sus formatos (el administrador, todos)
+  const equipo = v.nueva && !esAdmin(req.user) && (await equipoActivo(req)) ? { subcomponentes: await misSubcomponentes(req) } : {}
+  res.json(v.nueva ? { grupos: V2.GRUPOS, formularios, ...equipo } : { formularios })
 }))
 
 router.get('/', h(async (req, res) => {
   const v = await version(req)
-  const actas = await listarActas({ userId: (await veActasDeTodos(req)) ? undefined : req.user.id })
+  const alc = await alcance(req, 'actas.todas', { global: await veTodasGlobal(req) })
+  const actas = (await listarActas({ userId: alc.todas || alc.subs.size ? undefined : req.user.id })).filter((a) => veActa(alc, req.user, a))
   const nombres = new Map((await listarUsuarios()).map((u) => [u.id, u.nombre]))
   const fotos = new Map()
   if (v.evid) for (const e of await listarEvidencias(actas.map((a) => a.id))) fotos.set(e.actaId, (fotos.get(e.actaId) ?? 0) + 1)
@@ -141,6 +153,16 @@ router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h
   const v = await version(req)
   const def = v.F.formulario(String(req.body?.tipo ?? ''))
   if (!def) throw new HttpError(400, 'Ese formato no existe.')
+  // «Equipo por subcomponente»: el acta es de uno de sus subcomponentes y el formato tiene que ser de ese subcomponente
+  let sub = req.user.subcomponenteId ?? null
+  if (v.nueva && !esAdmin(req.user) && (await equipoActivo(req))) {
+    const mios = await misSubcomponentes(req)
+    if (!mios.length) throw new HttpError(409, 'Todavía no tienes un subcomponente. Pídele al administrador que te asigne uno (Componentes).', { code: 'SIN_SUBCOMPONENTE' })
+    const elegido = mios.find((s) => s.id === Number(req.body?.subcomponenteId)) ?? (mios.length === 1 ? mios[0] : null)
+    if (!elegido) throw new HttpError(400, 'Elige el subcomponente del acta.', { code: 'ELIGE_SUBCOMPONENTE' })
+    if (!elegido.formatos.includes(def.id)) throw new HttpError(400, `Ese formato no es del subcomponente ${elegido.nombre}.`)
+    sub = elegido.id
+  }
   const comp = req.user.componenteId ? await componentePorId(req.user.componenteId) : null
   if (!comp || !comp.activo) throw new HttpError(409, 'Todavía no tienes un componente asignado. Pídele al administrador que te asigne uno (Componentes).', { code: 'SIN_COMPONENTE' })
   const p = req.user.perfil ?? {}
@@ -175,7 +197,7 @@ router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h
     if (def.familia === 'inspeccion') Object.assign(datos, { ciudad: datos.ciudad || vi.municipio, municipio: datos.municipio || vi.municipio })
     else for (const k of ['ciudad', 'municipio']) if (def.secciones?.some((s) => s.campos.some((c) => c.id === k)) && !datos[k]) datos[k] = vi.municipio
   }
-  const a = await crearActa({ tipo: def.id, userId: req.user.id, componenteId: comp.id, datos, visitaId: vi?.id ?? null, subcomponenteId: req.user.subcomponenteId ?? null })
+  const a = await crearActa({ tipo: def.id, userId: req.user.id, componenteId: comp.id, datos, visitaId: vi?.id ?? null, subcomponenteId: sub })
   res.status(201).json({ acta: a })
 }))
 

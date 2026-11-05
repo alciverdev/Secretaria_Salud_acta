@@ -64,6 +64,10 @@ export function ensureDatosReady() {
     // cumplimiento: correos dados de baja y pedidos de borrar los datos personales (solo se agrega)
     await db.query('CREATE TABLE IF NOT EXISTS app_bajas (correo text PRIMARY KEY, creado timestamptz NOT NULL DEFAULT now())')
     await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS borrado jsonb NOT NULL DEFAULT '{}'")
+    // equipo por subcomponente: subcomponentes de apoyo, líder del principal y formatos de cada subcomponente (solo se agrega)
+    await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS apoyo jsonb NOT NULL DEFAULT '[]'")
+    await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS lider boolean NOT NULL DEFAULT false')
+    await db.query('ALTER TABLE app_subcomponentes ADD COLUMN IF NOT EXISTS formatos jsonb')
   })()
   return ready
 }
@@ -99,6 +103,8 @@ const fila = (r) =>
     subcomponenteId: r.subcomponente_id ?? null,
     perfil: r.perfil && typeof r.perfil === 'object' ? r.perfil : {},
     borrado: r.borrado && typeof r.borrado === 'object' ? r.borrado : {},
+    apoyo: Array.isArray(r.apoyo) ? r.apoyo.map(Number).filter(Number.isInteger) : [],
+    lider: r.lider === true,
   }
 const visita = (r) => r && { id: r.id, userId: r.user_id, nombre: r.nombre, tipo: r.tipo, establecimiento: r.establecimiento || null, nota: r.nota || '', lat: Number(r.lat), lng: Number(r.lng), precision: r.precision == null ? null : Number(r.precision), municipio: r.municipio || null, at: new Date(r.at).toISOString() }
 
@@ -144,11 +150,11 @@ export async function actualizarUsuario(id, patch) {
   // identidadInfo se guarda en la columna identidad_info
   const campos = Object.entries(patch)
     .map(([k, v]) => [k === 'identidadInfo' ? 'identidad_info' : k === 'componenteId' ? 'componente_id' : k === 'subcomponenteId' ? 'subcomponente_id' : k, v])
-    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil', 'borrado'].includes(k) && v !== undefined)
+    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil', 'borrado', 'apoyo', 'lider'].includes(k) && v !== undefined)
   if (!campos.length) return usuarioPorId(id)
   if (db) {
     const sets = campos.map(([k], i) => `${k} = $${i + 2}`)
-    const vals = campos.map(([k, v]) => (k === 'permisos' || k === 'identidad_info' || k === 'perfil' || k === 'borrado' ? JSON.stringify(v) : v))
+    const vals = campos.map(([k, v]) => (k === 'permisos' || k === 'identidad_info' || k === 'perfil' || k === 'borrado' || k === 'apoyo' ? JSON.stringify(v) : v))
     try {
       const { rows } = await db.query(`UPDATE app_users SET ${sets.join(', ')}, actualizado = now() WHERE id = $1 RETURNING *`, [id, ...vals])
       return fila(rows[0])
@@ -400,7 +406,7 @@ export async function actualizarComponente(id, patch) {
 }
 
 // ---------- subcomponentes (solo para ordenar las evidencias) ----------
-const subcomponente = (r) => r && { id: r.id, componenteId: r.componente_id, nombre: r.nombre, activo: r.activo !== false, creado: new Date(r.creado).toISOString() }
+const subcomponente = (r) => r && { id: r.id, componenteId: r.componente_id, nombre: r.nombre, activo: r.activo !== false, creado: new Date(r.creado).toISOString(), formatos: Array.isArray(r.formatos) ? r.formatos.map(String) : null }
 
 export async function listarSubcomponentes() {
   const db = await pg()
@@ -435,12 +441,12 @@ export async function crearSubcomponente({ componenteId, nombre }) {
 
 export async function actualizarSubcomponente(id, patch) {
   const db = await pg()
-  const campos = Object.entries(patch).filter(([k, v]) => ['nombre', 'activo'].includes(k) && v !== undefined)
+  const campos = Object.entries(patch).filter(([k, v]) => ['nombre', 'activo', 'formatos'].includes(k) && v !== undefined)
   if (!campos.length) return subcomponentePorId(id)
   if (db) {
     try {
       const sets = campos.map(([k], i) => `${k} = $${i + 2}`).join(', ')
-      return subcomponente((await db.query(`UPDATE app_subcomponentes SET ${sets} WHERE id = $1 RETURNING *`, [id, ...campos.map(([, v]) => v)])).rows[0])
+      return subcomponente((await db.query(`UPDATE app_subcomponentes SET ${sets} WHERE id = $1 RETURNING *`, [id, ...campos.map(([k, v]) => (k === 'formatos' ? JSON.stringify(v) : v))])).rows[0])
     } catch (err) {
       if (err.code === '23505') throw new HttpError(409, 'Ese componente ya tiene un subcomponente con ese nombre.')
       throw err

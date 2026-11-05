@@ -4,9 +4,10 @@ import { ESTABLECIMIENTOS, TIPOS_VISITA, tiene } from '../../../shared/visitas.j
 import { requireAuth, requireIdentidad, requirePerm } from '../auth.js'
 import { formulario, nombreDe } from '../../../shared/formularios/index.js'
 import { NOMBRES_MUNICIPIOS } from '../../../shared/municipios.js'
-import { actasDeVisita, crearVisita, listarEvidencias, listarVisitas, visitaPorId } from '../datos.js'
+import { actasDeVisita, crearVisita, listarEvidencias, listarUsuarios, listarVisitas, visitaPorId } from '../datos.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
-import { HttpError, rateLimit } from '../security.js'
+import { HttpError, hasDevKey, rateLimit } from '../security.js'
+import { alcance, equipoActivo, subsDe } from '../acceso.js'
 import { readContent } from '../store.js'
 
 // Visitas en terreno: la persona marca dónde está y qué hizo; nombre, fecha y hora las pone el servidor.
@@ -22,6 +23,8 @@ const numero = (v, min, max, que) => {
 }
 
 router.post('/', requirePerm('visitas.registrar'), rateLimit({ name: 'visita', max: 120, windowSec: 3600 }), h(async (req, res) => {
+  // «Visitas solo de consulta»: las visitas se marcan al crear el acta
+  if (!hasDevKey(req) && novedadAprobada(await readContent(), 'visitas-solo-consulta')) throw new HttpError(403, 'Las visitas se marcan al crear el acta.', { code: 'SOLO_CONSULTA' })
   const b = req.body ?? {}
   const tipo = String(b.tipo ?? '')
   if (!TIPOS_VISITA.some((t) => t.id === tipo)) throw new HttpError(400, 'Elige el tipo de visita.')
@@ -47,7 +50,14 @@ router.post('/', requirePerm('visitas.registrar'), rateLimit({ name: 'visita', m
 
 // ?todos=1&usuario=<id>&tipo=<id>&desde=<ISO>
 router.get('/', h(async (req, res) => {
-  const puedeTodos = novedadAprobada(await readContent(), 'visitas-ver-equipo') && tiene(req.user, 'visitas.ver')
+  let puedeTodos = novedadAprobada(await readContent(), 'visitas-ver-equipo') && tiene(req.user, 'visitas.ver')
+  // «Equipo por subcomponente»: «de todos» es de su subcomponente (el líder, el principal; con el permiso, todos los suyos)
+  let quienes = null
+  if (!tiene(req.user, 'usuarios.admin') && (await equipoActivo(req))) {
+    const alc = await alcance(req, 'visitas.ver')
+    puedeTodos = alc.subs.size > 0
+    quienes = new Set((await listarUsuarios()).filter((u) => subsDe(u).some((x) => alc.subs.has(x))).map((u) => u.id))
+  }
   if (!puedeTodos && !tiene(req.user, 'visitas.registrar')) throw new HttpError(403, 'No tienes permiso para esto.')
   const todos = puedeTodos && req.query.todos === '1'
   const usuario = Number(req.query.usuario)
@@ -57,7 +67,7 @@ router.get('/', h(async (req, res) => {
     tipo: TIPOS_VISITA.some((t) => t.id === req.query.tipo) ? String(req.query.tipo) : undefined,
     desde,
   })
-  res.json({ visitas, todos, puedeTodos })
+  res.json({ visitas: quienes && todos ? visitas.filter((x) => x.userId === req.user.id || quienes.has(x.userId)) : visitas, todos, puedeTodos })
 }))
 
 // «Evidencias de las visitas»: las actas hechas en esa visita y sus fotos (solo las que quien pregunta puede ver)

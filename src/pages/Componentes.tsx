@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { ChevronRight, Search } from 'lucide-react'
+import { FORMULARIOS, GRUPOS } from '../../shared/formularios/index.js'
 import Paginado from '../components/Paginado.tsx'
 import { api } from '../lib/api.ts'
+import { useNovedad } from '../lib/novedad.ts'
 
 interface Componente {
   id: number
@@ -13,6 +16,7 @@ interface Subcomponente {
   componenteId: number
   nombre: string
   activo: boolean
+  formatos?: string[]
 }
 interface Persona {
   id: number
@@ -22,13 +26,90 @@ interface Persona {
   activo: boolean
   componenteId: number | null
   subcomponenteId?: number | null
+  apoyo?: number[]
+  lider?: boolean
 }
 
 const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
 const anio = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric' }).format(new Date())
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-/** «Evidencias de las visitas»: los subcomponentes de un componente (solo ordenan las evidencias; no tocan el número del acta). */
-function Subcomponentes({ c, subs, personas, recargar, avisar }: { c: Componente; subs: Subcomponente[]; personas: Persona[]; recargar: () => void; avisar: (ok: boolean, t: string) => void }) {
+/** Texto que se cambia ahí mismo («Componentes más cómodos»): toca «Cambiar», escribe y guarda; Esc cancela. */
+function EnLinea({ valor, etiqueta, max, mayusculas, alGuardar }: { valor: string; etiqueta: string; max: number; mayusculas?: boolean; alGuardar: (v: string) => Promise<void> }) {
+  const [editando, setEditando] = useState(false)
+  const [texto, setTexto] = useState(valor)
+  const [guardando, setGuardando] = useState(false)
+  if (!editando)
+    return (
+      <button type="button" onClick={() => { setTexto(valor); setEditando(true) }} className="min-h-11 px-1 text-sm text-sky-800 underline underline-offset-2">
+        Cambiar {etiqueta}
+      </button>
+    )
+  const guardar = async (e: FormEvent) => {
+    e.preventDefault()
+    const v = texto.trim()
+    if (!v || v === valor) return setEditando(false)
+    setGuardando(true)
+    try {
+      await alGuardar(v)
+      setEditando(false)
+    } finally {
+      setGuardando(false)
+    }
+  }
+  return (
+    <form onSubmit={guardar} className="flex flex-wrap items-center gap-2">
+      <label className="sr-only" htmlFor={`en-linea-${etiqueta}-${valor}`}>{etiqueta}</label>
+      <input
+        id={`en-linea-${etiqueta}-${valor}`}
+        autoFocus
+        maxLength={max}
+        value={texto}
+        onKeyDown={(e) => e.key === 'Escape' && setEditando(false)}
+        onChange={(e) => setTexto(mayusculas ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : e.target.value)}
+        className={`min-h-11 w-40 rounded-lg border border-slate-300 bg-white px-3 ${mayusculas ? 'uppercase' : ''}`}
+      />
+      <button disabled={guardando} className="min-h-11 rounded-lg bg-sky-700 px-4 text-sm font-semibold text-white disabled:opacity-60">Guardar</button>
+      <button type="button" onClick={() => setEditando(false)} className="min-h-11 px-2 text-sm underline">Cancelar</button>
+    </form>
+  )
+}
+
+/** «Equipo por subcomponente»: qué formatos usa el subcomponente (salen al crear un acta de ese subcomponente). */
+function Formatos({ s, guardar }: { s: Subcomponente; guardar: (formatos: string[]) => Promise<void> }) {
+  const elegidos = s.formatos ?? []
+  const poner = (id: string, si: boolean) => guardar(si ? [...elegidos, id] : elegidos.filter((x) => x !== id))
+  return (
+    <details className="group/f mt-2 rounded-lg bg-white ring-1 ring-black/5">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm">
+        <ChevronRight aria-hidden className="size-4 transition-transform group-open/f:rotate-90" />
+        Formatos de actas · <span className="font-medium">{elegidos.length} de {FORMULARIOS.length}</span>
+      </summary>
+      <div className="space-y-3 border-t border-slate-100 p-3">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => guardar(FORMULARIOS.map((f) => f.id))} className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-medium">Todos</button>
+          <button type="button" onClick={() => guardar([])} className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-medium">Ninguno</button>
+        </div>
+        {GRUPOS.map((g) => (
+          <fieldset key={g.id}>
+            <legend className="mb-1 text-xs font-semibold text-slate-600">{g.titulo}</legend>
+            <div className="grid gap-x-4 sm:grid-cols-2">
+              {FORMULARIOS.filter((f) => f.grupo === g.id).map((f) => (
+                <label key={f.id} className="flex min-h-10 items-center gap-2 text-sm">
+                  <input type="checkbox" className="size-4" checked={elegidos.includes(f.id)} onChange={(e) => poner(f.id, e.target.checked)} />
+                  {f.corto}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+    </details>
+  )
+}
+
+/** Los subcomponentes de un componente (solo ordenan las evidencias y, con «Equipo por subcomponente», las actas). */
+function Subcomponentes({ c, subs, personas, recargar, avisar, comodos, equipo }: { c: Componente; subs: Subcomponente[]; personas: Persona[]; recargar: () => void; avisar: (ok: boolean, t: string) => void; comodos: boolean; equipo: boolean }) {
   const [nombre, setNombre] = useState('')
   const propios = subs.filter((s) => s.componenteId === c.id)
   const crear = async (e: FormEvent) => {
@@ -48,26 +129,34 @@ function Subcomponentes({ c, subs, personas, recargar, avisar }: { c: Componente
       recargar()
     } catch (err) {
       avisar(false, (err as Error).message)
+      throw err
     }
   }
   const renombrar = (s: Subcomponente) => {
     const n = window.prompt(`Nuevo nombre para «${s.nombre}»`, s.nombre)
     if (n && n.trim() !== s.nombre) void cambiar(s, { nombre: n.trim() })
   }
-  return (
-    <div className="basis-full space-y-2 rounded-lg bg-slate-50 p-3">
-      <p className="text-xs font-semibold text-slate-600">Subcomponentes</p>
+  const enEl = (s: Subcomponente) => personas.filter((p) => p.subcomponenteId === s.id || p.apoyo?.includes(s.id)).length
+  const lista = (
+    <div className="space-y-2">
       {!propios.length && <p className="text-sm text-slate-600">Sin subcomponentes todavía.</p>}
       {propios.length > 0 && (
         <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
           {propios.map((s) => (
-            <li key={s.id} className={`flex flex-wrap items-center gap-2 p-2 ${s.activo ? '' : 'opacity-60'}`}>
-              <span className="min-w-32 flex-1 text-sm">
-                <span className="font-medium">{s.nombre}</span>
-                <span className="text-slate-500"> · {personas.filter((p) => p.subcomponenteId === s.id).length} persona(s){s.activo ? '' : ' · desactivado'}</span>
-              </span>
-              <button type="button" onClick={() => renombrar(s)} className="min-h-11 px-1 text-sm text-sky-800 underline">Cambiar nombre</button>
-              <button type="button" onClick={() => cambiar(s, { activo: !s.activo })} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{s.activo ? 'Desactivar' : 'Activar'}</button>
+            <li key={s.id} className={`p-2 ${s.activo ? '' : 'opacity-60'}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-32 flex-1 text-sm">
+                  <span className="font-medium">{s.nombre}</span>
+                  <span className="text-slate-500"> · {enEl(s)} persona(s){s.activo ? '' : ' · desactivado'}</span>
+                </span>
+                {comodos ? (
+                  <EnLinea valor={s.nombre} etiqueta="nombre" max={80} alGuardar={(v) => cambiar(s, { nombre: v })} />
+                ) : (
+                  <button type="button" onClick={() => renombrar(s)} className="min-h-11 px-1 text-sm text-sky-800 underline">Cambiar nombre</button>
+                )}
+                <button type="button" onClick={() => cambiar(s, { activo: !s.activo }).catch(() => {})} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{s.activo ? 'Desactivar' : 'Activar'}</button>
+              </div>
+              {equipo && <Formatos s={s} guardar={(f) => cambiar(s, { formatos: f })} />}
             </li>
           ))}
         </ul>
@@ -81,22 +170,43 @@ function Subcomponentes({ c, subs, personas, recargar, avisar }: { c: Componente
       </form>
     </div>
   )
+  if (!comodos)
+    return (
+      <div className="basis-full space-y-2 rounded-lg bg-slate-50 p-3">
+        <p className="text-xs font-semibold text-slate-600">Subcomponentes</p>
+        {lista}
+      </div>
+    )
+  return (
+    <details className="group basis-full rounded-lg bg-slate-50">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm font-semibold text-slate-700">
+        <ChevronRight aria-hidden className="size-4 transition-transform group-open:rotate-90" />
+        Subcomponentes · {propios.length}
+      </summary>
+      <div className="px-3 pb-3">{lista}</div>
+    </details>
+  )
 }
 
 /** Componentes (novedad «componentes»): crear, cambiar su sigla y asignar a cada persona. Con «Evidencias», también sus subcomponentes. */
 export default function Componentes() {
+  // «Componentes más cómodos»: cambiar sin ventanas del navegador, subcomponentes plegables y buscador de personas
+  const comodos = useNovedad('componentes-ajustes')
   const [componentes, setComponentes] = useState<Componente[]>([])
   const [subs, setSubs] = useState<Subcomponente[] | null>(null)
+  const [equipo, setEquipo] = useState(false)
   const [personas, setPersonas] = useState<Persona[]>([])
   const [form, setForm] = useState({ nombre: '', sigla: '' })
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null)
+  const [buscar, setBuscar] = useState('')
 
   const cargar = useCallback(() => {
-    api<{ componentes: Componente[]; usuarios: Persona[]; subcomponentes?: Subcomponente[] }>('/componentes')
+    api<{ componentes: Componente[]; usuarios: Persona[]; subcomponentes?: Subcomponente[]; equipo?: boolean }>('/componentes')
       .then((d) => {
         setComponentes(d.componentes)
         setPersonas(d.usuarios)
         setSubs(Array.isArray(d.subcomponentes) ? d.subcomponentes : null)
+        setEquipo(Boolean(d.equipo))
       })
       .catch((e) => setMsg({ ok: false, t: e.message }))
   }, [])
@@ -123,17 +233,19 @@ export default function Componentes() {
       cargar()
     } catch (err) {
       setMsg({ ok: false, t: (err as Error).message })
+      throw err
     }
   }
   const cambiarSigla = (c: Componente) => {
     const s = window.prompt(`Nueva sigla para «${c.nombre}» (la que sale en el número del acta). Los números ya emitidos no cambian.`, c.sigla)
-    if (s && s.trim().toUpperCase() !== c.sigla) void cambiar(c, { sigla: s.trim().toUpperCase() })
+    if (s && s.trim().toUpperCase() !== c.sigla) void cambiar(c, { sigla: s.trim().toUpperCase() }).catch(() => {})
   }
-  const asignar = async (p: Persona, cambio: { componenteId?: number | null; subcomponenteId?: number | null }) => {
+  const asignar = async (p: Persona, cambio: { componenteId?: number | null; subcomponenteId?: number | null; apoyo?: number[] }) => {
     setMsg(null)
     const nuevo = { ...p, ...cambio }
     // al cambiar de componente, el subcomponente de otro componente se quita
     if (cambio.componenteId !== undefined && subs && p.subcomponenteId && subs.find((s) => s.id === p.subcomponenteId)?.componenteId !== cambio.componenteId) nuevo.subcomponenteId = null
+    if (cambio.subcomponenteId !== undefined && nuevo.apoyo) nuevo.apoyo = nuevo.apoyo.filter((x) => x !== cambio.subcomponenteId)
     setPersonas((l) => l.map((x) => (x.id === p.id ? nuevo : x)))
     try {
       await api(`/componentes/usuario/${p.id}`, { method: 'PUT', body: cambio })
@@ -143,11 +255,14 @@ export default function Componentes() {
     }
   }
 
+  const q = sinTildes(buscar.trim())
+  const visibles = comodos && q ? personas.filter((p) => sinTildes(`${p.nombre} ${p.usuario}`).includes(q)) : personas
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold sm:text-2xl">Componentes</h2>
-        <p className="text-sm text-slate-600">La sigla es la que sale en el número de las actas: SSD-SIGLA-{anio}-01. Cada componente lleva su propio consecutivo.{subs ? ' Los subcomponentes solo ordenan las evidencias: no cambian el número del acta.' : ''}</p>
+        <p className="text-sm text-slate-600">La sigla es la que sale en el número de las actas: SSD-SIGLA-{anio}-01. Cada componente lleva su propio consecutivo.{subs ? (equipo ? ' Las actas son de un subcomponente: cada uno usa sus formatos.' : ' Los subcomponentes solo ordenan las evidencias: no cambian el número del acta.') : ''}</p>
       </div>
       {msg && <p role="status" className={`rounded-lg p-3 text-sm ${msg.ok ? 'bg-green-50 text-green-900' : 'bg-red-50 text-red-800'}`}>{msg.t}</p>}
 
@@ -175,9 +290,13 @@ export default function Componentes() {
                     <p className="font-medium">{c.nombre}</p>
                     <p className="text-sm text-slate-600">SSD-{c.sigla}-{anio}-01 · {personas.filter((p) => p.componenteId === c.id).length} persona(s)</p>
                   </div>
-                  <button type="button" onClick={() => cambiarSigla(c)} className="min-h-11 text-sm text-sky-800 underline">Cambiar sigla</button>
-                  <button type="button" onClick={() => cambiar(c, { activo: !c.activo })} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{c.activo ? 'Desactivar' : 'Activar'}</button>
-                  {subs && <Subcomponentes c={c} subs={subs} personas={personas} recargar={cargar} avisar={avisar} />}
+                  {comodos ? (
+                    <EnLinea valor={c.sigla} etiqueta="sigla" max={8} mayusculas alGuardar={(v) => cambiar(c, { sigla: v })} />
+                  ) : (
+                    <button type="button" onClick={() => cambiarSigla(c)} className="min-h-11 text-sm text-sky-800 underline">Cambiar sigla</button>
+                  )}
+                  <button type="button" onClick={() => cambiar(c, { activo: !c.activo }).catch(() => {})} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{c.activo ? 'Desactivar' : 'Activar'}</button>
+                  {subs && <Subcomponentes c={c} subs={subs} personas={personas} recargar={cargar} avisar={avisar} comodos={comodos} equipo={equipo} />}
                 </li>
               ))}
             </ul>
@@ -186,31 +305,62 @@ export default function Componentes() {
       </div>
 
       <section data-guia="componentes-personas" className="space-y-2">
-        <h3 className="font-semibold">{subs ? 'A qué componente y subcomponente pertenece cada persona' : 'A qué componente pertenece cada persona'}</h3>
-        <Paginado items={personas} etiqueta="personas">
+        <h3 className="font-semibold">{equipo ? 'Subcomponente principal y de apoyo de cada persona' : subs ? 'A qué componente y subcomponente pertenece cada persona' : 'A qué componente pertenece cada persona'}</h3>
+        {comodos && (
+          <label className="relative block">
+            <span className="sr-only">Buscar persona por nombre o cédula</span>
+            <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-slate-400" />
+            <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar persona por nombre o cédula" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-10" />
+          </label>
+        )}
+        {comodos && q && !visibles.length && <p className="text-sm text-slate-600">Nadie coincide con «{buscar}».</p>}
+        <Paginado items={visibles} etiqueta="personas" reinicio={q}>
           {(pagina) => (
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
               {pagina.map((p) => {
                 const deSuComponente = (subs ?? []).filter((s) => s.componenteId === p.componenteId && (s.activo || s.id === p.subcomponenteId))
+                const deApoyo = (subs ?? []).filter((s) => s.activo && s.id !== p.subcomponenteId)
                 return (
                   <li key={p.id} className="flex flex-wrap items-center gap-3 p-3">
                     <div className="min-w-40 flex-1">
-                      <p className="font-medium">{p.nombre}</p>
+                      <p className="font-medium">{p.nombre}{equipo && p.lider ? <span className="ml-2 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">Líder</span> : null}</p>
                       <p className="text-sm text-slate-600">{p.usuario}{p.rol === 'admin' ? ' · Administrador' : ''}</p>
                     </div>
-                    <select aria-label={`Componente de ${p.nombre}`} value={p.componenteId ?? ''} onChange={(e) => asignar(p, { componenteId: e.target.value ? Number(e.target.value) : null })} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 sm:w-64">
+                    <select aria-label={`Componente de ${p.nombre}`} value={p.componenteId ?? ''} onChange={(e) => asignar(p, { componenteId: e.target.value ? Number(e.target.value) : null })} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 sm:w-56">
                       <option value="">Sin componente</option>
                       {componentes.filter((c) => c.activo || c.id === p.componenteId).map((c) => (
                         <option key={c.id} value={c.id}>{c.sigla} · {c.nombre}</option>
                       ))}
                     </select>
                     {subs && (
-                      <select aria-label={`Subcomponente de ${p.nombre}`} disabled={!p.componenteId} value={p.subcomponenteId ?? ''} onChange={(e) => asignar(p, { subcomponenteId: e.target.value ? Number(e.target.value) : null })} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 disabled:bg-slate-50 sm:w-56">
-                        <option value="">{p.componenteId ? 'Sin subcomponente' : 'Primero el componente'}</option>
+                      <select aria-label={`Subcomponente ${equipo ? 'principal ' : ''}de ${p.nombre}`} disabled={!p.componenteId} value={p.subcomponenteId ?? ''} onChange={(e) => asignar(p, { subcomponenteId: e.target.value ? Number(e.target.value) : null })} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 disabled:bg-slate-50 sm:w-52">
+                        <option value="">{p.componenteId ? (equipo ? 'Sin principal' : 'Sin subcomponente') : 'Primero el componente'}</option>
                         {deSuComponente.map((s) => (
-                          <option key={s.id} value={s.id}>{s.nombre}</option>
+                          <option key={s.id} value={s.id}>{equipo ? `Principal: ${s.nombre}` : s.nombre}</option>
                         ))}
                       </select>
+                    )}
+                    {equipo && p.rol !== 'admin' && (
+                      <details className="group/a relative w-full sm:w-52">
+                        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                          <span className="truncate">{p.apoyo?.length ? `Apoya: ${p.apoyo.map((id) => subs?.find((s) => s.id === id)?.nombre).filter(Boolean).join(', ')}` : 'Sin apoyo'}</span>
+                          <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-open/a:rotate-90" />
+                        </summary>
+                        <div className="z-10 mt-1 space-y-1 rounded-lg bg-white p-2 shadow-lg ring-1 ring-black/10 sm:absolute sm:inset-x-0">
+                          {!deApoyo.length && <p className="px-1 text-sm text-slate-600">No hay otros subcomponentes.</p>}
+                          {deApoyo.map((s) => (
+                            <label key={s.id} className="flex min-h-10 items-center gap-2 px-1 text-sm">
+                              <input
+                                type="checkbox"
+                                className="size-4"
+                                checked={p.apoyo?.includes(s.id) ?? false}
+                                onChange={(e) => asignar(p, { apoyo: e.target.checked ? [...(p.apoyo ?? []), s.id] : (p.apoyo ?? []).filter((x) => x !== s.id) })}
+                              />
+                              {s.nombre}
+                            </label>
+                          ))}
+                        </div>
+                      </details>
                     )}
                   </li>
                 )

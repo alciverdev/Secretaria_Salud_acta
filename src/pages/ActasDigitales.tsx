@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Search } from 'lucide-react'
 import { fechaCO } from '../../shared/visitas.js'
 import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
 import MarcarVisita, { type EleccionVisita } from '../components/MarcarVisita.tsx'
@@ -35,6 +36,13 @@ interface Grupo {
   id: string
   titulo: string
 }
+/** «Equipo por subcomponente»: los subcomponentes de quien crea el acta, con sus formatos */
+interface MiSub {
+  id: number
+  nombre: string
+  principal: boolean
+  formatos: string[]
+}
 const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 /** Elegir el formato de un documento nuevo (también es la página «Nueva acta»): los 22 formatos por grupo, con buscador. */
@@ -51,21 +59,27 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
   const [error, setError] = useState('')
   const [creando, setCreando] = useState('')
   const [elegido, setElegido] = useState<Formato | null>(null)
+  const [subs, setSubs] = useState<MiSub[] | null>(null)
+  const [sub, setSub] = useState<MiSub | null>(null)
   useEffect(() => {
-    api<{ formularios: Formato[]; grupos?: Grupo[] }>('/actas/formularios')
+    api<{ formularios: Formato[]; grupos?: Grupo[]; subcomponentes?: MiSub[] }>('/actas/formularios')
       .then((d) => {
         setFormatos(d.formularios)
         setGrupos(d.grupos ?? [{ id: 'inspeccion', titulo: 'Actas de inspección' }])
+        if (d.subcomponentes) {
+          setSubs(d.subcomponentes)
+          if (d.subcomponentes.length === 1) setSub(d.subcomponentes[0])
+        }
       })
       .catch((e) => setError(e.message))
   }, [])
   const q = sinTildes(buscar.trim())
-  const coincide = (f: Formato) => !q || sinTildes(`${f.corto} ${f.titulo}`).includes(q)
+  const coincide = (f: Formato) => (!subs || (sub?.formatos.includes(f.id) ?? false)) && (!q || sinTildes(`${f.corto} ${f.titulo}`).includes(q))
   const crear = async (f: Formato, visita?: EleccionVisita) => {
     setCreando(f.id)
     setError('')
     try {
-      const { acta } = await api<{ acta: { id: number } }>('/actas', { method: 'POST', body: { tipo: f.id, ...(visita ?? {}) } })
+      const { acta } = await api<{ acta: { id: number } }>('/actas', { method: 'POST', body: { tipo: f.id, ...(visita ?? {}), ...(sub ? { subcomponenteId: sub.id } : {}) } })
       navegar(`/actas/${acta.id}`)
     } catch (e) {
       setError((e as Error).message)
@@ -91,6 +105,21 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
         <h3 className="text-lg font-bold">¿Qué documento vas a llenar?</h3>
         {alCerrar && <button type="button" onClick={alCerrar} className="min-h-11 px-2 text-sm underline">Cerrar</button>}
       </div>
+      {subs && !subs.length && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Todavía no tienes un subcomponente. Pídele al administrador que te asigne uno en Componentes.</p>}
+      {subs && subs.length > 1 && (
+        <div role="radiogroup" aria-label="Subcomponente del acta" className="space-y-2">
+          <p className="text-sm font-medium">¿De qué subcomponente es el acta?</p>
+          <div className="flex flex-wrap gap-2">
+            {subs.map((x) => (
+              <button key={x.id} type="button" role="radio" aria-checked={sub?.id === x.id} onClick={() => setSub(x)} className="min-h-11 rounded-full border border-slate-300 bg-white px-4 text-sm font-medium aria-checked:border-sky-700 aria-checked:bg-sky-700 aria-checked:text-white">
+                {x.nombre}{x.principal ? '' : ' · apoyo'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {subs && subs.length > 0 && !sub && <p className="text-sm text-slate-600">Elige el subcomponente para ver sus formatos.</p>}
+      {sub && !sub.formatos.length && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{sub.nombre} todavía no tiene formatos. El administrador los elige en Componentes.</p>}
       <label className="block">
         <span className="sr-only">Buscar formato</span>
         <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar: carne, vehículos, medida, ficha…" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3" />
@@ -120,7 +149,7 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
           </section>
         )
       })}
-      {formatos.length > 0 && !formatos.some(coincide) && <p className="text-sm text-slate-600">Ningún formato coincide con «{buscar}».</p>}
+      {formatos.length > 0 && q && !formatos.some(coincide) && <p className="text-sm text-slate-600">Ningún formato coincide con «{buscar}».</p>}
     </div>
   )
 }
@@ -133,6 +162,10 @@ export default function ActasDigitales() {
   // «Ver las actas de todo el equipo»: quien las ve todas filtra por persona
   const veTodas = useNovedad('actas-ver-todas') && puede(usuario, 'actas.todas')
   const [persona, setPersona] = useState('')
+  // «Buscadores»: por número, establecimiento, formato o persona
+  const conBuscador = useNovedad('buscadores-usuarios')
+  const [buscarActa, setBuscarActa] = useState('')
+  const qa = sinTildes(buscarActa.trim())
   const [actas, setActas] = useState<Resumen[]>([])
   const [error, setError] = useState('')
   const [elegir, setElegir] = useState(false)
@@ -160,7 +193,7 @@ export default function ActasDigitales() {
   }
 
   const personas = veTodas ? [...new Set(actas.map((a) => a.autor).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'es')) : []
-  const visibles = actas.filter((a) => (filtro === 'todas' || a.estado === filtro) && (!persona || a.autor === persona))
+  const visibles = actas.filter((a) => (filtro === 'todas' || a.estado === filtro) && (!persona || a.autor === persona) && (!qa || sinTildes(`${a.numero ?? ''} ${a.establecimiento} ${a.formulario} ${a.autor}`).includes(qa)))
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -173,6 +206,13 @@ export default function ActasDigitales() {
         <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4">
           <ElegirFormato alCerrar={() => setElegir(false)} />
         </div>
+      )}
+      {conBuscador && (
+        <label className="relative block">
+          <span className="sr-only">Buscar acta</span>
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-slate-400" />
+          <input type="search" value={buscarActa} onChange={(e) => setBuscarActa(e.target.value)} placeholder="Número, establecimiento, formato o persona" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-10" />
+        </label>
       )}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar">
         {(['todas', 'borrador', 'finalizada'] as const).map((f) => (
@@ -190,10 +230,10 @@ export default function ActasDigitales() {
         )}
       </div>
       <div data-guia="actas-lista">
-        <Paginado items={visibles} reinicio={`${filtro}|${persona}`} etiqueta="actas">
+        <Paginado items={visibles} reinicio={`${filtro}|${persona}|${qa}`} etiqueta="actas">
           {(pagina) => (
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-              {!visibles.length && <li className="p-4 text-slate-600">{actas.length ? 'No hay actas con ese filtro.' : 'Todavía no hay actas. Toca «+ Nueva acta» para empezar.'}</li>}
+              {!visibles.length && <li className="p-4 text-slate-600">{actas.length ? (qa ? `Ninguna acta coincide con «${buscarActa}».` : 'No hay actas con ese filtro.') : 'Todavía no hay actas. Toca «+ Nueva acta» para empezar.'}</li>}
               {pagina.map((a) => (
                 <li key={a.id} className="flex items-stretch">
                   <a href={`#/actas/${a.id}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 p-3 hover:bg-slate-50">

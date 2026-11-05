@@ -154,3 +154,38 @@ test('«Permisos con nombres claros»: cada módulo dice «solo las suyas» o «
   const despues = (await call('GET', '/permisos', { token: admin })).data.permisos.map((p) => p.label)
   for (const n of ['Visitas: solo las suyas', 'Actas: de todos']) assert.ok(despues.includes(n), `${n} en ${despues}`)
 })
+
+test('«Equipo por subcomponente»: formatos por subcomponente, elegir el subcomponente y el líder ve todo lo de su subcomponente', async () => {
+  const comps = (await call('GET', '/componentes', { token: admin })).data
+  const comp = comps.componentes[0]
+  const ali = (await call('POST', `/componentes/${comp.id}/subcomponentes`, { token: admin, body: { nombre: 'Alimentos' } })).data.subcomponente
+  const sqp = (await call('POST', `/componentes/${comp.id}/subcomponentes`, { token: admin, body: { nombre: 'SQP' } })).data.subcomponente
+  const idAna = comps.usuarios.find((u) => u.usuario === 'ana').id
+  assert.equal((await call('PUT', `/componentes/usuario/${idAna}`, { token: admin, body: { lider: true } })).status, 403, 'sin aprobarla, no hay líder')
+  await aprobar({ 'equipo-subcomponentes': true })
+  await call('PUT', `/componentes/usuario/${idAna}`, { token: admin, body: { subcomponenteId: ali.id } })
+  await call('PUT', `/componentes/usuario/${idLuis}`, { token: admin, body: { subcomponenteId: sqp.id, apoyo: [ali.id] } })
+  // Alimentos usa los 22 formatos; SQP, ninguno hasta que se elijan
+  const f = (await call('GET', '/actas/formularios', { token: luis })).data.subcomponentes
+  assert.deepEqual(f.map((s) => [s.nombre, s.principal, s.formatos.length]), [['SQP', true, 0], ['Alimentos', false, 22]])
+  assert.equal((await call('POST', '/actas', { token: luis, body: { tipo: 'diligencia-ivc', ...VISITA } })).data.code, 'ELIGE_SUBCOMPONENTE')
+  assert.equal((await call('POST', '/actas', { token: luis, body: { tipo: 'diligencia-ivc', subcomponenteId: sqp.id, ...VISITA } })).status, 400, 'no es formato de SQP')
+  await call('PUT', `/componentes/subcomponentes/${sqp.id}`, { token: admin, body: { formatos: ['diligencia-ivc'] } })
+  const deLuis = (await call('POST', '/actas', { token: luis, body: { tipo: 'diligencia-ivc', subcomponenteId: sqp.id, ...VISITA } })).data.acta
+  assert.equal(deLuis.subcomponenteId, sqp.id)
+  const enAli = (await call('POST', '/actas', { token: luis, body: { tipo: 'diligencia-ivc', subcomponenteId: ali.id, ...VISITA } })).data.acta
+  // Ana (normal) solo ve las suyas; como líder de Alimentos ve la de Luis en Alimentos, pero no la de SQP
+  await call('PUT', `/permisos/${idAna}`, { token: admin, body: { permisos: ['visitas.registrar'] } })
+  let deAna = (await call('GET', '/actas', { token: ana })).data.actas.map((a) => a.id)
+  assert.ok(!deAna.includes(enAli.id))
+  assert.equal((await call('PUT', `/componentes/usuario/${idAna}`, { token: admin, body: { lider: true } })).status, 200)
+  deAna = (await call('GET', '/actas', { token: ana })).data.actas.map((a) => a.id)
+  assert.ok(deAna.includes(enAli.id), 'la líder ve las actas de su subcomponente')
+  assert.ok(!deAna.includes(deLuis.id), 'pero no las de otro subcomponente')
+  assert.equal((await call('GET', `/actas/${enAli.id}`, { token: ana })).status, 200)
+  assert.equal((await call('GET', `/actas/${deLuis.id}`, { token: ana })).status, 404)
+  // Permisos manda los subcomponentes y quién es líder
+  const per = (await call('GET', '/permisos', { token: admin })).data
+  assert.ok(per.subcomponentes.some((s) => s.nombre === 'Alimentos'))
+  assert.equal(per.usuarios.find((u) => u.id === idAna).lider, true)
+})
