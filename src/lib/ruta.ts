@@ -1,8 +1,11 @@
 import { useSyncExternalStore } from 'react'
 
 // Navegación por «#/ruta»: funciona igual en la web, en cualquier servidor y dentro de la app móvil, sin configurar nada en el servidor.
-// Entrar por «/admin» (como en las tiendas) lleva al panel de Usuarios; si la persona no es administradora, App la manda a su inicio.
-const inicial = () => (/^\/admin\/?$/.test(window.location.pathname) ? '/usuarios' : '/inicio')
+
+/** ¿Se entró por la dirección del administrador (/admin)? Ahí solo entra el administrador; abre directo el panel de Usuarios. */
+export const enEntradaAdmin = () => /^\/admin\/?$/.test(window.location.pathname)
+
+const inicial = () => (enEntradaAdmin() ? '/usuarios' : '/inicio')
 const actual = () => (window.location.hash.replace(/^#/, '') || inicial()).split('?')[0]
 
 const suscribir = (aviso: () => void) => {

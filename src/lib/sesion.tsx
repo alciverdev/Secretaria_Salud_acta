@@ -18,7 +18,8 @@ interface Sesion {
   conAcceso: boolean
   usuario: Usuario | null
   cargando: boolean
-  entrar: (usuario: string, clave: string) => Promise<void>
+  /** admin: true si se entra por /admin (el servidor solo deja entrar al administrador) */
+  entrar: (usuario: string, clave: string, admin?: boolean) => Promise<void>
   salir: () => void
   renovar: (token: string, u: Usuario) => void
 }
@@ -55,8 +56,8 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SESION_TERMINADA, salir)
   }, [salir])
 
-  const entrar = async (u: string, clave: string) => {
-    const d = await api<{ token: string; usuario: Usuario }>('/session', { method: 'POST', body: { usuario: u, clave } })
+  const entrar = async (u: string, clave: string, admin = false) => {
+    const d = await api<{ token: string; usuario: Usuario }>('/session', { method: 'POST', body: { usuario: u, clave, ...(admin ? { admin: true } : {}) } })
     guardarToken(d.token)
     setUsuario(d.usuario)
   }

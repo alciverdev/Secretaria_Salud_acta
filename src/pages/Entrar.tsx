@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { enEntradaAdmin } from '../lib/ruta.ts'
 import { useSesion } from '../lib/sesion.tsx'
 
 const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
@@ -15,7 +16,7 @@ export default function Entrar() {
     setEnviando(true)
     setError('')
     try {
-      await entrar(usuario.trim(), clave)
+      await entrar(usuario.trim(), clave, enEntradaAdmin())
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -28,7 +29,7 @@ export default function Entrar() {
       <form onSubmit={enviar} className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div>
           <h1 className="text-xl font-bold text-sky-800">Secretaría de Salud</h1>
-          <p className="text-sm text-slate-600">Entra con tu usuario y contraseña.</p>
+          <p className="text-sm text-slate-600">{enEntradaAdmin() ? 'Panel del administrador.' : 'Entra con tu usuario y contraseña.'}</p>
         </div>
         <label className="block">
           <span className="text-sm font-medium">Usuario</span>

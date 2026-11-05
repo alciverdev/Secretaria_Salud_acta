@@ -16,6 +16,8 @@ router.post('/', rateLimit({ name: 'login', max: 10, windowSec: 900 }), h(async 
   // mismo mensaje si el usuario no existe o la clave está mal (no se revela cuál)
   if (!u || !(await claveCorrecta(clave, u.hash))) throw new HttpError(401, 'Usuario o contraseña incorrectos.')
   if (!u.activo) throw new HttpError(403, 'Este usuario está desactivado. Habla con el administrador.')
+  // la entrada /admin es solo para el administrador (se revisa después de la contraseña, para no revelar quién es administrador)
+  if (req.body?.admin === true && u.rol !== 'admin') throw new HttpError(403, 'Esta entrada es solo para el administrador. Entra desde la dirección normal de la app.', { code: 'NOT_ADMIN' })
   res.json({ token: crearToken(u), usuario: publico(u) })
 }))
 

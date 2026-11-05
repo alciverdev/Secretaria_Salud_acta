@@ -66,6 +66,16 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'diseno-escudo',
+    modulo: 'Apariencia',
+    titulo: 'Nuevo diseño con el escudo',
+    desc: 'Toda la app con el escudo y sus colores (verde, amarillo, crema, rojo y naranja del sol). Menú reorganizado por tareas (Trabajo de campo, Documentos, Administración), inicio con accesos rápidos y resumen de visitas, entrada con el escudo, y el botón «Cerrar sesión» siempre a la vista.',
+    pasos: [
+      { ruta: '/inicio', objetivo: 'inicio-acciones', titulo: 'Todo a la mano', texto: 'Desde el inicio llegas en un toque a lo que más usas: registrar una visita, ver las actas o administrar tu equipo.' },
+      { ruta: '/inicio', objetivo: 'menu-cuenta', titulo: 'Tu cuenta y cerrar sesión', texto: 'Aquí ves con qué usuario estás. Desde aquí entras a tu cuenta y cierras la sesión cuando termines, sobre todo en un equipo compartido.' },
+    ],
+  },
+  {
     id: 'visitas-ver-equipo',
     modulo: 'Visitas',
     titulo: 'Ver las visitas del equipo',

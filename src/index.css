@@ -1,4 +1,21 @@
 @import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+
+/* Colores del escudo (para usar directamente: bg-escudo-verde, text-escudo-oro…) */
+@theme {
+  --color-escudo-verde: #009030;
+  --color-escudo-verde-medio: #007830;
+  --color-escudo-verde-oscuro: #0b4a2a;
+  --color-escudo-noche: #062b19;
+  --color-escudo-amarillo: #ffd800;
+  --color-escudo-oro: #ffc000;
+  --color-escudo-crema: #fff0b8;
+  --color-escudo-crema-suave: #fffbea;
+  --color-escudo-rojo: #d80018;
+  --color-escudo-naranja: #f07800;
+  --color-escudo-cielo: #2f9fd8;
+  --font-escudo: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+}
 
 @layer base {
   html {
@@ -48,4 +65,52 @@
   outline-offset: 4px;
   border-radius: 0.75rem;
   transition: outline-color 0.2s;
+}
+
+/* ===== Diseño con el escudo (novedad «diseno-escudo»): App pone data-diseno="escudo" en <html> ===== */
+/* Las pantallas usan la escala «sky»: aquí se vuelve la escala verde del escudo, así todo cambia de color sin tocar cada pantalla. */
+[data-diseno='escudo'] {
+  --color-sky-50: #eefaf1;
+  --color-sky-100: #d3f1db;
+  --color-sky-200: #a6e1b6;
+  --color-sky-300: #6cc98a;
+  --color-sky-400: #2fae5f;
+  --color-sky-500: #009030;
+  --color-sky-600: #007f2e;
+  --color-sky-700: #006b2a;
+  --color-sky-800: #0b5a2b;
+  --color-sky-900: #0b4a2a;
+  --color-sky-950: #062b19;
+  --color-slate-50: #fbfaf3;
+  font-family: var(--font-escudo);
+  accent-color: #009030; /* casillas y selectores con el verde del escudo */
+}
+[data-diseno='escudo'] body {
+  background: var(--color-escudo-crema-suave);
+}
+
+/* Los rayos del escudo como fondo: abanico dorado muy suave */
+.rayos {
+  background-image: repeating-conic-gradient(from 0deg at 50% 115%, rgb(255 216 0 / 0.16) 0deg 7deg, transparent 7deg 15deg);
+}
+.rayos-fuertes {
+  background-image: repeating-conic-gradient(from 0deg at 50% 50%, rgb(255 216 0 / 0.22) 0deg 6deg, transparent 6deg 15deg);
+}
+/* Franja con los colores del escudo (verde · blanco · oro · rojo del sol) */
+.franja-escudo {
+  background: linear-gradient(90deg, #009030 0 34%, #ffffff 34% 52%, #ffd800 52% 80%, #f07800 80% 90%, #d80018 90% 100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .girar-lento {
+    animation: girar 120s linear infinite;
+  }
+}
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+[data-diseno='escudo'] .guia-foco {
+  outline-color: #ffc000;
 }

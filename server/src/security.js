@@ -78,6 +78,9 @@ export function rateLimit({ name, max, windowSec }) {
   }
 }
 
+/** Solo para pruebas: vacía los contadores de intentos. */
+export const reiniciarLimites = () => hits.clear()
+
 export function checkSecrets() {
   const key = process.env.DEV_KEY || ''
   if (key.length < 16) console.warn('SEGURIDAD: DEV_KEY falta o tiene menos de 16 caracteres; el Centro de control no podrá entrar.')

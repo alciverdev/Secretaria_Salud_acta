@@ -153,3 +153,12 @@ test('usuario y contraseña del administrador se cambian desde las variables (Ce
   const lista = (await call('GET', '/usuarios', { token: jefe })).data.usuarios
   assert.equal(lista.filter((u) => u.rol === 'admin').length, 1, 'sigue habiendo un solo administrador')
 })
+
+test('la entrada /admin es solo para el administrador', async () => {
+  ;(await import('../server/src/security.js')).reiniciarLimites() // esta prueba ya hizo muchos intentos de entrada
+  const r = await call('POST', '/session', { body: { usuario: 'luis', clave: 'nueva-clave-1', admin: true } })
+  assert.equal(r.status, 403)
+  assert.equal(r.data.code, 'NOT_ADMIN')
+  assert.equal(r.data.token, undefined, 'no recibe sesión')
+  assert.ok((await call('POST', '/session', { body: { usuario: 'jefe', clave: '123456789', admin: true } })).data.token, 'el administrador sí entra')
+})
