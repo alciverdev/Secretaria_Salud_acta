@@ -1,17 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 
 // Navegación por «#/ruta»: funciona igual en la web, en cualquier servidor y dentro de la app móvil, sin configurar nada en el servidor.
-const actual = () => (window.location.hash.replace(/^#/, '') || '/inicio').split('?')[0]
+// Entrar por «/admin» (como en las tiendas) lleva al panel de Usuarios; si la persona no es administradora, App la manda a su inicio.
+const inicial = () => (/^\/admin\/?$/.test(window.location.pathname) ? '/usuarios' : '/inicio')
+const actual = () => (window.location.hash.replace(/^#/, '') || inicial()).split('?')[0]
 
-export function useRuta() {
-  const [ruta, setRuta] = useState(actual)
-  useEffect(() => {
-    const cambio = () => setRuta(actual())
-    window.addEventListener('hashchange', cambio)
-    return () => window.removeEventListener('hashchange', cambio)
-  }, [])
-  return ruta
+const suscribir = (aviso: () => void) => {
+  window.addEventListener('hashchange', aviso)
+  return () => window.removeEventListener('hashchange', aviso)
 }
+
+/** La ruta de ahora. Se lee directamente de la dirección, así no se pierde un cambio hecho antes de empezar a escuchar. */
+export const useRuta = () => useSyncExternalStore(suscribir, actual)
 
 export const navegar = (ruta: string) => {
   if (actual() !== ruta) window.location.hash = ruta

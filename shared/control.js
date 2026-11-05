@@ -46,7 +46,7 @@ export const NOVEDADES = [
     desc: 'La app pide usuario y contraseña. El administrador (ADMIN_USER y ADMIN_PASSWORD en las variables) entra a un panel donde crea usuarios, les da permisos y los desactiva. Cada quien puede cambiar su contraseña.',
     perm: 'usuarios.admin',
     pasos: [
-      { ruta: '/usuarios', objetivo: 'usuarios-nuevo', titulo: 'Crea a tu equipo', texto: 'Aquí creas a cada persona con su nombre, su usuario y una contraseña inicial. Esa persona entra con esos datos y luego puede cambiar su contraseña.' },
+      { ruta: '/usuarios', objetivo: 'usuarios-nuevo', titulo: 'Crea a tu equipo', texto: 'Aquí creas a cada persona con su nombre, su usuario y una contraseña inicial. Esa persona entra con esos datos y luego puede cambiar su contraseña. Para llegar directo a este panel, entra por la dirección de la app terminada en /admin.' },
       { ruta: '/usuarios', objetivo: 'usuarios-lista', titulo: 'Permisos de cada persona', texto: 'En la lista marcas qué puede hacer cada quien. Si alguien deja de trabajar contigo, desactívalo: ya no podrá entrar, pero sus registros se conservan.' },
       { ruta: '/ajustes', objetivo: 'cuenta-clave', titulo: 'Tu contraseña', texto: 'En Ajustes → «Mi cuenta» cambias tu propia contraseña cuando quieras. Ahí también vuelves a ver esta guía.' },
     ],

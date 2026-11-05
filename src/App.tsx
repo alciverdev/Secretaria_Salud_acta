@@ -59,7 +59,7 @@ const SECCIONES: Seccion[] = [
 ]
 
 export default function App() {
-  const { content } = useControl()
+  const { content, listo } = useControl()
   const { conAcceso, usuario, cargando } = useSesion()
   const ruta = useRuta()
 
@@ -69,7 +69,8 @@ export default function App() {
 
   const secciones = SECCIONES.filter((s) => moduloEncendido(content, s.modulo) && (!s.visible || s.visible(content, usuario)))
   const actual = secciones.find((s) => s.ruta === ruta)
-  if (!actual && secciones[0]) queueMicrotask(() => navegar(secciones[0].ruta))
+  // una ruta que no existe para esta persona lleva a su primera sección; se espera a saber del servidor qué está aprobado (si no, /admin caería en Inicio)
+  if (listo && !actual && secciones[0]) queueMicrotask(() => navegar(secciones[0].ruta))
 
   return (
     <Layout items={secciones} ruta={ruta}>
