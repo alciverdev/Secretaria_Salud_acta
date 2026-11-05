@@ -18,6 +18,8 @@ interface Aviso {
 /** Campana de notificaciones (novedad «notificaciones»): número rojo con los no leídos y la lista al tocarla. Se revisa cada minuto. */
 export default function Campana({ className = '' }: { className?: string }) {
   const activa = useNovedad('notificaciones')
+  // «Mejoras a la validación»: en el celular la lista se abre de lado a lado, dentro de la pantalla
+  const completa = useNovedad('identidad-mejoras')
   const { usuario } = useSesion()
   const [avisos, setAvisos] = useState<Aviso[]>([])
   const [sinLeer, setSinLeer] = useState(0)
@@ -77,7 +79,7 @@ export default function Campana({ className = '' }: { className?: string }) {
         {sinLeer > 0 && <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-red-600 px-1 text-xs font-bold text-white ring-2 ring-white">{sinLeer > 9 ? '9+' : sinLeer}</span>}
       </button>
       {abierta && (
-        <div className="absolute right-0 top-13 z-[1100] w-[min(22rem,calc(100vw-2rem))] rounded-2xl bg-white p-2 text-slate-900 shadow-2xl ring-1 ring-black/10">
+        <div className={`z-[1100] rounded-2xl bg-white p-2 text-slate-900 shadow-2xl ring-1 ring-black/10 ${completa ? 'fixed inset-x-3 top-[calc(env(safe-area-inset-top)+4.5rem)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-13 sm:w-[22rem]' : 'absolute right-0 top-13 w-[min(22rem,calc(100vw-2rem))]'}`}>
           <p className="px-2 py-1 font-semibold">Notificaciones</p>
           {!avisos.length && <p className="px-2 py-4 text-sm text-slate-500">No tienes notificaciones.</p>}
           <ul className="max-h-[60vh] overflow-y-auto">

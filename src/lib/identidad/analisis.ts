@@ -130,32 +130,69 @@ export async function analizarCedula(archivo: File, cedula: string, avance: (pas
 }
 
 // ---------------- foto con fondo blanco ----------------
+// Dos modelos: el básico (persona sí/no) y, con la novedad «Mejoras a la validación», el que distingue pelo, cara, cuerpo y ropa
+// (respeta mucho mejor el pelo, las orejas y los hombros).
 type Segmentador = import('@mediapipe/tasks-vision').ImageSegmenter
-let segListo: Promise<Segmentador> | null = null
-function cargarSegmentador() {
-  segListo ??= (async () => {
-    const { FilesetResolver, ImageSegmenter } = await import('@mediapipe/tasks-vision')
-    const fileset = await FilesetResolver.forVisionTasks(MODELOS + 'fondo')
-    return ImageSegmenter.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: MODELOS + 'fondo/selfie_segmenter.tflite', delegate: 'CPU' },
-      runningMode: 'IMAGE',
-      outputConfidenceMasks: true,
-      outputCategoryMask: false,
+const segmentadores = new Map<string, Promise<Segmentador>>()
+function cargarSegmentador(modelo: string) {
+  let s = segmentadores.get(modelo)
+  if (!s) {
+    s = (async () => {
+      const { FilesetResolver, ImageSegmenter } = await import('@mediapipe/tasks-vision')
+      const fileset = await FilesetResolver.forVisionTasks(MODELOS + 'fondo')
+      return ImageSegmenter.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: MODELOS + 'fondo/' + modelo, delegate: 'CPU' },
+        runningMode: 'IMAGE',
+        outputConfidenceMasks: true,
+        outputCategoryMask: false,
+      })
+    })().catch((e) => {
+      segmentadores.delete(modelo)
+      throw e
     })
-  })().catch((e) => {
-    segListo = null
-    throw e
-  })
-  return segListo
+    segmentadores.set(modelo, s)
+  }
+  return s
+}
+
+/** Suaviza la máscara (promedio en un cuadrado de radio r): bordes sin escalones. */
+function suavizar(m: Float32Array, w: number, h: number, r: number) {
+  const tmp = new Float32Array(m.length)
+  const out = new Float32Array(m.length)
+  for (let y = 0; y < h; y++) {
+    let s = 0
+    for (let x = -r; x <= r; x++) s += m[y * w + Math.min(w - 1, Math.max(0, x))]
+    for (let x = 0; x < w; x++) {
+      tmp[y * w + x] = s / (2 * r + 1)
+      s += m[y * w + Math.min(w - 1, x + r + 1)] - m[y * w + Math.max(0, x - r)]
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let s = 0
+    for (let y = -r; y <= r; y++) s += tmp[Math.min(h - 1, Math.max(0, y)) * w + x]
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = s / (2 * r + 1)
+      s += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x]
+    }
+  }
+  return out
 }
 
 /** Qué tan «persona» es cada píxel (0 = fondo, 1 = persona). */
-async function persona(img: HTMLCanvasElement): Promise<Float32Array> {
-  const seg = await cargarSegmentador()
+async function persona(img: HTMLCanvasElement, mejorado: boolean): Promise<Float32Array> {
+  const seg = await cargarSegmentador(mejorado ? 'selfie_multiclass_256x256.tflite' : 'selfie_segmenter.tflite')
   const r = seg.segment(img)
   const masks = r.confidenceMasks ?? []
-  // el modelo de selfie entrega la confianza de persona; si entrega dos (fondo, persona), se usa la segunda
-  const m = (masks.length > 1 ? masks[1] : masks[0]).getAsFloat32Array().slice()
+  let m: Float32Array
+  if (mejorado) {
+    // el modelo por partes da primero el fondo: persona = todo lo que no es fondo (pelo, cara, cuerpo, ropa, accesorios)
+    const fondo = masks[0].getAsFloat32Array()
+    m = new Float32Array(fondo.length)
+    for (let i = 0; i < fondo.length; i++) m[i] = 1 - fondo[i]
+  } else {
+    // el modelo básico entrega la confianza de persona; si entrega dos (fondo, persona), se usa la segunda
+    m = (masks.length > 1 ? masks[1] : masks[0]).getAsFloat32Array().slice()
+  }
   r.close()
   return m
 }
@@ -173,15 +210,29 @@ export async function lienzo(fuente: Blob | HTMLVideoElement | HTMLCanvasElement
   return c
 }
 
-/** Foto tomada: el fondo se vuelve blanco (bordes suaves). */
-export async function ponerFondoBlanco(img: HTMLCanvasElement): Promise<HTMLCanvasElement> {
-  const m = await persona(img)
+/** Foto tomada: el fondo se vuelve blanco. Con `mejorado`, la persona queda completa (pelo, orejas, hombros) y el borde, suave. */
+export async function ponerFondoBlanco(img: HTMLCanvasElement, mejorado = false): Promise<HTMLCanvasElement> {
   const c = document.createElement('canvas')
   c.width = img.width
   c.height = img.height
   const ctx = c.getContext('2d')!
   ctx.drawImage(img, 0, 0)
   const d = ctx.getImageData(0, 0, c.width, c.height)
+  if (mejorado) {
+    const m = suavizar(await persona(img, true), c.width, c.height, Math.max(1, Math.round(Math.min(c.width, c.height) / 300)))
+    for (let i = 0; i < m.length; i++) {
+      // transición suave y generosa: lo que probablemente es persona se conserva entero
+      const x = Math.min(1, Math.max(0, (m[i] - 0.2) / 0.45))
+      const p = x * x * (3 - 2 * x)
+      const k = i * 4
+      d.data[k] = d.data[k] * p + 255 * (1 - p)
+      d.data[k + 1] = d.data[k + 1] * p + 255 * (1 - p)
+      d.data[k + 2] = d.data[k + 2] * p + 255 * (1 - p)
+    }
+    ctx.putImageData(d, 0, 0)
+    return c
+  }
+  const m = await persona(img, false)
   // color promedio del fondo original (lo que seguro no es persona)
   let n = 0
   let fr = 0
@@ -218,8 +269,8 @@ export async function ponerFondoBlanco(img: HTMLCanvasElement): Promise<HTMLCanv
 }
 
 /** Foto cargada: ¿el fondo ya es blanco? (al menos el 85 % del fondo claro y sin color) */
-export async function tieneFondoBlanco(img: HTMLCanvasElement): Promise<{ blanco: boolean; proporcion: number }> {
-  const m = await persona(img)
+export async function tieneFondoBlanco(img: HTMLCanvasElement, mejorado = false): Promise<{ blanco: boolean; proporcion: number }> {
+  const m = await persona(img, mejorado)
   const d = img.getContext('2d')!.getImageData(0, 0, img.width, img.height).data
   let fondo = 0
   let claro = 0

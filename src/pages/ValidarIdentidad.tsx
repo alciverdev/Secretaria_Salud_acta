@@ -272,6 +272,8 @@ function Camara({ alTomar, alCerrar }: { alTomar: (c: HTMLCanvasElement) => void
 }
 
 function PasoFoto({ alTerminar }: { alTerminar: (e: Estado) => void }) {
+  // «Mejoras a la validación»: el fondo blanco respeta pelo, orejas y hombros
+  const mejorado = useNovedad('identidad-mejoras')
   const [camara, setCamara] = useState(false)
   const [procesando, setProcesando] = useState('')
   const [error, setError] = useState('')
@@ -284,10 +286,10 @@ function PasoFoto({ alTerminar }: { alTerminar: (e: Estado) => void }) {
       let foto = c
       if (tomada) {
         setProcesando('Poniendo el fondo blanco…')
-        foto = await ponerFondoBlanco(c)
+        foto = await ponerFondoBlanco(c, mejorado)
       } else {
         setProcesando('Revisando el fondo de la foto…')
-        const { blanco } = await tieneFondoBlanco(c)
+        const { blanco } = await tieneFondoBlanco(c, mejorado)
         if (!blanco) return setError('La foto debe tener fondo blanco. Carga otra con fondo blanco, o tómala con la cámara: ahí el fondo se pone blanco solo.')
       }
       setProcesando('Revisando tu rostro…')

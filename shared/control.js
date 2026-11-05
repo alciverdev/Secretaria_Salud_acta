@@ -144,6 +144,14 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'identidad-mejoras',
+    modulo: 'Usuarios',
+    titulo: 'Mejoras a la validación de identidad',
+    desc: 'La foto tomada queda completa al ponerle el fondo blanco (ya no se recortan el pelo, las orejas ni los hombros: se usa un modelo que distingue pelo, cara, cuerpo y ropa, y el borde queda suave). En el celular, la lista de notificaciones se abre completa dentro de la pantalla. Y la página de «Correo confirmado» lleva el escudo, los colores de la app y un botón para volver.',
+    requiere: ['identidad-verificacion'],
+    pasos: [{ ruta: '/inicio', objetivo: 'campana', titulo: 'Notificaciones completas', texto: 'En el celular, la lista de notificaciones ahora se abre de lado a lado, sin cortarse.' }],
+  },
+  {
     id: 'notificaciones',
     modulo: 'Notificaciones',
     titulo: 'Campana de notificaciones',

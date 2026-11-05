@@ -5,7 +5,9 @@ import { cifrar, cifrarTexto, descifrar, descifrarTexto } from '../archivos.js'
 import { crearToken, hashClave, publico, requireAuth, requirePerm } from '../auth.js'
 import { enviarCorreo } from '../correo.js'
 import { actualizarUsuario, avisarAdmins, crearAviso, guardarArchivo, leerArchivo, listarUsuarios, usuarioPorId } from '../datos.js'
+import { novedadAprobada } from '../../../shared/control.js'
 import { requireNovedad } from '../guardNovedad.js'
+import { readContent } from '../store.js'
 import { HttpError, rateLimit } from '../security.js'
 
 // Validación de identidad (novedad «identidad-verificacion»). Al entrar por primera vez con el usuario que le dio el administrador,
@@ -45,14 +47,40 @@ async function mandarEnlace(req, u, email) {
 router.get('/correo/verificar', h(async (req, res) => {
   const t = String(req.query.t ?? '')
   const u = t ? (await listarUsuarios()).find((x) => x.identidadInfo?.correoToken === sha(t)) : null
-  const pagina = (titulo, texto) =>
-    `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${titulo}</title><body style="font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:1rem;text-align:center"><h1>${titulo}</h1><p>${texto}</p></body></html>`
-  res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
-  if (!u || !(u.identidadInfo.correoVence > Date.now())) return res.status(400).type('html').send(pagina('Enlace no válido', 'El enlace ya se usó o venció. Vuelve a la app y pide uno nuevo.'))
+  // «Mejoras a la validación»: la página lleva el escudo, los colores de la app y un botón para volver
+  const bonita = novedadAprobada(await readContent(), 'identidad-mejoras')
+  const pagina = (titulo, texto, bien = true) =>
+    bonita
+      ? paginaEscudo(titulo, texto, bien, base(req))
+      : `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${titulo}</title><body style="font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:1rem;text-align:center"><h1>${titulo}</h1><p>${texto}</p></body></html>`
+  res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'")
+  if (!u || !(u.identidadInfo.correoVence > Date.now())) return res.status(400).type('html').send(pagina('Enlace no válido', 'El enlace ya se usó o venció. Vuelve a la app y pide uno nuevo.', false))
   const { correoToken: _t, correoVence: _v, ...info } = u.identidadInfo
   await actualizarUsuario(u.id, { identidadInfo: { ...info, correoVerificado: new Date().toISOString() }, identidad: estadoDe(u) === 'correo' ? 'cedula' : u.identidad })
   res.type('html').send(pagina('Correo confirmado', 'Listo. Vuelve a la app para seguir con la validación de tu identidad.'))
 }))
+
+/** Página del enlace del correo con el escudo (textos fijos, sin datos de la persona). */
+function paginaEscudo(titulo, texto, bien, url) {
+  const icono = bien
+    ? '<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#0b4a2a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>'
+    : '<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#d80018" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 7v6M12 17h.01"/></svg>'
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b4a2a"><title>${titulo} · Secretaría de Salud</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#fffbea;color:#0f172a;display:flex;flex-direction:column}
+header{background:#0b4a2a;background-image:repeating-conic-gradient(from 0deg at 50% 115%,rgba(255,216,0,.16) 0deg 7deg,transparent 7deg 15deg);color:#fff;text-align:center;padding:40px 16px 72px;border-radius:0 0 40px 40px}
+header img{width:96px;height:auto;filter:drop-shadow(0 8px 18px rgba(0,0,0,.4))}
+.de{margin:14px 0 0;font-size:12px;font-weight:700;letter-spacing:.3em;color:#ffd800}.salud{margin:2px 0 0;font-size:34px;font-weight:800;color:#fff}
+main{flex:1;display:flex;justify-content:center;align-items:flex-start;padding:0 16px 32px}
+.tarjeta{margin-top:-48px;width:100%;max-width:420px;background:#fff;border-radius:24px;box-shadow:0 18px 40px rgba(6,43,25,.18);padding:28px 24px;text-align:center}
+.circulo{width:76px;height:76px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;background:${bien ? '#ffd800' : '#fde2e4'}}
+h1{margin:0;font-size:24px}p{margin:10px 0 22px;color:#475569;line-height:1.5}
+a.boton{display:block;min-height:48px;line-height:48px;border-radius:14px;background:#009030;color:#fff;font-weight:700;text-decoration:none}
+</style></head><body>
+<header><img src="/escudo-128.webp" alt="Escudo"><p class="de">SECRETARÍA DE</p><p class="salud">Salud</p></header>
+<main><div class="tarjeta"><div class="circulo">${icono}</div><h1>${titulo}</h1><p>${texto}</p><a class="boton" href="${url}/">Volver a la app</a></div></main>
+</body></html>`
+}
 
 router.use(requireAuth)
 
