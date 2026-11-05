@@ -23,3 +23,18 @@ npx cap sync
 ```
 
 ID de la app: `co.gov.secretariasalud.actas`
+
+## App para un cliente (sin depender de dónde esté su servidor)
+La dirección de la API se mete al construir la app, así funciona igual con Vercel, Hostinger, AWS o un VPS:
+
+    npm run apk -- --api https://actas.cliente.com --name "Actas Salud" --id co.gov.cliente.actas
+
+Deja `server/descargas/<id>.apk`. Si la API de ese cliente tiene el archivo en su carpeta `server/descargas`, se baja por internet desde
+`https://actas.cliente.com/descargas/<id>.apk` (enlace que puedes mandar o poner en su página). Ese APK se instala directo en el celular.
+
+Para **Play Store / App Store** no sirve ese APK: hay que firmar con la llave del cliente (Android: Build > Generate Signed Bundle, `.aab`; iOS: Xcode > Archive) y subirlo a su cuenta de desarrollador.
+La API del cliente debe aceptar la app: ya vienen permitidos `https://localhost` y `capacitor://localhost`.
+
+## Servidor en cualquier lado
+`npm run build && npm start` (o `docker build -t actas . && docker run -p 4000:4000 --env-file .env actas`) sirve la web y la API juntas en el puerto 4000.
+Variables: `DEV_KEY`, `DATABASE_URL` (Postgres), `ALLOWED_ORIGINS`, `DESCARGAS_DIR` (opcional).

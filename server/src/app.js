@@ -1,6 +1,8 @@
 import express from 'express'
 import cors from 'cors'
 import 'dotenv/config'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import configRoutes from './routes/config.js'
 import controlRoutes from './routes/control.js'
 import { validarRegistro } from './novedades.js'
@@ -22,6 +24,16 @@ app.use(pauseGuard) // app en pausa por el proveedor: todo responde 503 salvo el
 app.get('/api/health', (req, res) => res.json({ ok: true }))
 app.use('/api/config', configRoutes)
 app.use('/api/control', controlRoutes)
+
+// Descarga directa de la app móvil (APK) por internet: archivos de la carpeta server/descargas (o DESCARGAS_DIR). Solo .apk/.aab con nombre simple.
+const DESCARGAS = process.env.DESCARGAS_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'descargas')
+app.get('/descargas/:file', (req, res) => {
+  const f = req.params.file
+  if (!/^[A-Za-z0-9._-]{1,120}\.(apk|aab)$/.test(f)) return res.status(404).end()
+  res.download(path.join(DESCARGAS, f), f, (err) => {
+    if (err && !res.headersSent) res.status(404).end()
+  })
+})
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'No encontrado.' }))
 

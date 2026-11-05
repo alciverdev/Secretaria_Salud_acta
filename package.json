@@ -12,7 +12,8 @@
     "android": "npm run cap:sync && cap open android",
     "ios": "npm run cap:sync && cap open ios",
     "server": "node --watch server/src/index.js",
-    "test": "node --test test/control.test.js test/api.test.js"
+    "test": "node --test test/control.test.js test/api.test.js",
+    "apk": "node scripts/build-movil.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",

@@ -9,6 +9,9 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'actas-'))
 process.env.STATE_FILE = path.join(dir, 'estado.json')
 process.env.DEV_KEY = 'clave-de-prueba-larga-123'
 delete process.env.DATABASE_URL
+process.env.DESCARGAS_DIR = path.join(dir, 'descargas')
+fs.mkdirSync(process.env.DESCARGAS_DIR)
+fs.writeFileSync(path.join(process.env.DESCARGAS_DIR, 'demo.apk'), 'apk-falso')
 
 let server
 let u
@@ -66,4 +69,14 @@ test('novedades: formato y ids inexistentes se rechazan', async () => {
   const r = await put('/control/base', {})
   assert.equal(r.status, 200)
   assert.deepEqual((await r.json()).changed, [])
+})
+
+test('descargas: baja el APK por internet y no deja salir de la carpeta', async () => {
+  const base = u.replace('/api', '')
+  const r = await fetch(base + '/descargas/demo.apk')
+  assert.equal(r.status, 200)
+  assert.equal(await r.text(), 'apk-falso')
+  assert.equal((await fetch(base + '/descargas/nada.apk')).status, 404)
+  assert.equal((await fetch(base + '/descargas/..%2F..%2Fpackage.json')).status, 404)
+  assert.equal((await fetch(base + '/descargas/demo.txt')).status, 404)
 })
