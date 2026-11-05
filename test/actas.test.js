@@ -301,9 +301,30 @@ function llenar(def, actual) {
   return d
 }
 
+test('sin aprobar «Todos los formatos de actas», la app sigue con lo aprobado: los 2 formatos de «Actas digitales»', async () => {
+  await reiniciar()
+  const f = await call('GET', '/actas/formularios', { token: maria })
+  assert.deepEqual(f.data.formularios.map((x) => x.id), ['diligencia-ivc', 'inspeccion-preparacion'])
+  assert.equal(f.data.grupos, undefined)
+  assert.equal((await call('POST', '/actas', { token: maria, body: { tipo: 'congelamiento' } })).status, 400, 'los formatos nuevos no existen todavía')
+  // en la versión aprobada, el «No aplica» se puede marcar en cualquier aspecto (como se aprobó)
+  const c = await call('POST', '/actas', { token: maria, body: { tipo: 'inspeccion-preparacion' } })
+  const def = formulario('inspeccion-preparacion')
+  const datos = llenar(def, c.data.acta.datos)
+  datos.respuestas['1.1'] = { cal: 'NA', hallazgos: 'No aplica.' }
+  const r = await call('POST', `/actas/${c.data.acta.id}/finalizar`, { token: maria, body: { datos } })
+  assert.equal(r.status, 200, r.data?.error)
+  assert.equal(r.data.acta.numero, `SSD-SAM-${ANIO}-10`)
+  const pdf = await call('GET', `/actas/${c.data.acta.id}/pdf`, { token: maria })
+  assert.equal(pdf.buf.subarray(0, 5).toString(), '%PDF-')
+  // se aprueba en el Centro
+  await call('PUT', '/control/novedades', { body: { novedades: { 'actas-formatos-completos': true } }, headers: DEV })
+  assert.equal((await call('GET', '/actas/formularios', { token: maria })).data.formularios.length, 22)
+})
+
 test('los 22 formatos: borrador con los datos del funcionario, no se finaliza incompleto, toma el consecutivo y da su PDF', async () => {
   await reiniciar()
-  let n = 10 // María va en SSD-SAM-AÑO-09
+  let n = 11 // María va en SSD-SAM-AÑO-10
   for (const def of FORMULARIOS) {
     const c = await call('POST', '/actas', { token: maria, body: { tipo: def.id } })
     assert.equal(c.status, 201, def.id)

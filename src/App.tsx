@@ -14,6 +14,8 @@ import Permisos from './pages/Permisos.tsx'
 import Componentes from './pages/Componentes.tsx'
 import ActasDigitales, { ElegirFormato } from './pages/ActasDigitales.tsx'
 import EditorActa from './pages/EditorActa.tsx'
+import ActasDigitalesV1, { ElegirFormato as ElegirFormatoV1 } from './pages/v1/ActasDigitales.tsx'
+import EditorActaV1 from './pages/v1/EditorActa.tsx'
 import Usuarios from './pages/Usuarios.tsx'
 import ValidarIdentidad from './pages/ValidarIdentidad.tsx'
 import Visitas from './pages/Visitas.tsx'
@@ -124,9 +126,17 @@ export default function App() {
   const actual = secciones.find((s) => ruta === s.ruta || ruta.startsWith(s.ruta + '/'))
   // «Actas digitales»: la lista, el editor de cada acta (#/actas/12) y «Nueva acta» con los formatos reales
   const digitales = novedadAprobada(content, 'actas-digitales')
+  // «Todos los formatos de actas»: los 22 formatos; sin aprobarla, la versión aprobada de «Actas digitales» tal cual
+  const completos = novedadAprobada(content, 'actas-formatos-completos')
   const idActa = Number(ruta.split('/')[2])
   const paginaDe = (s: Seccion) =>
-    digitales && s.ruta === '/actas' ? (idActa ? <EditorActa key={idActa} id={idActa} /> : <ActasDigitales />) : digitales && s.ruta === '/nueva' ? <ElegirFormato /> : s.pagina()
+    digitales && s.ruta === '/actas'
+      ? idActa
+        ? completos ? <EditorActa key={idActa} id={idActa} /> : <EditorActaV1 key={idActa} id={idActa} />
+        : completos ? <ActasDigitales /> : <ActasDigitalesV1 />
+      : digitales && s.ruta === '/nueva'
+        ? completos ? <ElegirFormato /> : <ElegirFormatoV1 />
+        : s.pagina()
   // una ruta que no existe para esta persona lleva a su primera sección; se espera a saber del servidor qué está aprobado (si no, /admin caería en Inicio)
   if (listo && !actual && secciones[0]) queueMicrotask(() => navegar(secciones[0].ruta))
 
