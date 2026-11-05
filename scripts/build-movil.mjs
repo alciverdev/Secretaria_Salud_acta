@@ -11,7 +11,7 @@ import path from 'node:path'
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d }
 const api = (arg('api') ?? '').replace(/\/$/, '')
-const name = arg('name', 'Actas')
+const name = arg('name', 'Actas Salud')
 const id = arg('id', 'co.gov.secretariasalud.actas')
 const version = arg('version', '1.0')
 const code = arg('code', '1')
