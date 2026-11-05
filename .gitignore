@@ -28,3 +28,6 @@ server/data/
 .env
 documets/
 documents/
+
+.vercel
+.env*
