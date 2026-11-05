@@ -48,21 +48,21 @@ export const NOVEDADES = [
     pasos: [
       { ruta: '/usuarios', objetivo: 'usuarios-nuevo', titulo: 'Crea a tu equipo', texto: 'Aquí creas a cada persona con su nombre, su usuario y una contraseña inicial. Esa persona entra con esos datos y luego puede cambiar su contraseña. Para llegar directo a este panel, entra por la dirección de la app terminada en /admin.' },
       { ruta: '/usuarios', objetivo: 'usuarios-lista', titulo: 'Permisos de cada persona', texto: 'En la lista marcas qué puede hacer cada quien. Si alguien deja de trabajar contigo, desactívalo: ya no podrá entrar, pero sus registros se conservan.' },
-      { ruta: '/ajustes', objetivo: 'cuenta-clave', titulo: 'Tu contraseña', texto: 'En Ajustes → «Mi cuenta» cambias tu propia contraseña cuando quieras. Ahí también vuelves a ver esta guía.' },
+      { ruta: '/ajustes', objetivo: 'cuenta-clave', titulo: 'Tu contraseña', texto: 'En Ajustes → «Mi cuenta» cambias tu propia contraseña cuando quieras. Esta guía la vuelves a ver con el botón «?» de arriba.' },
     ],
   },
   {
     id: 'visitas-mapa',
     modulo: 'Visitas',
     titulo: 'Visitas en el mapa',
-    desc: 'En terreno, la persona ve su ubicación en tiempo real en el mapa, marca el punto donde está y elige el tipo de visita. Queda registrado su nombre y la fecha y hora de Colombia (las pone el servidor, no el celular). Cada persona ve sus propias visitas.',
+    desc: 'En terreno, la persona ve su ubicación en tiempo real en el mapa, marca el punto donde está y elige el tipo de visita. Queda registrado su nombre, la fecha y la hora (las pone el servidor, no el celular). Cada persona ve sus propias visitas.',
     requiere: ['usuarios-acceso'],
     funcional: true,
     perm: 'visitas.registrar',
     pasos: [
       { ruta: '/visitas', objetivo: 'visitas-mapa', titulo: 'Tu ubicación en el mapa', texto: 'Al permitir la ubicación, el punto azul te sigue en tiempo real. Toca «Usar mi ubicación» o toca el mapa para marcar el punto exacto de la visita.' },
       { ruta: '/visitas', objetivo: 'visitas-tipo', titulo: 'Tipo de visita', texto: 'Elige qué hiciste (inspección, medida sanitaria, capacitación…) y el tipo de establecimiento. Puedes agregar una nota corta.' },
-      { ruta: '/visitas', objetivo: 'visitas-lista', titulo: 'Queda registrado', texto: 'Al guardar, la visita queda con tu nombre y la fecha y hora de Colombia. Aquí ves tus visitas y en el mapa sus puntos.' },
+      { ruta: '/visitas', objetivo: 'visitas-lista', titulo: 'Queda registrado', texto: 'Al guardar, la visita queda con tu nombre, la fecha y la hora. Aquí ves tus visitas y en el mapa sus puntos.' },
     ],
   },
   {
@@ -72,6 +72,7 @@ export const NOVEDADES = [
     desc: 'Toda la app con el escudo y sus colores (verde, amarillo, crema, rojo y naranja del sol). Menú reorganizado por tareas (Trabajo de campo, Documentos, Administración), inicio con accesos rápidos y resumen de visitas, entrada con el escudo, y el botón «Cerrar sesión» siempre a la vista.',
     pasos: [
       { ruta: '/inicio', objetivo: 'inicio-acciones', titulo: 'Todo a la mano', texto: 'Desde el inicio llegas en un toque a lo que más usas: registrar una visita, ver las actas o administrar tu equipo.' },
+      { ruta: '/inicio', objetivo: 'boton-guia', titulo: 'La guía, cuando la necesites', texto: 'Este botón «?» te vuelve a mostrar, paso a paso, todo lo que tienes disponible.' },
       { ruta: '/inicio', objetivo: 'menu-cuenta', titulo: 'Tu cuenta y cerrar sesión', texto: 'Aquí ves con qué usuario estás. Desde aquí entras a tu cuenta y cierras la sesión cuando termines, sobre todo en un equipo compartido.' },
     ],
   },

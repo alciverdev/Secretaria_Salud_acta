@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
+import { FilePlus2, FileText, House, MapPin, Settings, Users } from 'lucide-react'
 import { moduloEncendido, novedadAprobada, type Content } from '../shared/control.js'
 import Layout from './components/Layout'
 import LayoutEscudo, { type ItemEscudo } from './components/LayoutEscudo.tsx'
@@ -50,12 +51,12 @@ const visitasVisible = (c: Content, u: Usuario | null) =>
   novedadAprobada(c, 'visitas-mapa') && (puede(u, 'visitas.registrar') || (novedadAprobada(c, 'visitas-ver-equipo') && puede(u, 'visitas.ver')))
 
 const SECCIONES: Seccion[] = [
-  { ruta: '/inicio', modulo: 'inicio', grupo: 'inicio', label: 'Inicio', icon: '🏠', desc: '', pagina: () => <Inicio /> },
-  { ruta: '/visitas', modulo: 'visitas', grupo: 'campo', label: 'Visitas', icon: '📍', desc: 'Mapa con las visitas en terreno.', visible: visitasVisible, pagina: () => <Visitas /> },
-  { ruta: '/nueva', modulo: 'nueva', grupo: 'campo', label: 'Nueva acta', icon: '➕', desc: 'Diligenciar un acta nueva.', pagina: () => <p className="text-slate-600">Crear actas: próximamente.</p> },
-  { ruta: '/actas', modulo: 'actas', grupo: 'documentos', label: 'Actas', icon: '📄', desc: 'Consultar las actas registradas.', pagina: () => <Actas /> },
-  { ruta: '/usuarios', modulo: 'usuarios', grupo: 'admin', label: 'Usuarios', icon: '👥', desc: 'Crear usuarios y darles permisos.', visible: (c, u) => novedadAprobada(c, 'usuarios-acceso') && puede(u, 'usuarios.admin'), pagina: () => <Usuarios /> },
-  { ruta: '/ajustes', modulo: 'ajustes', grupo: 'admin', label: 'Ajustes', icon: '⚙️', desc: 'Tu cuenta, contraseña y guías.', pagina: () => <Ajustes /> },
+  { ruta: '/inicio', modulo: 'inicio', grupo: 'inicio', label: 'Inicio', icon: '🏠', Icono: House, desc: '', pagina: () => <Inicio /> },
+  { ruta: '/visitas', modulo: 'visitas', grupo: 'campo', label: 'Visitas', icon: '📍', Icono: MapPin, desc: 'Mapa con las visitas en terreno.', visible: visitasVisible, pagina: () => <Visitas /> },
+  { ruta: '/nueva', modulo: 'nueva', grupo: 'campo', label: 'Nueva acta', icon: '➕', Icono: FilePlus2, desc: 'Diligenciar un acta nueva.', pagina: () => <p className="text-slate-600">Crear actas: próximamente.</p> },
+  { ruta: '/actas', modulo: 'actas', grupo: 'documentos', label: 'Actas', icon: '📄', Icono: FileText, desc: 'Consultar las actas registradas.', pagina: () => <Actas /> },
+  { ruta: '/usuarios', modulo: 'usuarios', grupo: 'admin', label: 'Usuarios', icon: '👥', Icono: Users, desc: 'Crear usuarios y darles permisos.', visible: (c, u) => novedadAprobada(c, 'usuarios-acceso') && puede(u, 'usuarios.admin'), pagina: () => <Usuarios /> },
+  { ruta: '/ajustes', modulo: 'ajustes', grupo: 'admin', label: 'Ajustes', icon: '⚙️', Icono: Settings, desc: 'Tu cuenta y tu contraseña.', pagina: () => <Ajustes /> },
 ]
 
 /** Alguien que no es administrador abrió /admin con su sesión ya iniciada. */

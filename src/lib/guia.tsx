@@ -116,6 +116,24 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
 // eslint-disable-next-line react-refresh/only-export-components
 export const useGuia = () => useContext(Ctx)
 
+/** Botón «?» que abre la guía completa de lo que la persona tiene (igual que en las tiendas). No sale si no hay guía. */
+export function BotonGuia({ className = '' }: { className?: string }) {
+  const { disponibles, iniciar } = useGuia()
+  if (!disponibles.length) return null
+  return (
+    <button
+      type="button"
+      onClick={() => iniciar(disponibles)}
+      data-guia="boton-guia"
+      aria-label="Ver la guía de uso"
+      title="Ver la guía de uso"
+      className={`grid size-10 shrink-0 place-items-center rounded-full border-2 text-base font-extrabold transition ${className}`}
+    >
+      ?
+    </button>
+  )
+}
+
 /** Aviso «Hay algo nuevo — Acompáñame a verlo» (una vez por persona y novedad). */
 export function AvisoNovedades() {
   const { nuevas, iniciar, descartar } = useGuia()

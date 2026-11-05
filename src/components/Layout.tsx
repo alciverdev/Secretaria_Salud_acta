@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { AvisoNovedades } from '../lib/guia.tsx'
+import { AvisoNovedades, BotonGuia } from '../lib/guia.tsx'
 import { useSesion } from '../lib/sesion.tsx'
 import DescargarApk from './DescargarApk.tsx'
 
@@ -36,6 +36,7 @@ export default function Layout({ items, ruta, children }: { items: ItemMenu[]; r
           <div className="flex items-center gap-3 px-4 py-3 pl-safe pr-safe sm:px-6">
             <h1 className="min-w-0 flex-1 truncate text-lg font-semibold sm:text-xl">Secretaría de Salud</h1>
             {usuario && <span className="truncate text-sm opacity-90">{usuario.nombre}</span>}
+            <BotonGuia className="border-white/60 text-white hover:bg-white/10" />
           </div>
         </header>
 

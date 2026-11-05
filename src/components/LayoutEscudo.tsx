@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AvisoNovedades } from '../lib/guia.tsx'
+import { LogOut, Smartphone, UserRound, type LucideIcon } from 'lucide-react'
+import { AvisoNovedades, BotonGuia } from '../lib/guia.tsx'
 import { useSesion } from '../lib/sesion.tsx'
 import DescargarApk from './DescargarApk.tsx'
 import type { ItemMenu } from './Layout.tsx'
@@ -9,6 +10,8 @@ import type { ItemMenu } from './Layout.tsx'
 
 export interface ItemEscudo extends ItemMenu {
   grupo: 'inicio' | 'campo' | 'documentos' | 'admin'
+  /** Ícono de línea (Lucide): toma el color del texto, así combina con el verde y el amarillo del escudo. */
+  Icono: LucideIcon
 }
 
 const GRUPOS: { id: ItemEscudo['grupo']; titulo: string }[] = [
@@ -46,10 +49,12 @@ function Cuenta({ oscuro }: { oscuro?: boolean }) {
         </div>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <a href="#/ajustes" className={`grid min-h-11 place-items-center rounded-xl text-sm font-medium ${oscuro ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-100 hover:bg-slate-200'}`}>
+        <a href="#/ajustes" className={`flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-medium ${oscuro ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-100 hover:bg-slate-200'}`}>
+          <UserRound aria-hidden className="size-4" />
           Mi cuenta
         </a>
-        <button type="button" onClick={salir} className="min-h-11 rounded-xl bg-escudo-rojo text-sm font-semibold text-white hover:brightness-110">
+        <button type="button" onClick={salir} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-escudo-rojo text-sm font-semibold text-white hover:brightness-110">
+          <LogOut aria-hidden className="size-4" />
           Cerrar sesión
         </button>
       </div>
@@ -98,14 +103,15 @@ function MenuCelular({ items, ruta }: { items: ItemEscudo[]; ruta: string }) {
           <nav className="grid gap-1 border-t border-slate-100 pt-2">
             {extra.map((i) => (
               <a key={i.ruta} href={`#${i.ruta}`} onClick={() => setAbierto(false)} aria-current={ruta === i.ruta ? 'page' : undefined} className="flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-sky-50 aria-[current=page]:bg-sky-100 aria-[current=page]:font-semibold">
-                <span aria-hidden>{i.icon}</span>
+                <i.Icono aria-hidden className="size-5 text-escudo-verde-oscuro" strokeWidth={2} />
                 {i.label}
               </a>
             ))}
           </nav>
-          <DescargarApk className="mt-2" />
+          <DescargarApk className="mt-2" icono={<Smartphone aria-hidden className="size-5" />} />
           {usuario && (
-            <button type="button" onClick={salir} className="mt-2 min-h-11 w-full rounded-xl bg-escudo-rojo font-semibold text-white">
+            <button type="button" onClick={salir} className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-escudo-rojo font-semibold text-white">
+              <LogOut aria-hidden className="size-4" />
               Cerrar sesión
             </button>
           )}
@@ -129,6 +135,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
               <p className="text-xl font-extrabold">Salud</p>
               <p className="text-xs text-white/70">Actas y visitas</p>
             </div>
+            <BotonGuia className="ml-auto border-escudo-amarillo/70 text-escudo-amarillo hover:bg-escudo-amarillo/15" />
           </div>
         </div>
         <div className="franja-escudo h-1.5" />
@@ -146,7 +153,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
                     aria-current={ruta === i.ruta ? 'page' : undefined}
                     className="group relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-white/85 hover:bg-white/10 hover:text-white aria-[current=page]:bg-escudo-amarillo aria-[current=page]:font-semibold aria-[current=page]:text-escudo-noche"
                   >
-                    <span aria-hidden className="text-lg">{i.icon}</span>
+                    <i.Icono aria-hidden className="size-5 shrink-0" strokeWidth={2} />
                     {i.label}
                   </a>
                 ))}
@@ -155,7 +162,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
           })}
         </nav>
         <div className="space-y-3 p-3">
-          <DescargarApk />
+          <DescargarApk icono={<Smartphone aria-hidden className="size-5" />} />
           <Cuenta oscuro />
         </div>
       </aside>
@@ -169,6 +176,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
               <p className="text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-escudo-amarillo">Secretaría de</p>
               <p className="truncate text-lg font-extrabold">Salud</p>
             </div>
+            <BotonGuia className="border-escudo-amarillo/70 text-escudo-amarillo" />
             <MenuCelular items={items} ruta={ruta} />
           </div>
           <div className="franja-escudo h-1" />
@@ -186,8 +194,8 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
           {abajo.map((i) => (
             <li key={i.ruta}>
               <a href={`#${i.ruta}`} aria-current={ruta === i.ruta ? 'page' : undefined} className="group flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs text-slate-600 aria-[current=page]:font-semibold aria-[current=page]:text-escudo-verde-oscuro">
-                <span aria-hidden className="grid h-8 w-14 place-items-center rounded-full text-xl group-aria-[current=page]:bg-escudo-amarillo">
-                  {i.icon}
+                <span aria-hidden className="grid h-8 w-14 place-items-center rounded-full group-aria-[current=page]:bg-escudo-amarillo">
+                  <i.Icono className="size-5" strokeWidth={2.2} />
                 </span>
                 {i.label}
               </a>
