@@ -3,6 +3,7 @@ import { Camera, FilePlus2, FileText, House, Layers, MapPin, Settings, ShieldChe
 import { moduloEncendido, novedadAprobada, type Content } from '../shared/control.js'
 import Layout from './components/Layout'
 import LayoutEscudo, { type ItemEscudo } from './components/LayoutEscudo.tsx'
+import { ACCESO, visitasVisible } from './lib/acceso-rutas.ts'
 import { useControl } from './lib/control.tsx'
 import { configurarEntradaAdmin, enEntradaAdmin, navegar, useRuta } from './lib/ruta.ts'
 import { puede, useSesion, type Usuario } from './lib/sesion.tsx'
@@ -57,22 +58,17 @@ function Actas() {
   )
 }
 
-const visitasVisible = (c: Content, u: Usuario | null) =>
-  novedadAprobada(c, 'visitas-mapa') && (puede(u, 'visitas.registrar') || (novedadAprobada(c, 'visitas-ver-equipo') && puede(u, 'visitas.ver')))
-/** «Permiso para usar cada módulo»: con la novedad aprobada, el módulo solo sale a quien tiene su permiso. */
-const conUso = (c: Content, u: Usuario | null, perm: string) => !novedadAprobada(c, 'permisos-por-modulo') || puede(u, perm)
-
-const SECCIONES: Seccion[] = [
+const SECCIONES: Seccion[] = ([
   { ruta: '/inicio', modulo: 'inicio', grupo: 'inicio', label: 'Inicio', icon: '🏠', Icono: House, desc: '', pagina: () => <Inicio /> },
-  { ruta: '/visitas', modulo: 'visitas', grupo: 'campo', label: 'Visitas', icon: '📍', Icono: MapPin, desc: 'Mapa con las visitas en terreno.', visible: visitasVisible, pagina: () => <Visitas /> },
-  { ruta: '/nueva', modulo: 'nueva', grupo: 'campo', label: 'Nueva acta', icon: '➕', Icono: FilePlus2, desc: 'Diligenciar un acta nueva.', visible: (c, u) => conUso(c, u, 'actas.usar'), pagina: () => <p className="text-slate-600">Crear actas: próximamente.</p> },
-  { ruta: '/actas', modulo: 'actas', grupo: 'documentos', label: 'Actas', icon: '📄', Icono: FileText, desc: 'Consultar las actas registradas.', visible: (c, u) => conUso(c, u, 'actas.usar'), pagina: () => <Actas /> },
-  { ruta: '/evidencias', modulo: 'evidencias', grupo: 'documentos', label: 'Evidencias', icon: '📷', Icono: Camera, desc: 'Fotos de las visitas por componente, municipio y establecimiento.', visible: (c, u) => novedadAprobada(c, 'evidencias') && conUso(c, u, 'evidencias.usar'), pagina: () => <Evidencias /> },
-  { ruta: '/usuarios', modulo: 'usuarios', grupo: 'admin', label: 'Usuarios', icon: '👥', Icono: Users, desc: 'Crear usuarios y darles permisos.', visible: (c, u) => novedadAprobada(c, 'usuarios-acceso') && puede(u, 'usuarios.admin'), pagina: () => <Usuarios /> },
-  { ruta: '/componentes', modulo: 'componentes', grupo: 'admin', label: 'Componentes', icon: '🧩', Icono: Layers, desc: 'Componentes y la sigla del número de las actas.', visible: (c, u) => novedadAprobada(c, 'componentes') && puede(u, 'usuarios.admin'), pagina: () => <Componentes /> },
-  { ruta: '/permisos', modulo: 'permisos', grupo: 'admin', label: 'Permisos', icon: '🔐', Icono: ShieldCheck, desc: 'Qué puede hacer cada persona.', visible: (c, u) => novedadAprobada(c, 'permisos-modulo') && puede(u, 'usuarios.admin'), pagina: () => <Permisos /> },
+  { ruta: '/visitas', modulo: 'visitas', grupo: 'campo', label: 'Visitas', icon: '📍', Icono: MapPin, desc: 'Mapa con las visitas en terreno.', pagina: () => <Visitas /> },
+  { ruta: '/nueva', modulo: 'nueva', grupo: 'campo', label: 'Nueva acta', icon: '➕', Icono: FilePlus2, desc: 'Diligenciar un acta nueva.', pagina: () => <p className="text-slate-600">Crear actas: próximamente.</p> },
+  { ruta: '/actas', modulo: 'actas', grupo: 'documentos', label: 'Actas', icon: '📄', Icono: FileText, desc: 'Consultar las actas registradas.', pagina: () => <Actas /> },
+  { ruta: '/evidencias', modulo: 'evidencias', grupo: 'documentos', label: 'Evidencias', icon: '📷', Icono: Camera, desc: 'Fotos de las visitas por componente, municipio y establecimiento.', pagina: () => <Evidencias /> },
+  { ruta: '/usuarios', modulo: 'usuarios', grupo: 'admin', label: 'Usuarios', icon: '👥', Icono: Users, desc: 'Crear usuarios y darles permisos.', pagina: () => <Usuarios /> },
+  { ruta: '/componentes', modulo: 'componentes', grupo: 'admin', label: 'Componentes', icon: '🧩', Icono: Layers, desc: 'Componentes y la sigla del número de las actas.', pagina: () => <Componentes /> },
+  { ruta: '/permisos', modulo: 'permisos', grupo: 'admin', label: 'Permisos', icon: '🔐', Icono: ShieldCheck, desc: 'Qué puede hacer cada persona.', pagina: () => <Permisos /> },
   { ruta: '/ajustes', modulo: 'ajustes', grupo: 'admin', label: 'Ajustes', icon: '⚙️', Icono: Settings, desc: 'Tu cuenta, contraseña y guías.', pagina: () => <Ajustes /> },
-]
+] as Seccion[]).map((s) => ({ ...s, visible: ACCESO[s.ruta]?.visible }))
 
 /** La descripción de cada acceso del inicio según lo aprobado (con Permisos aparte, Usuarios ya no da permisos; con «?», la guía no está en Ajustes). */
 const descDe = (s: Seccion, c: Content) => {

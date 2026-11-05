@@ -445,6 +445,14 @@ export const NOVEDADES = [
     requiere: ['actas-formatos-completos'],
     pasos: [{ ruta: '/actas', objetivo: 'actas-nueva', titulo: 'Formatos de Salud Ambiental', texto: 'Al crear un acta aparece el grupo «Salud ambiental» con el acta general y, si eres de Respel, la de vivienda transitoria.' }],
   },
+  {
+    id: 'guia-segun-acceso',
+    modulo: 'Guía',
+    titulo: 'La guía y «Hay algo nuevo» solo muestran lo que cada quien tiene',
+    desc: 'Cuando se aprueba algo nuevo, el aviso «Hay algo nuevo» y la guía de pasos le salen a cada persona solo con lo que puede usar: si no tiene acceso a la pantalla (por ejemplo Componentes o Permisos, que son del administrador, o Actas sin su permiso), ese paso no sale; y si no tiene acceso a nada de lo nuevo, no le aparece el aviso. Si dentro de una pantalla falta lo que señala el paso (un botón que esa persona no tiene), el paso se salta y la pantalla nunca queda resaltada en azul sobre nada. Lo mismo con el botón «?» de la guía completa.',
+    requiere: ['diseno-ajustes'],
+    pasos: [{ ruta: '/inicio', objetivo: 'boton-guia', titulo: 'Tu guía, a tu medida', texto: 'Aquí está la guía completa: ahora solo te muestra lo que tú puedes usar.' }],
+  },
 ]
 
 export const esBase = (content, id) => Array.isArray(content?.devBase) && content.devBase.includes(id)

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { NOVEDADES, esBase, novedadAprobada, type Novedad, type Paso } from '../../shared/control.js'
+import { NOVEDADES, esBase, novedadAprobada, type Content, type Novedad, type Paso } from '../../shared/control.js'
+import { rutaPermitida } from './acceso-rutas.ts'
 import { useControl } from './control.tsx'
 import { navegar } from './ruta.ts'
 import { puede, useSesion, type Usuario } from './sesion.tsx'
@@ -11,6 +12,12 @@ const permitida = (n: Novedad, u: Usuario | null) => {
   const perms = Array.isArray(n.perm) ? n.perm : n.perm ? [n.perm] : []
   return !perms.length || perms.some((p) => puede(u, p))
 }
+/**
+ * «La guía solo muestra lo que cada quien tiene» (guia-segun-acceso): los pasos van solo a pantallas a las que la persona entra,
+ * y la novedad sale en «Hay algo nuevo» solo si le queda algún paso (si no tiene acceso a nada de lo nuevo, no se le muestra).
+ */
+const pasosDe = (n: Novedad, c: Content | null, u: Usuario | null, filtrar: boolean) => (n.pasos ?? []).filter((p) => !filtrar || rutaPermitida(c, u, p.ruta))
+
 
 const CLAVE = (u: Usuario) => `guia-vistas-${u.id}`
 const leerVistas = (u: Usuario): string[] => {
@@ -39,7 +46,11 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
   const [pasos, setPasos] = useState<Paso[]>([])
   const [i, setI] = useState(0)
 
-  const disponibles = useMemo(() => NOVEDADES.filter((n) => !n.interna && novedadAprobada(content, n.id) && permitida(n, usuario)), [content, usuario])
+  const segunAcceso = novedadAprobada(content, 'guia-segun-acceso')
+  const disponibles = useMemo(
+    () => NOVEDADES.filter((n) => !n.interna && novedadAprobada(content, n.id) && permitida(n, usuario) && (!segunAcceso || pasosDe(n, content, usuario, true).length > 0)),
+    [content, usuario, segunAcceso],
+  )
   // las que trae un proyecto nuevo de base no son «algo nuevo»
   const vistas = useMemo(() => (usuario ? [...leerVistas(usuario), ...extra] : []), [usuario, extra])
   const nuevas = useMemo(() => (usuario ? disponibles.filter((n) => !esBase(content, n.id) && !vistas.includes(n.id)) : []), [disponibles, content, usuario, vistas])
@@ -60,26 +71,42 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
 
   const iniciar = (novedades: Novedad[]) => {
     marcarVistas(novedades.map((n) => n.id))
-    setPasos(novedades.flatMap((n) => n.pasos))
+    setPasos(novedades.flatMap((n) => pasosDe(n, content, usuario, segunAcceso)))
     setI(0)
+    setAtras(false)
   }
   const descartar = () => marcarVistas(nuevas.map((n) => n.id))
   const cerrar = () => setPasos([])
 
   const paso = pasos[i]
+  const [atras, setAtras] = useState(false)
   useEffect(() => {
     if (!paso) return
     navegar(paso.ruta)
     let el: Element | null = null
-    const t = window.setTimeout(() => {
+    let intentos = 0
+    let t = 0
+    const buscar = () => {
       el = paso.objetivo ? document.querySelector(`[data-guia="${paso.objetivo}"]`) : null
-      el?.classList.add('guia-foco')
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }, 250)
+      if (el || !paso.objetivo) {
+        el?.classList.add('guia-foco')
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        return
+      }
+      // la pantalla aún carga: se espera un poco; si no aparece, esta persona no tiene eso y el paso se salta
+      if (++intentos < 8) t = window.setTimeout(buscar, 250)
+      else if (segunAcceso) {
+        const sig = atras ? i - 1 : i + 1
+        if (sig >= 0 && sig < pasos.length) setI(sig)
+        else setPasos([])
+      }
+    }
+    t = window.setTimeout(buscar, 250)
     return () => {
       window.clearTimeout(t)
       el?.classList.remove('guia-foco')
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paso])
 
   return (
@@ -98,11 +125,11 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
             </button>
             <div className="flex gap-2">
               {i > 0 && (
-                <button type="button" onClick={() => setI(i - 1)} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">
+                <button type="button" onClick={() => { setAtras(true); setI(i - 1) }} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">
                   Anterior
                 </button>
               )}
-              <button type="button" onClick={() => (i + 1 < pasos.length ? setI(i + 1) : cerrar())} className="min-h-11 rounded-lg bg-sky-700 px-4 text-sm font-medium text-white">
+              <button type="button" onClick={() => { setAtras(false); if (i + 1 < pasos.length) setI(i + 1); else cerrar() }} className="min-h-11 rounded-lg bg-sky-700 px-4 text-sm font-medium text-white">
                 {i + 1 < pasos.length ? 'Siguiente' : 'Terminar'}
               </button>
             </div>
