@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { PERMISOS, permisoActivo } from '../../../shared/visitas.js'
+import { permisosOfrecidos } from '../../../shared/visitas.js'
 import { publico, requireAuth, requirePerm } from '../auth.js'
 import { actualizarUsuario, listarUsuarios, usuarioPorId } from '../datos.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
@@ -15,7 +15,7 @@ router.use(requireNovedad('permisos-modulo'), requireModulo('permisos'), require
 // solo los permisos de novedades aprobadas para esta entidad
 const disponibles = async () => {
   const c = await readContent()
-  return PERMISOS.filter((p) => permisoActivo(c, p))
+  return permisosOfrecidos(c)
 }
 
 router.get('/', h(async (req, res) => {

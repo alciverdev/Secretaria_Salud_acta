@@ -376,6 +376,15 @@ export const NOVEDADES = [
     pasos: [{ ruta: '/inicio', objetivo: 'inicio-acciones', titulo: 'La app del celular al día', texto: 'En el celular, cuando haya una versión nueva de la app te sale «Actualizar». Tócalo y, cuando Android lo pida, instálala encima: no pierdes nada.' }],
   },
   {
+    id: 'permisos-nombres-claros',
+    modulo: 'Permisos',
+    titulo: 'Permisos con nombres claros: solo las suyas o de todos',
+    desc: 'En Permisos cada módulo dice claro qué deja ver: «Visitas: solo las suyas» y «Visitas: de todos», «Actas: solo las suyas» y «Actas: de todos», «Evidencias: solo las suyas» y «Evidencias: de todos». Los permisos son los mismos; solo cambia cómo se llaman.',
+    requiere: ['permisos-modulo'],
+    perm: 'usuarios.admin',
+    pasos: [{ ruta: '/permisos', objetivo: 'permisos-tabla', titulo: 'Solo las suyas o de todos', texto: 'Para cada módulo marca «solo las suyas» (lo que hace cada persona) o «de todos» (lo de todo el equipo).' }],
+  },
+  {
     id: 'centro-estado-app',
     modulo: 'Proveedor',
     titulo: 'Estado de la app en el Centro y pausa en la web y el celular',

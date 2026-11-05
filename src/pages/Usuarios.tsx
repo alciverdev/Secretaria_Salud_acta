@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { novedadAprobada } from '../../shared/control.js'
-import { PERMISOS, permisoActivo } from '../../shared/visitas.js'
+import { permisosOfrecidos } from '../../shared/visitas.js'
 import { api } from '../lib/api.ts'
 import { useControl } from '../lib/control.tsx'
 import type { Usuario } from '../lib/sesion.tsx'
@@ -15,7 +15,7 @@ const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
 export default function Usuarios() {
   const { content } = useControl()
   // solo se ofrecen los permisos de novedades aprobadas para esta entidad
-  const aprobados = PERMISOS.filter((p) => permisoActivo(content, p))
+  const aprobados = permisosOfrecidos(content)
   // con «Usuarios y Permisos por separado», los permisos se dan en su propio módulo: aquí solo las personas
   const aparte = novedadAprobada(content, 'permisos-modulo')
   // «Validación de identidad»: estado de cada persona y revisión del administrador

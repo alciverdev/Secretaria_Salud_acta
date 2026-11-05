@@ -146,3 +146,11 @@ test('«Estado de la app en el Centro» (interna): el tablero propio y las actas
   const lim = (await call('GET', '/control', { headers: DEV })).data.limits.find((l) => l.key === 'actas')
   assert.equal(lim.used, s.actas)
 })
+
+test('«Permisos con nombres claros»: cada módulo dice «solo las suyas» o «de todos»', async () => {
+  const antes = (await call('GET', '/permisos', { token: admin })).data.permisos.map((p) => p.label)
+  assert.ok(antes.includes('Registrar visitas'), 'sin aprobarla, como antes')
+  await aprobar({ 'permisos-nombres-claros': true })
+  const despues = (await call('GET', '/permisos', { token: admin })).data.permisos.map((p) => p.label)
+  for (const n of ['Visitas: solo las suyas', 'Actas: de todos']) assert.ok(despues.includes(n), `${n} en ${despues}`)
+})

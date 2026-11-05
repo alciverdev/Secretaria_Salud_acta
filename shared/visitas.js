@@ -35,14 +35,14 @@ export const ESTABLECIMIENTOS = [
  * `novedad`: solo se ofrece si está aprobada (si es una lista, todas deben estarlo).
  */
 export const PERMISOS = [
-  { id: 'visitas.registrar', label: 'Registrar visitas', desc: 'Marcar en el mapa las visitas que hace.', novedad: 'visitas-mapa' },
-  { id: 'visitas.ver', label: 'Ver visitas de todos', desc: 'Ve en el mapa y en la lista las visitas de todo el equipo.', novedad: 'visitas-ver-equipo' },
+  { id: 'visitas.registrar', label: 'Registrar visitas', claro: 'Visitas: solo las suyas', desc: 'Marcar en el mapa las visitas que hace.', novedad: 'visitas-mapa' },
+  { id: 'visitas.ver', label: 'Ver visitas de todos', claro: 'Visitas: de todos', desc: 'Ve en el mapa y en la lista las visitas de todo el equipo.', novedad: 'visitas-ver-equipo' },
   // «Permiso para usar cada módulo»
-  { id: 'actas.usar', label: 'Actas', desc: 'Crear, llenar y finalizar sus actas y cargar sus evidencias.', novedad: ['permisos-por-modulo', 'actas-digitales'] },
-  { id: 'actas.todas', label: 'Ver actas de todos', desc: 'Ve las actas de todo el equipo (las abre y baja su PDF), sin poder cambiarlas.', novedad: 'actas-ver-todas' },
-  { id: 'evidencias.usar', label: 'Evidencias', desc: 'Entrar al módulo Evidencias (ve las de sus actas).', novedad: ['permisos-por-modulo', 'evidencias'] },
+  { id: 'actas.usar', label: 'Actas', claro: 'Actas: solo las suyas', desc: 'Crear, llenar y finalizar sus actas y cargar sus evidencias.', novedad: ['permisos-por-modulo', 'actas-digitales'] },
+  { id: 'actas.todas', label: 'Ver actas de todos', claro: 'Actas: de todos', desc: 'Ve las actas de todo el equipo (las abre y baja su PDF), sin poder cambiarlas.', novedad: 'actas-ver-todas' },
+  { id: 'evidencias.usar', label: 'Evidencias', claro: 'Evidencias: solo las suyas', desc: 'Entrar al módulo Evidencias (ve las de sus actas).', novedad: ['permisos-por-modulo', 'evidencias'] },
   // funciones dentro de un módulo
-  { id: 'evidencias.todas', label: 'Ver evidencias de todos', desc: 'En Evidencias ve las actas y las fotos de todo el equipo.', novedad: 'evidencias' },
+  { id: 'evidencias.todas', label: 'Ver evidencias de todos', claro: 'Evidencias: de todos', desc: 'En Evidencias ve las actas y las fotos de todo el equipo.', novedad: 'evidencias' },
   { id: 'actas.borrar', label: 'Eliminar borradores', desc: 'Borrar sus propios borradores de actas (pide confirmar dos veces).', novedad: 'actas-borrar-borradores' },
 ]
 export const PERMISOS_ADMIN = ['usuarios.admin', ...PERMISOS.map((p) => p.id)]
@@ -50,6 +50,11 @@ export const permisosDe = (u) => (u?.rol === 'admin' ? PERMISOS_ADMIN : (u?.perm
 export const tiene = (u, perm) => permisosDe(u).includes(perm)
 /** ¿Se ofrece este permiso? (sus novedades están aprobadas) */
 export const permisoActivo = (content, p) => [].concat(p.novedad ?? []).every((n) => novedadAprobada(content, n))
+/** Los permisos que se ofrecen, con su nombre: con «Permisos con nombres claros», «Módulo: solo las suyas» o «Módulo: de todos». */
+export const permisosOfrecidos = (content) => {
+  const claros = novedadAprobada(content, 'permisos-nombres-claros')
+  return PERMISOS.filter((p) => permisoActivo(content, p)).map((p) => (claros && p.claro ? { ...p, label: p.claro } : p))
+}
 
 export const etiqueta = (lista, id) => lista.find((x) => x.id === id)?.label ?? id ?? ''
 
