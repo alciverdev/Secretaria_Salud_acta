@@ -20,6 +20,7 @@ router.post('/', rateLimit({ name: 'login', max: 10, windowSec: 900 }), h(async 
   if (!u.activo) throw new HttpError(403, 'Este usuario está desactivado. Habla con el administrador.')
   // la entrada /admin es solo para el administrador (se revisa después de la contraseña, para no revelar quién es administrador)
   if (req.body?.admin === true && u.rol !== 'admin' && novedadAprobada(await readContent(), 'admin-entrada-propia')) throw new HttpError(403, 'Esta entrada es solo para el administrador. Entra desde la dirección normal de la app.', { code: 'NOT_ADMIN' })
+  req.user = u // para el historial: quién entró
   res.json({ token: crearToken(u), usuario: publico(u) })
 }))
 

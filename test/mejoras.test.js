@@ -307,3 +307,25 @@ test('Borrado lógico: el borrador borrado deja de verse pero queda guardado con
   const r = await call('PUT', `/componentes/${sa.id}`, { token: admin, body: { nombre: 'Salud Ambiental y Sanitaria' } })
   assert.deepEqual([r.data.componente.nombre, r.data.componente.sigla], ['Salud Ambiental y Sanitaria', 'SA'])
 })
+
+test('Historial: todo queda registrado; el general ve todo, el de componente solo lo suyo, por páginas y con filtros', async () => {
+  await new Promise((ok) => setTimeout(ok, 300)) // se guarda al terminar cada respuesta
+  assert.equal((await call('GET', '/historial', { token: admin })).status, 403, 'sin aprobarla no se ve')
+  await aprobar({ historial: true })
+  const todo = (await call('GET', '/historial', { token: admin })).data
+  assert.ok(todo.total > 20 && todo.movimientos.length === 50, 'trae páginas de 50')
+  const acciones = (await call('GET', '/historial?q=' + encodeURIComponent('Creó a la persona'), { token: admin })).data.movimientos.map((m) => m.accion)
+  assert.ok(acciones.some((a) => a.includes('Pedro SA')))
+  // nunca se guardan contraseñas
+  const claves = (await call('GET', '/historial?modulo=Usuarios', { token: admin })).data.movimientos
+  assert.ok(claves.length && claves.every((m) => !('clave' in m.detalle) && !JSON.stringify(m.detalle).includes('12345')))
+  assert.ok((await call('GET', '/historial?modulo=Sesión', { token: admin })).data.movimientos.some((m) => m.accion === 'Entró a la app'))
+  const p2 = (await call('GET', '/historial?pagina=2', { token: admin })).data
+  assert.notEqual(p2.movimientos[0]?.id, todo.movimientos[0].id)
+  // el de componente: solo lo de sus componentes; quien no administra, nada
+  const carla = await entrar('carla', 'carla-12345')
+  const suyo = (await call('GET', '/historial', { token: carla })).data
+  assert.ok(suyo.total > 0 && suyo.total < todo.total)
+  assert.ok(!suyo.movimientos.some((m) => m.accion.includes('Vigilancia Epidemiológica')), 'no ve la creación del componente VE (lo hizo el general, sin componente)')
+  assert.equal((await call('GET', '/historial', { token: ana })).status, 403)
+})

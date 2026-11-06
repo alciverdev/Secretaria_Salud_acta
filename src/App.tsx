@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { Camera, FilePlus2, FileText, House, Layers, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
+import { Camera, FilePlus2, FileText, History, House, Layers, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
 import { moduloEncendido, novedadAprobada, type Content } from '../shared/control.js'
 import Layout from './components/Layout'
 import LayoutEscudo, { type ItemEscudo } from './components/LayoutEscudo.tsx'
@@ -23,6 +23,7 @@ import { PAGINAS_LEGALES } from '../shared/legal.js'
 import Usuarios from './pages/Usuarios.tsx'
 import ValidarIdentidad from './pages/ValidarIdentidad.tsx'
 import Visitas from './pages/Visitas.tsx'
+import Historial from './pages/Historial.tsx'
 
 interface Seccion extends ItemEscudo {
   modulo: string
@@ -67,6 +68,7 @@ const SECCIONES: Seccion[] = ([
   { ruta: '/usuarios', modulo: 'usuarios', grupo: 'admin', label: 'Usuarios', icon: '👥', Icono: Users, desc: 'Crear usuarios y darles permisos.', pagina: () => <Usuarios /> },
   { ruta: '/componentes', modulo: 'componentes', grupo: 'admin', label: 'Componentes', icon: '🧩', Icono: Layers, desc: 'Componentes y la sigla del número de las actas.', pagina: () => <Componentes /> },
   { ruta: '/permisos', modulo: 'permisos', grupo: 'admin', label: 'Permisos', icon: '🔐', Icono: ShieldCheck, desc: 'Qué puede hacer cada persona.', pagina: () => <Permisos /> },
+  { ruta: '/historial', modulo: 'historial', grupo: 'admin', label: 'Historial', icon: '🕘', Icono: History, desc: 'Todos los movimientos de la app.', pagina: () => <Historial /> },
   { ruta: '/ajustes', modulo: 'ajustes', grupo: 'admin', label: 'Ajustes', icon: '⚙️', Icono: Settings, desc: 'Tu cuenta, contraseña y guías.', pagina: () => <Ajustes /> },
 ] as Seccion[]).map((s) => ({ ...s, visible: ACCESO[s.ruta]?.visible }))
 

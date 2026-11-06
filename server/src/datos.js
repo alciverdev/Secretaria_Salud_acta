@@ -71,6 +71,12 @@ export function ensureDatosReady() {
     // administradores de componente: los componentes que administra cada uno (solo se agrega)
     await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS admin_componentes jsonb NOT NULL DEFAULT '[]'")
     // borrado lógico: lo que se borra queda guardado con la fecha y quién lo borró (solo se agrega)
+    // historial de todos los movimientos (solo se agrega; nunca se borra)
+    await db.query(`CREATE TABLE IF NOT EXISTS app_historial (
+      id bigserial PRIMARY KEY, en timestamptz NOT NULL DEFAULT now(), user_id int, nombre text NOT NULL DEFAULT '', rol text,
+      componente_id int, objetivo text, objetivo_componente_id int, modulo text NOT NULL, accion text NOT NULL, detalle jsonb NOT NULL DEFAULT '{}',
+      metodo text, ruta text, ip text)`)
+    await db.query('CREATE INDEX IF NOT EXISTS app_historial_en ON app_historial (en DESC, id DESC)')
     for (const t of ['app_actas', 'app_evidencias', 'app_archivos']) {
       await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado timestamptz`)
       await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado_por int`)
@@ -613,6 +619,70 @@ export async function borrarBorrador(id, por = null) {
   for (const e of d.evidencias ?? []) if (e.acta_id === id && !e.eliminado) Object.assign(e, { eliminado: ahora, eliminado_por: por })
   escribir(d)
   return true
+}
+
+// ---------- historial ----------
+const movimiento = (r) => ({
+  id: Number(r.id), en: new Date(r.en).toISOString(), userId: r.user_id ?? null, nombre: r.nombre || '', rol: r.rol || null, componenteId: r.componente_id ?? null,
+  objetivo: r.objetivo || null, objetivoComponenteId: r.objetivo_componente_id ?? null, modulo: r.modulo, accion: r.accion, detalle: r.detalle && typeof r.detalle === 'object' ? r.detalle : {}, ip: r.ip || null,
+})
+
+export async function agregarHistorial(e) {
+  const db = await pg()
+  const vals = [e.userId, e.nombre ?? '', e.rol, e.componenteId, e.objetivo, e.objetivoComponenteId, e.modulo, e.accion, JSON.stringify(e.detalle ?? {}), e.metodo, e.ruta, e.ip]
+  if (db) {
+    await db.query('INSERT INTO app_historial (user_id, nombre, rol, componente_id, objetivo, objetivo_componente_id, modulo, accion, detalle, metodo, ruta, ip) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', vals)
+    return
+  }
+  const d = leer()
+  d.seq.historial = (d.seq.historial ?? 0) + 1
+  d.historial = [...(d.historial ?? []), { id: d.seq.historial, en: new Date().toISOString(), user_id: e.userId, nombre: e.nombre ?? '', rol: e.rol, componente_id: e.componenteId, objetivo: e.objetivo, objetivo_componente_id: e.objetivoComponenteId, modulo: e.modulo, accion: e.accion, detalle: e.detalle ?? {}, metodo: e.metodo, ruta: e.ruta, ip: e.ip }]
+  escribir(d)
+}
+
+/**
+ * Una página del historial, lo más reciente primero. comps: solo lo de esos componentes (quien lo hizo o sobre quien fue);
+ * filtros: userId, modulo, desde/hasta (ISO), q (texto en la acción, la persona o sobre quién).
+ */
+export async function listarHistorial({ comps = null, userId, modulo, desde, hasta, q, limite = 50, saltar = 0 } = {}) {
+  const db = await pg()
+  if (db) {
+    const w = []
+    const v = []
+    // cada valor va como parámetro ($1, $2…)
+    const p = (val) => {
+      v.push(val)
+      return `$${v.length}`
+    }
+    if (comps) {
+      const x = p(comps)
+      w.push(`(componente_id = ANY(${x}) OR objetivo_componente_id = ANY(${x}))`)
+    }
+    if (userId) w.push(`user_id = ${p(userId)}`)
+    if (modulo) w.push(`modulo = ${p(modulo)}`)
+    if (desde) w.push(`en >= ${p(desde)}`)
+    if (hasta) w.push(`en < ${p(hasta)}`)
+    if (q) {
+      const x = p(`%${q}%`)
+      w.push(`(accion ILIKE ${x} OR nombre ILIKE ${x} OR COALESCE(objetivo, '') ILIKE ${x})`)
+    }
+    const donde = w.length ? `WHERE ${w.join(' AND ')}` : ''
+    const total = (await db.query(`SELECT COUNT(*)::int AS n FROM app_historial ${donde}`, v)).rows[0].n
+    const rows = (await db.query(`SELECT * FROM app_historial ${donde} ORDER BY en DESC, id DESC LIMIT ${Number(limite)} OFFSET ${Number(saltar)}`, v)).rows
+    return { total, movimientos: rows.map(movimiento) }
+  }
+  const t = (q ?? '').toLowerCase()
+  const lista = (leer().historial ?? [])
+    .filter((r) => (!comps || comps.includes(r.componente_id) || comps.includes(r.objetivo_componente_id)) && (!userId || r.user_id === userId) && (!modulo || r.modulo === modulo) && (!desde || r.en >= desde) && (!hasta || r.en < hasta))
+    .filter((r) => !t || `${r.accion} ${r.nombre} ${r.objetivo ?? ''}`.toLowerCase().includes(t))
+    .sort((a, b) => (a.en < b.en ? 1 : a.en > b.en ? -1 : b.id - a.id))
+  return { total: lista.length, movimientos: lista.slice(saltar, saltar + limite).map(movimiento) }
+}
+
+/** El acta aunque esté en la papelera (para el historial). */
+export async function actaCualquiera(id) {
+  const db = await pg()
+  return acta(db ? (await db.query('SELECT * FROM app_actas WHERE id = $1', [id])).rows[0] : (leer().actas ?? []).find((a) => a.id === id))
 }
 
 /** Papelera: lo borrado con borrado lógico (actas y fotos de actas que no están borradas), lo más reciente primero. */

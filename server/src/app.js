@@ -18,6 +18,8 @@ import legalRoutes from './routes/legal.js'
 import misDatosRoutes from './routes/misdatos.js'
 import visitasRoutes from './routes/visitas.js'
 import papeleraRoutes from './routes/papelera.js'
+import historialRoutes from './routes/historial.js'
+import { registrarMovimientos } from './historial.js'
 import { asegurarAdmin } from './auth.js'
 import { ensureDatosReady } from './datos.js'
 import { validarRegistro } from './novedades.js'
@@ -41,6 +43,8 @@ app.use((req, res, next) => (grande(req) ? conArchivos : normal)(req, res, next)
 app.use(pauseGuard) // app en pausa por el proveedor: todo responde 503 salvo el aviso y su control
 
 app.get('/api/health', (req, res) => res.json({ ok: true }))
+// Historial: cada movimiento queda registrado al terminar la respuesta (ver server/src/historial.js)
+app.use('/api', registrarMovimientos)
 app.use('/api/config', configRoutes)
 app.use('/api/control', controlRoutes)
 app.use('/api/session', sessionRoutes)
@@ -53,6 +57,7 @@ app.use('/api/perfil', perfilRoutes)
 app.use('/api/actas', actasRoutes)
 app.use('/api/evidencias', evidenciasRoutes)
 app.use('/api/papelera', papeleraRoutes)
+app.use('/api/historial', historialRoutes)
 app.use('/api/legal', legalRoutes)
 app.use('/api/mis-datos', misDatosRoutes)
 app.use('/api/visitas', visitasRoutes)

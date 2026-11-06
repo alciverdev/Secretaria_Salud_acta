@@ -1,0 +1,135 @@
+import { agregarHistorial, actaCualquiera, usuarioPorId, usuarioPorNombre } from './datos.js'
+
+// Historial: TODO lo que se hace en la app queda registrado (quién, cuándo, qué, sobre qué o quién, desde qué IP). Se registra
+// desde que se sube; verlo es la novedad «historial» (el administrador general ve todo; el de componente, lo de sus componentes).
+// Nunca se guardan contraseñas, imágenes, firmas, cédulas ni el contenido de las actas: solo un resumen.
+
+const TIPOS_ARCHIVO = { cedula_pdf: 'la cédula', foto: 'la foto', cara_cedula: 'la cara de la cédula' }
+const SEGUROS = ['nombre', 'usuario', 'tipo', 'sigla', 'motivo', 'para', 'municipio', 'rol', 'activo', 'aprobar', 'permisos', 'componenteId', 'subcomponenteId', 'adminComponentes', 'apoyo', 'lider', 'formatos', 'correo', 'email']
+
+/** Qué fue, en palabras: [módulo, acción]. id = el número que viene en la ruta. */
+function describir(m, p, b, ok) {
+  const n = (x) => (x ? ` «${x}»` : '')
+  const id = Number(p.match(/\/(\d+)(\/|$)/)?.[1]) || null
+  const reglas = [
+    ['POST', /^\/session$/, () => (ok ? ['Sesión', 'Entró a la app'] : ['Sesión', 'Intento de entrada fallido'])],
+    ['PUT', /^\/session\/clave$/, () => ['Sesión', 'Cambió su contraseña']],
+    ['POST', /^\/usuarios$/, () => ['Usuarios', b.rol === 'admin-componente' ? `Creó al administrador de componente${n(b.nombre)}` : `Creó a la persona${n(b.nombre)}`]],
+    ['PUT', /^\/usuarios\/\d+$/, () => ['Usuarios', b.clave !== undefined ? 'Le puso contraseña nueva' : b.activo === false ? 'La desactivó' : b.activo === true ? 'La activó' : b.adminComponentes ? 'Cambió los componentes que administra' : b.permisos ? 'Cambió sus permisos' : b.nombre ? `Le cambió el nombre a${n(b.nombre)}` : 'La modificó']],
+    ['POST', /^\/usuarios\/\d+\/borrar-datos$/, () => ['Usuarios', 'Borró sus datos personales']],
+    ['PUT', /^\/permisos\/\d+$/, () => ['Permisos', 'Cambió sus permisos']],
+    ['PUT', /^\/identidad\/\d+\/decision$/, () => ['Identidad', b.aprobar ? 'Aprobó su identidad' : `Rechazó su identidad${b.motivo ? `: ${String(b.motivo).slice(0, 120)}` : ''}`]],
+    ['GET', /^\/identidad\/\d+\/archivo\/\w+$/, () => ['Identidad', `Vio ${TIPOS_ARCHIVO[p.split('/').pop()] ?? 'un archivo'} de identidad`]],
+    ['PUT', /^\/identidad\/datos$/, () => ['Identidad', 'Llenó sus datos para validar su identidad']],
+    ['POST', /^\/identidad\/correo\/reenviar$/, () => ['Identidad', 'Pidió reenviar el correo de validación']],
+    ['POST', /^\/identidad\/cedula$/, () => ['Identidad', 'Cargó su cédula']],
+    ['POST', /^\/identidad\/foto$/, () => ['Identidad', 'Cargó su foto']],
+    ['POST', /^\/componentes$/, () => ['Componentes', `Creó el componente${n(b.nombre)}${b.sigla ? ` (${b.sigla})` : ''}`]],
+    ['PUT', /^\/componentes\/usuario\/\d+$/, () => ['Componentes', b.lider !== undefined ? (b.lider ? 'La hizo líder' : 'Le quitó el liderazgo') : b.apoyo ? 'Cambió sus subcomponentes de apoyo' : b.subcomponenteId !== undefined ? 'Le cambió el subcomponente' : 'Le cambió el componente']],
+    ['POST', /^\/componentes\/\d+\/subcomponentes$/, () => ['Componentes', `Creó el subcomponente${n(b.nombre)}`]],
+    ['PUT', /^\/componentes\/subcomponentes\/\d+$/, () => ['Componentes', b.formatos ? 'Cambió los formatos de un subcomponente' : b.activo === false ? 'Desactivó un subcomponente' : b.activo === true ? 'Activó un subcomponente' : `Cambió un subcomponente${n(b.nombre)}`]],
+    ['PUT', /^\/componentes\/\d+$/, () => ['Componentes', b.activo === false ? 'Desactivó un componente' : b.activo === true ? 'Activó un componente' : b.sigla ? `Cambió la sigla de un componente a ${b.sigla}` : `Cambió el nombre de un componente${n(b.nombre)}`]],
+    ['POST', /^\/actas$/, () => ['Actas', 'Creó un acta']],
+    ['PUT', /^\/actas\/\d+$/, () => ['Actas', 'Llenó o cambió un acta']],
+    ['PUT', /^\/actas\/\d+\/visita$/, () => ['Actas', 'Unió el acta a una visita']],
+    ['POST', /^\/actas\/\d+\/finalizar$/, () => ['Actas', 'Finalizó un acta']],
+    ['POST', /^\/actas\/\d+\/enviar$/, () => ['Actas', `Envió el acta por correo${b.para ? ` a ${b.para}` : ''}`]],
+    ['DELETE', /^\/actas\/\d+$/, () => ['Actas', 'Borró un borrador (quedó en la papelera)']],
+    ['GET', /^\/actas\/\d+\/pdf$/, () => ['Actas', 'Descargó el PDF de un acta']],
+    ['POST', /^\/evidencias$/, () => ['Evidencias', 'Cargó una foto de evidencia']],
+    ['DELETE', /^\/evidencias\/\d+$/, () => ['Evidencias', 'Quitó una foto de evidencia (quedó en la papelera)']],
+    ['POST', /^\/visitas$/, () => ['Visitas', `Registró una visita${b.municipio ? ` en ${b.municipio}` : ''}`]],
+    ['POST', /^\/papelera\/actas\/\d+\/recuperar$/, () => ['Papelera', 'Recuperó un borrador']],
+    ['POST', /^\/papelera\/evidencias\/\d+\/recuperar$/, () => ['Papelera', 'Recuperó una foto de evidencia']],
+    ['PUT', /^\/perfil$/, () => ['Mi cuenta', 'Cambió sus datos']],
+    ['PUT', /^\/perfil\/firma$/, () => ['Mi cuenta', 'Cargó su firma']],
+    ['DELETE', /^\/perfil\/firma$/, () => ['Mi cuenta', 'Borró su firma']],
+    ['PUT', /^\/legal\/entidad$/, () => ['Ajustes', 'Cambió los datos de la entidad']],
+    ['POST', /^\/legal\/baja$/, () => ['Correo', 'Un correo se dio de baja']],
+    ['POST', /^\/mis-datos\/borrado$/, () => ['Mis datos', 'Pidió borrar sus datos personales']],
+    ['DELETE', /^\/mis-datos\/borrado$/, () => ['Mis datos', 'Canceló el pedido de borrar sus datos']],
+    ['PUT', /^\/avisos\/leidos$/, () => ['Avisos', 'Leyó sus avisos']],
+  ]
+  for (const [met, re, f] of reglas) if (met === m && re.test(p)) return { id, quePaso: f() }
+  return null
+}
+
+const resumen = (b) => {
+  const r = {}
+  for (const k of SEGUROS) if (b?.[k] !== undefined && b[k] !== null && b[k] !== '') r[k] = b[k]
+  return r
+}
+
+// el autoguardado del acta manda muchos cambios seguidos: uno por persona y acta cada 10 minutos basta
+const ultimoGuardado = new Map()
+// se limpia sola para no crecer sin fin
+setInterval(() => {
+  const antes = Date.now() - 600000
+  for (const [k, t] of ultimoGuardado) if (t < antes) ultimoGuardado.delete(k)
+}, 600000).unref?.()
+
+/** Registra cada movimiento al terminar la respuesta (no frena nada; si falla, no rompe la petición). */
+export function registrarMovimientos(req, res, next) {
+  const p = req.path
+  const m = req.method
+  if (m === 'OPTIONS' || p.startsWith('/control') || p.startsWith('/config') || p === '/health' || p.startsWith('/historial')) return next()
+  if (m === 'GET' && !/^\/(actas\/\d+\/pdf|identidad\/\d+\/archivo\/\w+)$/.test(p)) return next()
+  const body = req.body && typeof req.body === 'object' ? { ...req.body } : {}
+  res.on('finish', () => {
+    // el historial nunca puede tumbar la app: cualquier error aquí solo se anota en el registro del servidor
+    try {
+      const ok = res.statusCode < 400
+      // los fallidos no se guardan, salvo los intentos de entrada
+      if (!ok && !(m === 'POST' && p === '/session')) return
+      const d = describir(m, p, body, ok)
+      if (!d) return
+      if (m === 'PUT' && /^\/actas\/\d+$/.test(p)) {
+        const k = `${req.user?.id}:${p}`
+        const t = ultimoGuardado.get(k) ?? 0
+        if (Date.now() - t < 600000) return
+        ultimoGuardado.set(k, Date.now())
+      }
+      void guardar(req, d, body, ok).catch((err) => console.error('historial', err?.message))
+    } catch (err) {
+      console.error('historial', err?.message)
+    }
+  })
+  next()
+}
+
+async function guardar(req, { id, quePaso }, body, ok) {
+  const u = req.user ?? null
+  const [modulo, accion] = quePaso
+  // sobre quién o qué: la persona (usuarios, permisos, identidad, componente de la persona) o el acta
+  let objetivo = null
+  let objetivoComponente = null
+  if (id && /^\/(usuarios|permisos|identidad|componentes\/usuario)\//.test(req.path)) {
+    const o = await usuarioPorId(id)
+    if (o) [objetivo, objetivoComponente] = [o.nombre, o.componenteId ?? null]
+  } else if (id && /^\/(actas|papelera\/actas)\//.test(req.path)) {
+    const a = await actaCualquiera(id)
+    if (a) [objetivo, objetivoComponente] = [a.numero ?? `Borrador #${a.id}`, a.componenteId ?? null]
+  }
+  // intento de entrada fallido: solo se nombra a la persona si ese usuario existe (si alguien escribió su clave en el campo del usuario, no se guarda)
+  let quien = u
+  if (!ok && req.path === '/session') {
+    const o = body.usuario ? await usuarioPorNombre(String(body.usuario).trim().toLowerCase()) : null
+    if (o) [quien, objetivo, objetivoComponente] = [null, o.nombre, o.componenteId ?? null]
+    else objetivo = 'Un usuario que no existe'
+  }
+  if (req.path === '/usuarios' && req.method === 'POST') [objetivo, objetivoComponente] = [body.nombre ?? null, body.componenteId ?? body.adminComponentes?.[0] ?? u?.adminComponentes?.[0] ?? null]
+  await agregarHistorial({
+    userId: quien?.id ?? null,
+    nombre: quien?.nombre ?? 'Sin sesión',
+    rol: quien?.rol ?? null,
+    componenteId: quien?.componenteId ?? null,
+    objetivo,
+    objetivoComponenteId: objetivoComponente,
+    modulo,
+    accion,
+    detalle: { ...resumen(body), ...(ok ? {} : { fallido: true }) },
+    metodo: req.method,
+    ruta: req.path,
+    ip: String(req.ip ?? '').slice(0, 60),
+  })
+}

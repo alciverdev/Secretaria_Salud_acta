@@ -216,7 +216,7 @@ function CampoForm({ c, valor, cambiar, sugerencias }: { c: Campo; valor: any; c
 }
 
 /** Un aspecto a evaluar: A / AR / I (y NA donde el formato trae la casilla), crítico y hallazgos. */
-function Aspecto({ it, r, cambiar, ajustes, escala }: { it: Item; r: Datos; cambiar: (r: Datos) => void; ajustes: boolean; escala?: [string, string, string] }) {
+function Aspecto({ it, r, cambiar, ajustes, escala, sinNotas }: { it: Item; r: Datos; cambiar: (r: Datos) => void; ajustes: boolean; escala?: [string, string, string]; sinNotas?: boolean }) {
   // «Ajustes a las actas»: obligatorios si es Inaceptable o Aceptable con requerimiento; opcionales si es Aceptable (vacíos, se rayan en el PDF final)
   const exigido = ajustes && (r.cal === 'I' || r.cal === 'AR')
   // «Actas de Salud Ambiental»: la escala del formato (C / CP / NC); por dentro se guarda igual (A / AR / I)
@@ -271,7 +271,7 @@ function Aspecto({ it, r, cambiar, ajustes, escala }: { it: Item; r: Datos; camb
           rows={2}
           value={r.hallazgos ?? ''}
           onChange={(e) => cambiar({ ...r, hallazgos: e.target.value })}
-          placeholder={ajustes && r.cal === 'A' ? 'Opcional. Si queda vacío, en el PDF final se anula con una raya.' : undefined}
+          placeholder={ajustes && r.cal === 'A' && !sinNotas ? 'Opcional. Si queda vacío, en el PDF final se anula con una raya.' : undefined}
           aria-required={exigido || r.cal === 'NA' ? true : undefined}
           className={`${inp} py-2`}
         />
@@ -344,6 +344,8 @@ export default function EditorActa({ id }: { id: number }) {
   const { usuario } = useSesion()
   // «Ajustes a las actas»: municipios del Cesar, hallazgos obligatorios cuando no es Aceptable, «Cuál» de la medida y textos de las firmas
   const ajustes = novedadAprobada(content, 'actas-ajustes')
+  // «Sin notas sobre la raya del PDF»: no se explica en pantalla que lo vacío se anula con una raya (el PDF lo sigue haciendo)
+  const sinNotas = novedadAprobada(content, 'actas-sin-nota-raya')
   // «Eliminar borradores»: con el permiso, y confirmando dos veces
   const puedeBorrar = novedadAprobada(content, 'actas-borrar-borradores') && puede(usuario, 'actas.borrar')
   // «Política de tratamiento de datos»: aviso de privacidad antes de que firme quien atiende la visita
@@ -641,7 +643,7 @@ export default function EditorActa({ id }: { id: number }) {
             {def.bloques.map((b, bi) => (
               <Tarjeta key={b.codigo} titulo={`${b.codigo}. ${b.titulo} · ${String(cal?.bloques[bi]?.obtenido ?? 0).replace('.', ',')} de ${b.peso}`}>
                 <ul className="divide-y divide-slate-100">
-                  {b.items.map((it) => <Aspecto key={it.codigo} it={it} r={respuesta(it.codigo)} cambiar={(r) => ponerRespuesta(it.codigo, r)} ajustes={ajustes} escala={def.escala} />)}
+                  {b.items.map((it) => <Aspecto key={it.codigo} it={it} r={respuesta(it.codigo)} cambiar={(r) => ponerRespuesta(it.codigo, r)} ajustes={ajustes} escala={def.escala} sinNotas={sinNotas} />)}
                 </ul>
               </Tarjeta>
             ))}
@@ -673,7 +675,7 @@ export default function EditorActa({ id }: { id: number }) {
                   </>
                 )
               ) : ajustes ? (
-                <CampoForm c={{ id: 'medidaCual', etiqueta: 'Cuál (opcional)', tipo: 'texto', ayuda: 'Si se llena, sale en el PDF; si queda vacío, en el PDF final se anula con una raya.' }} valor={datos.medidaCual} cambiar={(v) => cambiar('medidaCual', v)} />
+                <CampoForm c={{ id: 'medidaCual', etiqueta: 'Cuál (opcional)', tipo: 'texto', ...(sinNotas ? {} : { ayuda: 'Si se llena, sale en el PDF; si queda vacío, en el PDF final se anula con una raya.' }) }} valor={datos.medidaCual} cambiar={(v) => cambiar('medidaCual', v)} />
               ) : (
                 datos.medida === 'SI' && <CampoForm c={{ id: 'medidaCual', etiqueta: 'Cuál', tipo: 'texto' }} valor={datos.medidaCual} cambiar={(v) => cambiar('medidaCual', v)} />
               )}
