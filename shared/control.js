@@ -570,6 +570,14 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'visor-borde-celular',
+    modulo: 'Evidencias',
+    titulo: 'El visor de fotos no se tapa con la barra del celular',
+    desc: 'Al abrir una foto de evidencia en el celular, «Descargar» y «Cerrar» ya no quedan pegados arriba debajo de la hora y la batería: el visor deja el espacio de la barra del celular arriba y abajo, y la foto se ajusta a lo que queda.',
+    requiere: ['evidencias-foto-completa'],
+    pasos: [{ ruta: '/evidencias', objetivo: 'evidencias-filtro', titulo: 'Visor más cómodo', texto: 'Abre una foto: «Descargar» y «Cerrar» quedan a la vista, sin taparse con la barra del celular.' }],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

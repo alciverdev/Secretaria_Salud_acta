@@ -75,8 +75,12 @@ export function VisorFoto({ e, alt, alCerrar }: { e: Evidencia; alt: string; alC
       antes?.focus?.()
     }
   }, [e.id])
+  // «Visor sin taparse con la barra del celular»: deja el espacio de la barra de arriba (hora, batería) y de la de abajo
+  const conBorde = useNovedad('visor-borde-celular')
+  const borde = conBorde ? { paddingTop: 'calc(env(safe-area-inset-top) + 0.75rem)', paddingBottom: 'calc(env(safe-area-inset-bottom) + 0.75rem)' } : undefined
+  const altoImg = conBorde ? 'max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))]' : 'max-h-[calc(100dvh-6rem)]'
   return (
-    <div role="dialog" aria-modal="true" aria-label={alt} className="fixed inset-0 z-[1400] flex flex-col bg-black/90 p-3" onClick={alCerrar}>
+    <div role="dialog" aria-modal="true" aria-label={alt} style={borde} className="fixed inset-0 z-[1400] flex flex-col bg-black/90 p-3" onClick={alCerrar}>
       <div className="flex flex-wrap items-center justify-end gap-2" onClick={(ev) => ev.stopPropagation()}>
         {fallo && <p role="alert" className="mr-auto rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{fallo}</p>}
         {descargable && src && (
@@ -85,7 +89,7 @@ export function VisorFoto({ e, alt, alCerrar }: { e: Evidencia; alt: string; alC
         <button ref={cerrar} type="button" onClick={alCerrar} className="min-h-11 rounded-lg bg-white px-4 font-semibold text-slate-900">Cerrar</button>
       </div>
       <div className="grid min-h-0 flex-1 place-items-center p-2">
-        {src ? <img src={src} alt={alt} className={completa ? 'max-h-[calc(100dvh-6rem)] max-w-full object-contain' : 'max-h-full max-w-full object-contain'} onClick={(ev) => ev.stopPropagation()} /> : <p className="text-white">Cargando foto…</p>}
+        {src ? <img src={src} alt={alt} className={completa ? `${altoImg} max-w-full object-contain` : 'max-h-full max-w-full object-contain'} onClick={(ev) => ev.stopPropagation()} /> : <p className="text-white">Cargando foto…</p>}
       </div>
     </div>
   )
