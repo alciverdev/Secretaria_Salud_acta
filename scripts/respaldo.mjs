@@ -65,6 +65,30 @@ async function abrirTunel(proyecto, rama, nombre) {
   await esperar(proyecto, d)
   return d.role.password
 }
+/**
+ * En el respaldo el túnel es el dueño de la rama con una clave NUEVA en cada copia (el usuario temporal no puede crear tablas);
+ * al terminar se le vuelve a cambiar la clave sin guardarla: la que se usó queda vencida y nadie conoce la vigente.
+ */
+async function claveNueva(proyecto, rama, nombre) {
+  const d = await neon('POST', `/projects/${proyecto}/branches/${rama}/roles/${nombre}/reset_password`)
+  ocultar(d.role.password)
+  await esperar(proyecto, d)
+  return d.role.password
+}
+async function vencerClave(proyecto, rama, nombre) {
+  try {
+    await claveNueva(proyecto, rama, nombre)
+    log(`túnel vencido en ${proyecto}`)
+  } catch (err) {
+    console.error(`[respaldo] NO se pudo vencer la clave en ${proyecto}: ${err.message}`)
+    process.exitCode = 1
+  }
+}
+async function duenoDe(proyecto, rama) {
+  const { roles } = await neon('GET', `/projects/${proyecto}/branches/${rama}/roles`)
+  return roles.find((r) => !r.protected).name
+}
+
 async function cerrarTunel(proyecto, rama, nombre) {
   try {
     await esperar(proyecto, await neon('DELETE', `/projects/${proyecto}/branches/${rama}/roles/${nombre}`))
@@ -97,7 +121,7 @@ function conteo(conexion) {
 const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date())
 const sufijo = Math.random().toString(36).slice(2, 8)
 const rolOrigen = `respaldo_${sufijo}`
-const rolDestino = `copia_${sufijo}`
+let rolDestino = null
 
 let pausado = false
 let ramaOrigen = null
@@ -125,7 +149,8 @@ try {
   ramaNueva = nueva.branch.id
   const baseDestino = await baseDe(RESPALDO, ramaNueva)
   const hostDestino = (await hostDe(RESPALDO, ramaNueva)).host
-  const claveDestino = await abrirTunel(RESPALDO, ramaNueva, rolDestino)
+  rolDestino = await duenoDe(RESPALDO, ramaNueva)
+  const claveDestino = await claveNueva(RESPALDO, ramaNueva, rolDestino)
   log(`túnel abierto en el respaldo (rama respaldo-${hoy})`)
 
   // 3. copia y comprobación
@@ -144,7 +169,7 @@ try {
   // 4. cerrar túneles, apagar el cómputo del respaldo y reactivar la app
   if (ramaOrigen) await cerrarTunel(ORIGEN, ramaOrigen, rolOrigen)
   if (ramaNueva) {
-    await cerrarTunel(RESPALDO, ramaNueva, rolDestino)
+    if (rolDestino) await vencerClave(RESPALDO, ramaNueva, rolDestino)
     try {
       for (const e of (await neon('GET', `/projects/${RESPALDO}/branches/${ramaNueva}/endpoints`)).endpoints) await esperar(RESPALDO, await neon('DELETE', `/projects/${RESPALDO}/endpoints/${e.id}`))
       log('cómputo del respaldo apagado')
