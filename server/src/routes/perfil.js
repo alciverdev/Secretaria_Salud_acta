@@ -45,7 +45,7 @@ router.put('/firma', h(async (req, res) => {
 }))
 
 router.delete('/firma', h(async (req, res) => {
-  await borrarArchivo(req.user.id, 'firma')
+  await borrarArchivo(req.user.id, 'firma', { por: req.user.id })
   res.status(204).end()
 }))
 

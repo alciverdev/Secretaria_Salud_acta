@@ -197,6 +197,8 @@ function Subcomponentes({ c, subs, personas, recargar, avisar, comodos, equipo, 
 export default function Componentes() {
   // «Componentes más cómodos»: cambiar sin ventanas del navegador, subcomponentes plegables y buscador de personas
   const comodos = useNovedad('componentes-ajustes')
+  // «Cambiar el nombre del componente»
+  const conNombre = useNovedad('componentes-cambiar-nombre')
   const [componentes, setComponentes] = useState<Componente[]>([])
   const [subs, setSubs] = useState<Subcomponente[] | null>(null)
   const [equipo, setEquipo] = useState(false)
@@ -297,6 +299,12 @@ export default function Componentes() {
                     <p className="font-medium">{c.nombre}</p>
                     <p className="text-sm text-slate-600">SSD-{c.sigla}-{anio}-01 · {personas.filter((p) => p.componenteId === c.id).length} persona(s)</p>
                   </div>
+                  {/* «Cambiar el nombre del componente»: ahí mismo, como la sigla; el número de las actas no cambia */}
+                  {conNombre && (
+                    <span data-guia="componente-nombre">
+                      <EnLinea valor={c.nombre} etiqueta="nombre" max={80} alGuardar={(v) => cambiar(c, { nombre: v })} />
+                    </span>
+                  )}
                   {comodos ? (
                     <EnLinea valor={c.sigla} etiqueta="sigla" max={8} mayusculas alGuardar={(v) => cambiar(c, { sigla: v })} />
                   ) : (

@@ -70,6 +70,11 @@ export function ensureDatosReady() {
     await db.query('ALTER TABLE app_subcomponentes ADD COLUMN IF NOT EXISTS formatos jsonb')
     // administradores de componente: los componentes que administra cada uno (solo se agrega)
     await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS admin_componentes jsonb NOT NULL DEFAULT '[]'")
+    // borrado lógico: lo que se borra queda guardado con la fecha y quién lo borró (solo se agrega)
+    for (const t of ['app_actas', 'app_evidencias', 'app_archivos']) {
+      await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado timestamptz`)
+      await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado_por int`)
+    }
   })()
   return ready
 }
@@ -179,20 +184,20 @@ export async function actualizarUsuario(id, patch) {
 /** Para el Centro: cuántas actas hay (borradores y finalizadas). */
 export async function contarActas() {
   const db = await pg()
-  return db ? (await db.query('SELECT COUNT(*)::int AS n FROM app_actas')).rows[0].n : (leer().actas ?? []).length
+  return db ? (await db.query('SELECT COUNT(*)::int AS n FROM app_actas WHERE eliminado IS NULL')).rows[0].n : (leer().actas ?? []).filter((a) => !a.eliminado).length
 }
 
 /** Para el Centro: actas finalizadas y visitas desde una fecha, borradores abiertos y la última acta finalizada. */
 export async function resumenActas(desde) {
   const db = await pg()
   if (db) {
-    const r = (await db.query("SELECT COUNT(*) FILTER (WHERE estado = 'finalizada' AND finalizado >= $1)::int AS fin, COUNT(*) FILTER (WHERE estado = 'borrador')::int AS bor FROM app_actas", [desde])).rows[0]
+    const r = (await db.query("SELECT COUNT(*) FILTER (WHERE estado = 'finalizada' AND finalizado >= $1)::int AS fin, COUNT(*) FILTER (WHERE estado = 'borrador')::int AS bor FROM app_actas WHERE eliminado IS NULL", [desde])).rows[0]
     const u = (await db.query("SELECT numero, finalizado FROM app_actas WHERE estado = 'finalizada' ORDER BY finalizado DESC NULLS LAST, id DESC LIMIT 1")).rows[0]
     const vis = (await db.query('SELECT COUNT(*)::int AS n FROM app_visits WHERE at >= $1', [desde])).rows[0].n
     return { finalizadasMes: r.fin, borradores: r.bor, visitasMes: vis, ultima: u ? { numero: u.numero, en: new Date(u.finalizado).toISOString() } : null }
   }
   const d = leer()
-  const actas = d.actas ?? []
+  const actas = (d.actas ?? []).filter((a) => !a.eliminado)
   const fin = actas.filter((a) => a.estado === 'finalizada').sort((a, b) => (a.finalizado < b.finalizado ? 1 : -1))
   return {
     finalizadasMes: fin.filter((a) => a.finalizado >= desde).length,
@@ -261,21 +266,34 @@ export async function guardarArchivo(userId, tipo, mime, datos) {
 export async function leerArchivo(userId, tipo) {
   const db = await pg()
   if (db) {
-    const r = (await db.query('SELECT mime, datos FROM app_archivos WHERE user_id = $1 AND tipo = $2', [userId, tipo])).rows[0]
+    const r = (await db.query('SELECT mime, datos FROM app_archivos WHERE user_id = $1 AND tipo = $2 AND eliminado IS NULL', [userId, tipo])).rows[0]
     return r ? { mime: r.mime, datos: r.datos } : null
   }
   const a = leer().archivos?.[`${userId}:${tipo}`]
   return a ? { mime: a.mime, datos: Buffer.from(a.datos, 'base64') } : null
 }
 
-export async function borrarArchivo(userId, tipo) {
+/**
+ * Borrado lógico: el archivo queda guardado (con otro tipo «firma:borrado:<fecha>», para que se pueda cargar uno nuevo) con la fecha
+ * y quién lo borró. fisico: true solo para «Eliminación de datos personales» (la ley obliga a suprimirlos de verdad).
+ */
+export async function borrarArchivo(userId, tipo, { por = null, fisico = false } = {}) {
   const db = await pg()
+  const guardado = `${tipo}:borrado:${new Date().toISOString()}`
   if (db) {
-    await db.query('DELETE FROM app_archivos WHERE user_id = $1 AND tipo = $2', [userId, tipo])
+    if (fisico) await db.query('DELETE FROM app_archivos WHERE user_id = $1 AND (tipo = $2 OR tipo LIKE $3)', [userId, tipo, `${tipo}:borrado:%`])
+    else await db.query('UPDATE app_archivos SET tipo = $3, eliminado = now(), eliminado_por = $4 WHERE user_id = $1 AND tipo = $2 AND eliminado IS NULL', [userId, tipo, guardado, por])
     return
   }
   const d = leer()
-  if (d.archivos) delete d.archivos[`${userId}:${tipo}`]
+  const k = `${userId}:${tipo}`
+  if (d.archivos?.[k]) {
+    if (fisico) for (const x of Object.keys(d.archivos)) { if (x === k || x.startsWith(`${k}:borrado:`)) delete d.archivos[x] }
+    else {
+      d.archivos[`${userId}:${guardado}`] = { ...d.archivos[k], eliminado: new Date().toISOString(), eliminado_por: por }
+      delete d.archivos[k]
+    }
+  } else if (fisico && d.archivos) for (const x of Object.keys(d.archivos)) if (x.startsWith(`${k}:borrado:`)) delete d.archivos[x]
   escribir(d)
 }
 
@@ -496,21 +514,21 @@ export async function crearActa({ tipo, userId, componenteId, datos, visitaId = 
 
 export async function actaPorId(id) {
   const db = await pg()
-  return acta(db ? (await db.query('SELECT * FROM app_actas WHERE id = $1', [id])).rows[0] : (leer().actas ?? []).find((a) => a.id === id))
+  return acta(db ? (await db.query('SELECT * FROM app_actas WHERE id = $1 AND eliminado IS NULL', [id])).rows[0] : (leer().actas ?? []).find((a) => a.id === id && !a.eliminado))
 }
 
 /** Más recientes primero. userId: solo las de esa persona. */
 export async function listarActas({ userId } = {}) {
   const db = await pg()
   const rows = db
-    ? (await db.query(`SELECT * FROM app_actas ${userId ? 'WHERE user_id = $1' : ''} ORDER BY actualizado DESC, id DESC LIMIT 500`, userId ? [userId] : [])).rows
-    : (leer().actas ?? []).filter((a) => !userId || a.user_id === userId).sort((a, b) => (a.actualizado < b.actualizado ? 1 : -1))
+    ? (await db.query(`SELECT * FROM app_actas WHERE eliminado IS NULL ${userId ? 'AND user_id = $1' : ''} ORDER BY actualizado DESC, id DESC LIMIT 500`, userId ? [userId] : [])).rows
+    : (leer().actas ?? []).filter((a) => !a.eliminado && (!userId || a.user_id === userId)).sort((a, b) => (a.actualizado < b.actualizado ? 1 : -1))
   return rows.map(acta)
 }
 
 export async function guardarDatosActa(id, datos) {
   const db = await pg()
-  if (db) return acta((await db.query("UPDATE app_actas SET datos = $2, actualizado = now() WHERE id = $1 AND estado = 'borrador' RETURNING *", [id, JSON.stringify(datos)])).rows[0])
+  if (db) return acta((await db.query("UPDATE app_actas SET datos = $2, actualizado = now() WHERE id = $1 AND estado = 'borrador' AND eliminado IS NULL RETURNING *", [id, JSON.stringify(datos)])).rows[0])
   const d = leer()
   const a = (d.actas ?? []).find((x) => x.id === id && x.estado === 'borrador')
   if (!a) return null
@@ -541,7 +559,7 @@ export async function finalizarActa(id, { anio, numerar, datos }) {
           [a.componente_id, anio],
         )
       ).rows[0].ultimo
-      const { rows } = await cli.query("UPDATE app_actas SET estado = 'finalizada', numero = $2, datos = $3, finalizado = now(), actualizado = now() WHERE id = $1 RETURNING *", [id, numerar(sigla, anio, n), JSON.stringify(datos)])
+      const { rows } = await cli.query("UPDATE app_actas SET estado = 'finalizada', numero = $2, datos = $3, finalizado = now(), actualizado = now() WHERE id = $1 AND eliminado IS NULL RETURNING *", [id, numerar(sigla, anio, n), JSON.stringify(datos)])
       await cli.query('COMMIT')
       return acta(rows[0])
     } catch (err) {
@@ -579,32 +597,90 @@ export async function registrarEnvio(id, envio) {
   }
 }
 
-export async function borrarBorrador(id) {
+/** Borrado lógico del borrador (y de sus fotos, si quedó alguna): queda guardado con la fecha y quién lo borró. */
+export async function borrarBorrador(id, por = null) {
   const db = await pg()
   if (db) {
-    // por si quedó alguna foto (hoy solo se cargan con el acta finalizada)
-    await db.query("DELETE FROM app_evidencias WHERE acta_id = $1 AND EXISTS (SELECT 1 FROM app_actas WHERE id = $1 AND estado = 'borrador')", [id])
-    return (await db.query("DELETE FROM app_actas WHERE id = $1 AND estado = 'borrador'", [id])).rowCount > 0
+    const ok = (await db.query("UPDATE app_actas SET eliminado = now(), eliminado_por = $2 WHERE id = $1 AND estado = 'borrador' AND eliminado IS NULL", [id, por])).rowCount > 0
+    if (ok) await db.query('UPDATE app_evidencias SET eliminado = now(), eliminado_por = $2 WHERE acta_id = $1 AND eliminado IS NULL', [id, por])
+    return ok
   }
   const d = leer()
-  const antes = (d.actas ?? []).length
-  if ((d.actas ?? []).some((a) => a.id === id && a.estado === 'borrador')) d.evidencias = (d.evidencias ?? []).filter((e) => e.acta_id !== id)
-  d.actas = (d.actas ?? []).filter((a) => !(a.id === id && a.estado === 'borrador'))
+  const a = (d.actas ?? []).find((x) => x.id === id && x.estado === 'borrador' && !x.eliminado)
+  if (!a) return false
+  const ahora = new Date().toISOString()
+  Object.assign(a, { eliminado: ahora, eliminado_por: por })
+  for (const e of d.evidencias ?? []) if (e.acta_id === id && !e.eliminado) Object.assign(e, { eliminado: ahora, eliminado_por: por })
   escribir(d)
-  return d.actas.length < antes
+  return true
+}
+
+/** Papelera: lo borrado con borrado lógico (actas y fotos de actas que no están borradas), lo más reciente primero. */
+export async function listarEliminados() {
+  const db = await pg()
+  const conMarca = (r) => ({ eliminado: r.eliminado ? new Date(r.eliminado).toISOString() : null, eliminadoPor: r.eliminado_por ?? null })
+  if (db) {
+    const actas = (await db.query('SELECT * FROM app_actas WHERE eliminado IS NOT NULL ORDER BY eliminado DESC LIMIT 300')).rows
+    const evid = (await db.query('SELECT e.id, e.acta_id, e.eliminado, e.eliminado_por, a.numero, a.componente_id, a.tipo, a.datos FROM app_evidencias e JOIN app_actas a ON a.id = e.acta_id WHERE e.eliminado IS NOT NULL AND a.eliminado IS NULL ORDER BY e.eliminado DESC LIMIT 300')).rows
+    return {
+      actas: actas.map((r) => ({ ...acta(r), ...conMarca(r) })),
+      evidencias: evid.map((r) => ({ id: r.id, actaId: r.acta_id, numero: r.numero ?? null, componenteId: r.componente_id ?? null, tipo: r.tipo, datos: r.datos ?? {}, ...conMarca(r) })),
+    }
+  }
+  const d = leer()
+  const todas = d.actas ?? []
+  const desc = (a, b) => (a.eliminado < b.eliminado ? 1 : -1)
+  return {
+    actas: todas.filter((a) => a.eliminado).sort(desc).map((r) => ({ ...acta(r), ...conMarca(r) })),
+    evidencias: (d.evidencias ?? [])
+      .filter((e) => e.eliminado)
+      .map((e) => ({ e, a: todas.find((x) => x.id === e.acta_id) }))
+      .filter(({ a }) => a && !a.eliminado)
+      .sort((x, y) => desc(x.e, y.e))
+      .map(({ e, a }) => ({ id: e.id, actaId: e.acta_id, numero: a.numero ?? null, componenteId: a.componente_id ?? null, tipo: a.tipo, datos: a.datos ?? {}, ...conMarca(e) })),
+  }
+}
+
+/** Saca el acta de la papelera (y las fotos que se borraron con ella). */
+export async function recuperarActa(id) {
+  const db = await pg()
+  if (db) {
+    // primero las fotos que se borraron junto con el acta (en el mismo momento), luego el acta
+    await db.query("UPDATE app_evidencias SET eliminado = NULL, eliminado_por = NULL WHERE acta_id = $1 AND eliminado IS NOT NULL AND eliminado >= (SELECT eliminado - interval '1 minute' FROM app_actas WHERE id = $1 AND eliminado IS NOT NULL)", [id])
+    return (await db.query('UPDATE app_actas SET eliminado = NULL, eliminado_por = NULL WHERE id = $1 AND eliminado IS NOT NULL', [id])).rowCount > 0
+  }
+  const d = leer()
+  const a = (d.actas ?? []).find((x) => x.id === id && x.eliminado)
+  if (!a) return false
+  for (const e of d.evidencias ?? []) if (e.acta_id === id && e.eliminado && e.eliminado >= a.eliminado) Object.assign(e, { eliminado: null, eliminado_por: null })
+  Object.assign(a, { eliminado: null, eliminado_por: null })
+  escribir(d)
+  return true
+}
+
+/** Saca una foto de la papelera. */
+export async function recuperarEvidencia(id) {
+  const db = await pg()
+  if (db) return (await db.query('UPDATE app_evidencias SET eliminado = NULL, eliminado_por = NULL WHERE id = $1 AND eliminado IS NOT NULL', [id])).rowCount > 0
+  const d = leer()
+  const e = (d.evidencias ?? []).find((x) => x.id === id && x.eliminado)
+  if (!e) return false
+  Object.assign(e, { eliminado: null, eliminado_por: null })
+  escribir(d)
+  return true
 }
 
 /** Las actas hechas en una visita. */
 export async function actasDeVisita(visitaId) {
   const db = await pg()
-  const rows = db ? (await db.query('SELECT * FROM app_actas WHERE visita_id = $1 ORDER BY creado, id', [visitaId])).rows : (leer().actas ?? []).filter((a) => a.visita_id === visitaId)
+  const rows = db ? (await db.query('SELECT * FROM app_actas WHERE visita_id = $1 AND eliminado IS NULL ORDER BY creado, id', [visitaId])).rows : (leer().actas ?? []).filter((a) => a.visita_id === visitaId && !a.eliminado)
   return rows.map(acta)
 }
 
 /** Une el acta con la visita en que se hizo (evidencias). */
 export async function ponerVisitaActa(id, visitaId) {
   const db = await pg()
-  if (db) return acta((await db.query('UPDATE app_actas SET visita_id = $2 WHERE id = $1 RETURNING *', [id, visitaId])).rows[0])
+  if (db) return acta((await db.query('UPDATE app_actas SET visita_id = $2 WHERE id = $1 AND eliminado IS NULL RETURNING *', [id, visitaId])).rows[0])
   const d = leer()
   const a = (d.actas ?? []).find((x) => x.id === id)
   if (!a) return null
@@ -648,26 +724,28 @@ export async function crearEvidencia(e) {
 export async function listarEvidencias(actaIds) {
   if (!actaIds.length) return []
   const db = await pg()
-  if (db) return (await db.query('SELECT id, acta_id, user_id, lat, lng, precision, municipio, tomada, creado FROM app_evidencias WHERE acta_id = ANY($1) ORDER BY creado, id', [actaIds])).rows.map(evidencia)
-  return (leer().evidencias ?? []).filter((e) => actaIds.includes(e.acta_id)).map(evidencia)
+  if (db) return (await db.query('SELECT id, acta_id, user_id, lat, lng, precision, municipio, tomada, creado FROM app_evidencias WHERE acta_id = ANY($1) AND eliminado IS NULL ORDER BY creado, id', [actaIds])).rows.map(evidencia)
+  return (leer().evidencias ?? []).filter((e) => actaIds.includes(e.acta_id) && !e.eliminado).map(evidencia)
 }
 
 export async function imagenEvidencia(id) {
   const db = await pg()
   if (db) {
-    const r = (await db.query('SELECT acta_id, mime, datos FROM app_evidencias WHERE id = $1', [id])).rows[0]
+    const r = (await db.query('SELECT acta_id, mime, datos FROM app_evidencias WHERE id = $1 AND eliminado IS NULL', [id])).rows[0]
     return r ? { actaId: r.acta_id, mime: r.mime, datos: r.datos } : null
   }
-  const e = (leer().evidencias ?? []).find((x) => x.id === id)
+  const e = (leer().evidencias ?? []).find((x) => x.id === id && !x.eliminado)
   return e ? { actaId: e.acta_id, mime: e.mime, datos: Buffer.from(e.datos, 'base64') } : null
 }
 
-export async function borrarEvidencia(id) {
+/** Borrado lógico de una foto: queda guardada con la fecha y quién la borró. */
+export async function borrarEvidencia(id, por = null) {
   const db = await pg()
-  if (db) return (await db.query('DELETE FROM app_evidencias WHERE id = $1', [id])).rowCount > 0
+  if (db) return (await db.query('UPDATE app_evidencias SET eliminado = now(), eliminado_por = $2 WHERE id = $1 AND eliminado IS NULL', [id, por])).rowCount > 0
   const d = leer()
-  const antes = (d.evidencias ?? []).length
-  d.evidencias = (d.evidencias ?? []).filter((e) => e.id !== id)
+  const e = (d.evidencias ?? []).find((x) => x.id === id && !x.eliminado)
+  if (!e) return false
+  Object.assign(e, { eliminado: new Date().toISOString(), eliminado_por: por })
   escribir(d)
-  return d.evidencias.length < antes
+  return true
 }

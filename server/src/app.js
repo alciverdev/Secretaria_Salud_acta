@@ -17,6 +17,7 @@ import evidenciasRoutes from './routes/evidencias.js'
 import legalRoutes from './routes/legal.js'
 import misDatosRoutes from './routes/misdatos.js'
 import visitasRoutes from './routes/visitas.js'
+import papeleraRoutes from './routes/papelera.js'
 import { asegurarAdmin } from './auth.js'
 import { ensureDatosReady } from './datos.js'
 import { validarRegistro } from './novedades.js'
@@ -51,6 +52,7 @@ app.use('/api/componentes', componentesRoutes)
 app.use('/api/perfil', perfilRoutes)
 app.use('/api/actas', actasRoutes)
 app.use('/api/evidencias', evidenciasRoutes)
+app.use('/api/papelera', papeleraRoutes)
 app.use('/api/legal', legalRoutes)
 app.use('/api/mis-datos', misDatosRoutes)
 app.use('/api/visitas', visitasRoutes)

@@ -50,7 +50,8 @@ router.post('/:id/borrar-datos', requireNovedad('borrar-mis-datos'), h(async (re
   if (u.rol === 'admin') throw new HttpError(400, 'La cuenta del administrador no se borra.')
   if (!req.gestion.todo) exigirGestiona(req.gestion, u)
   if (req.body?.confirmo !== true) throw new HttpError(400, 'Confirma que quieres borrar los datos personales de esta persona.')
-  for (const t of ['cedula_pdf', 'cara_cedula', 'foto', 'firma']) await borrarArchivo(u.id, t)
+  // la ley obliga a suprimirlos de verdad (incluidos los que se habían borrado antes y quedaron guardados)
+  for (const t of ['cedula_pdf', 'cara_cedula', 'foto', 'firma']) await borrarArchivo(u.id, t, { fisico: true })
   await borrarAvisos(u.id)
   const n = await actualizarUsuario(u.id, {
     usuario: `borrado-${u.id}`,

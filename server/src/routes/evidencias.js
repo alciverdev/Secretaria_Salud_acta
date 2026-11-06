@@ -70,7 +70,7 @@ router.delete('/:id', requireUso('actas.usar'), h(async (req, res) => {
   const img = await imagenEvidencia(Number(req.params.id))
   const a = img ? await actaPorId(img.actaId) : null
   if (!a || a.userId !== req.user.id) throw new HttpError(404, 'Esa foto no existe.')
-  await borrarEvidencia(Number(req.params.id))
+  await borrarEvidencia(Number(req.params.id), req.user.id)
   res.status(204).end()
 }))
 

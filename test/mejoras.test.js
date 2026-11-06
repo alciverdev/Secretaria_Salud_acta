@@ -271,3 +271,39 @@ test('«Administradores de componente»: el general lo crea con sus componentes 
   const carla2 = await entrar('carla', 'carla-12345')
   assert.ok((await call('GET', '/usuarios', { token: carla2 })).data.usuarios.some((u) => u.usuario === 'vero'), 'ahora también ve VE')
 })
+
+test('Borrado lógico: el borrador borrado deja de verse pero queda guardado con fecha y quién; y el componente cambia de nombre', async () => {
+  const datos = await import('../server/src/datos.js')
+  luis = await entrar('luis', 'luis-nueva-123') // la prueba anterior le puso contraseña nueva
+  const nueva = (await call('POST', '/actas', { token: luis, body: { tipo: 'diligencia-ivc', subcomponenteId: (await call('GET', '/actas/formularios', { token: luis })).data.subcomponentes.find((s) => s.formatos.includes('diligencia-ivc')).id, ...VISITA } })).data.acta
+  assert.ok(nueva?.id)
+  assert.equal(await datos.borrarBorrador(nueva.id, idLuis), true)
+  assert.ok(!(await datos.actaPorId(nueva.id)), 'ya no se ve')
+  assert.ok(!(await datos.listarActas()).some((a) => a.id === nueva.id))
+  const guardada = JSON.parse(fs.readFileSync(process.env.DATOS_FILE, 'utf8')).actas.find((a) => a.id === nueva.id)
+  assert.ok(guardada && guardada.eliminado && guardada.eliminado_por === idLuis, 'sigue guardada con la fecha y quién la borró')
+  assert.equal(await datos.borrarBorrador(nueva.id, idLuis), false, 'no se borra dos veces')
+  // «Papelera»: sin aprobarla no está; aprobada, el administrador la ve y la recupera
+  assert.equal((await call('GET', '/papelera', { token: admin })).status, 403)
+  await aprobar({ papelera: true })
+  assert.equal((await call('GET', '/papelera', { token: luis })).status, 403, 'solo administradores')
+  const pap = (await call('GET', '/papelera', { token: admin })).data
+  const enPap = pap.actas.find((a) => a.id === nueva.id)
+  assert.ok(enPap && enPap.por === 'Luis Díaz', 'sale con quién la borró')
+  assert.equal((await call('POST', `/papelera/actas/${nueva.id}/recuperar`, { token: admin })).status, 200)
+  assert.ok(await datos.actaPorId(nueva.id), 'volvió a su lugar')
+  assert.equal((await call('POST', `/papelera/actas/${nueva.id}/recuperar`, { token: admin })).status, 404)
+  await datos.borrarBorrador(nueva.id, idLuis)
+  // la firma borrada queda guardada aparte y se puede cargar otra
+  await datos.guardarArchivo(idLuis, 'firma', 'image/png', Buffer.from('uno'))
+  await datos.borrarArchivo(idLuis, 'firma', { por: idLuis })
+  assert.ok(!(await datos.leerArchivo(idLuis, 'firma')))
+  assert.ok(Object.keys(JSON.parse(fs.readFileSync(process.env.DATOS_FILE, 'utf8')).archivos).some((k) => k.startsWith(`${idLuis}:firma:borrado:`)))
+  // «Eliminación de datos personales»: ahí sí se suprime todo (también lo guardado)
+  await datos.borrarArchivo(idLuis, 'firma', { fisico: true })
+  assert.ok(!Object.keys(JSON.parse(fs.readFileSync(process.env.DATOS_FILE, 'utf8')).archivos).some((k) => k.startsWith(`${idLuis}:firma`)))
+  // cambiar el nombre del componente: la sigla sigue igual
+  const sa = (await call('GET', '/componentes', { token: admin })).data.componentes.find((c) => c.sigla === 'SA')
+  const r = await call('PUT', `/componentes/${sa.id}`, { token: admin, body: { nombre: 'Salud Ambiental y Sanitaria' } })
+  assert.deepEqual([r.data.componente.nombre, r.data.componente.sigla], ['Salud Ambiental y Sanitaria', 'SA'])
+})

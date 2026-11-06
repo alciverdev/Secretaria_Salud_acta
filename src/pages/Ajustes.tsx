@@ -1,6 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
 import ModoDesarrollador from '../components/ModoDesarrollador.tsx'
 import MiFirma from '../components/MiFirma.tsx'
+import Papelera from '../components/Papelera.tsx'
+import { gestiona } from '../lib/acceso-rutas.ts'
 import { novedadAprobada, opcionVisible } from '../../shared/control.js'
 import { DatosEntidad, MisDatos, SeccionLegal } from '../components/AjustesLegal.tsx'
 import { api } from '../lib/api.ts'
@@ -85,6 +87,8 @@ export default function Ajustes() {
       {usuario && conFirma && <MiFirma />}
 
       {usuario?.rol === 'admin' && conEntidad && <DatosEntidad />}
+      {/* «Papelera»: el administrador (general o de componente) recupera lo que se borró */}
+      {usuario && novedadAprobada(content, 'papelera') && gestiona(content, usuario) && <Papelera />}
       {usuario && usuario.rol !== 'admin' && conBorrado && <MisDatos />}
       <SeccionLegal />
 

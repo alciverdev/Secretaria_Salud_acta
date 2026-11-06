@@ -318,7 +318,7 @@ router.delete('/:id', h(async (req, res) => {
   if ((hasDevKey(req) || novedadAprobada(await readContent(), 'actas-borrar-borradores')) && !tiene(req.user, 'actas.borrar'))
     throw new HttpError(403, 'No tienes permiso para eliminar borradores. Pídeselo al administrador.', { code: 'SIN_PERMISO' })
   if (a.userId !== req.user.id || a.estado !== 'borrador') throw new HttpError(409, 'Solo se pueden borrar los borradores propios.')
-  await borrarBorrador(a.id)
+  await borrarBorrador(a.id, req.user.id)
   res.status(204).end()
 }))
 
