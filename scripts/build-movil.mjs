@@ -50,7 +50,8 @@ try {
   const out = path.join(root, 'public', 'app')
   fs.mkdirSync(out, { recursive: true })
   for (const f of fs.readdirSync(out)) if (f.endsWith('.apk')) fs.rmSync(path.join(out, f)) // solo la versión actual
-  const archivo = `actas-salud-${version}.apk`
+  // sin puntos de más en el nombre (2.2 → v2-2): con «actas-salud-2.2.apk» WhatsApp y el instalador de Android no reconocen el .apk
+  const archivo = `actas-salud-v${String(version).replace(/\./g, '-')}.apk`
   fs.copyFileSync(apk, path.join(out, archivo))
   // y también en la carpeta de descargas del servidor (como antes, mientras no se apruebe «App publicada junto con la web»)
   const delServidor = path.join(root, 'server', 'descargas')
