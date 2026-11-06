@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { requireAuth } from '../auth.js'
+import { requireAuth, requireIdentidad } from '../auth.js'
 import { listarHistorial, listarUsuarios } from '../datos.js'
 import { gestiona, requireGestion } from '../gestion.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
@@ -8,7 +8,7 @@ import { requireModulo, requireNovedad } from '../guardNovedad.js'
 // de todos; el administrador de componente, los de sus componentes (lo que hizo su gente y lo que se hizo sobre su gente).
 const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
-router.use(requireNovedad('historial'), requireModulo('historial'), requireAuth, requireGestion)
+router.use(requireNovedad('historial'), requireModulo('historial'), requireAuth, requireIdentidad, requireGestion) // seguridad: quien gestiona personas también valida su identidad (el administrador general no la necesita)
 
 export const MODULOS_HISTORIAL = ['Sesión', 'Usuarios', 'Permisos', 'Identidad', 'Componentes', 'Actas', 'Evidencias', 'Visitas', 'Papelera', 'Mi cuenta', 'Mis datos', 'Ajustes', 'Avisos', 'Correo']
 const POR_PAGINA = 50

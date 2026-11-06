@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { reiniciarIntentos, sumarIntento } from './intentos.js'
 
 // Error con un mensaje que SÍ se puede mostrar al usuario. Cualquier otro error se registra en el servidor y el cliente solo recibe un mensaje genérico.
 export class HttpError extends Error {
@@ -10,25 +11,26 @@ export class HttpError extends Error {
   }
 }
 
-// Clave del desarrollador (DEV_KEY, mínimo 16 caracteres, cabecera x-dev-key). Sin DEV_KEY en el entorno, nadie puede usar lo que la pide.
+// Clave del desarrollador (DEV_KEY, mínimo 32 caracteres, cabecera x-dev-key). Sin DEV_KEY en el entorno, nadie puede usar lo que la pide.
+export const DEV_KEY_MIN = 32
 export function hasDevKey(req) {
   const want = process.env.DEV_KEY
   const given = String(req.headers['x-dev-key'] ?? '')
-  if (!want || want.length < 16 || !given) return false
+  if (!want || want.length < DEV_KEY_MIN || !given) return false
   const a = crypto.createHash('sha256').update(want).digest()
   const b = crypto.createHash('sha256').update(given).digest()
   return crypto.timingSafeEqual(a, b)
 }
 
+// La IP de quien llama según Express (app.set('trust proxy', 1): la que puso el proxy de la plataforma). Nunca la cabecera cruda,
+// que la puede escribir cualquiera.
 export function clientIp(req) {
-  const vercel = String(req.headers['x-vercel-forwarded-for'] || '').split(',')[0].trim()
-  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
-  return vercel || xff || req.socket?.remoteAddress || 'desconocida'
+  return req.ip || req.socket?.remoteAddress || 'desconocida'
 }
 
 // La web (cuando este mismo servidor la sirve, fuera de Vercel): solo lo propio, más las imágenes del mapa (https) y la ubicación.
 // la validación de identidad usa WebAssembly y procesos en segundo plano (lectura del PDF, rostros, fondo): 'wasm-unsafe-eval' y blob:
-const WEB_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+const WEB_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 export function securityHeaders(req, res, next) {
   res.removeHeader('X-Powered-By')
@@ -60,30 +62,27 @@ export const corsOptions = {
   maxAge: 600,
 }
 
-// Límite de intentos en memoria (por IP). En un despliegue con varias instancias cada una cuenta aparte; la clave larga es la defensa real.
-const hits = new Map()
+// Límite de intentos por IP. Los contadores se guardan (Postgres o archivo, ver intentos.js): no se pierden al reiniciarse el servidor
+// ni se cuentan aparte en cada instancia.
 export function rateLimit({ name, max, windowSec }) {
   return (req, res, next) => {
-    const now = Date.now()
-    const key = `${name}|${clientIp(req)}`
-    let h = hits.get(key)
-    if (!h || h.reset <= now) h = { count: 0, reset: now + windowSec * 1000 }
-    h.count += 1
-    hits.set(key, h)
-    if (hits.size > 5000) for (const [k, v] of hits) if (v.reset <= now) hits.delete(k)
-    if (h.count > max) {
-      res.set('Retry-After', String(Math.ceil((h.reset - now) / 1000)))
-      return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.' })
-    }
-    next()
+    sumarIntento(`${name}|${clientIp(req)}`, windowSec)
+      .then((h) => {
+        if (h.cuenta > max) {
+          res.set('Retry-After', String(Math.max(1, Math.ceil((h.reinicio - Date.now()) / 1000))))
+          return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.' })
+        }
+        next()
+      })
+      .catch(next)
   }
 }
 
 /** Solo para pruebas: vacía los contadores de intentos. */
-export const reiniciarLimites = () => hits.clear()
+export const reiniciarLimites = () => reiniciarIntentos()
 
 export function checkSecrets() {
   const key = process.env.DEV_KEY || ''
-  if (key.length < 16) console.warn('SEGURIDAD: DEV_KEY falta o tiene menos de 16 caracteres; el Centro de control no podrá entrar.')
+  if (key.length < DEV_KEY_MIN) console.warn(`SEGURIDAD: DEV_KEY falta o tiene menos de ${DEV_KEY_MIN} caracteres; el Centro de control no podrá entrar.`)
   if ((process.env.JWT_SECRET || '').length < 32) console.warn('SEGURIDAD: JWT_SECRET falta o tiene menos de 32 caracteres; nadie podrá iniciar sesión.')
 }

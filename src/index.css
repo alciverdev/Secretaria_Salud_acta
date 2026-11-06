@@ -137,3 +137,16 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ===== «Cómoda en cualquier celular» (novedad «celular-comodo»): App pone data-tactil en <html> =====
+   Todo lo que se toca mide al menos 44 px (la medida cómoda para el dedo), el mapa trae botones grandes, los enlaces dentro de un
+   texto tienen área de toque y los paneles de abajo no quedan debajo de la barra del celular (también con el celular acostado). */
+@media (pointer: coarse), (max-width: 767px) {
+  [data-tactil] .min-h-10 { min-height: 2.75rem; }
+  [data-tactil] .size-10 { width: 2.75rem; height: 2.75rem; }
+  [data-tactil] .leaflet-control-zoom a { width: 2.75rem !important; height: 2.75rem !important; line-height: 2.75rem !important; font-size: 1.4rem !important; }
+  [data-tactil] .leaflet-control-attribution a { display: inline-block; padding: 0.35rem 0.15rem; }
+  [data-tactil] p a.underline, [data-tactil] span a.underline, [data-tactil] label a.underline { display: inline-block; padding-block: 0.6rem; margin-block: -0.6rem; }
+  [data-tactil] input[type='checkbox'].size-4 { width: 1.25rem; height: 1.25rem; }
+}
+[data-tactil] .panel-abajo { margin-top: env(safe-area-inset-top); max-height: calc(100dvh - env(safe-area-inset-top)); overflow-y: auto; }

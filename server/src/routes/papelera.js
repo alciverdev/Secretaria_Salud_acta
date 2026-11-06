@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { formulario, nombreDe } from '../../../shared/formularios/index.js'
-import { requireAuth } from '../auth.js'
+import { requireAuth, requireIdentidad } from '../auth.js'
 import { listarEliminados, listarUsuarios, recuperarActa, recuperarEvidencia } from '../datos.js'
 import { requireGestion } from '../gestion.js'
 import { requireNovedad } from '../guardNovedad.js'
@@ -10,7 +10,7 @@ import { HttpError } from '../security.js'
 // aquí el administrador general lo ve y lo recupera. El administrador de componente, solo lo de sus componentes.
 const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
-router.use(requireNovedad('papelera'), requireAuth, requireGestion)
+router.use(requireNovedad('papelera'), requireAuth, requireIdentidad, requireGestion) // seguridad: quien gestiona personas también valida su identidad (el administrador general no la necesita)
 
 const delAlcance = (g, componenteId) => g.todo || g.comps.has(componenteId)
 

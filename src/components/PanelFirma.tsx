@@ -127,7 +127,7 @@ export default function PanelFirma({ alGuardar, alCerrar, titulo = 'Firma' }: { 
 
   return (
     <div role="dialog" aria-modal="true" aria-label={titulo} className="fixed inset-0 z-[1300] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
-      <div className="pb-safe w-full max-w-lg space-y-3 rounded-t-3xl bg-white p-4 shadow-2xl sm:rounded-3xl">
+      <div className="panel-abajo pb-safe w-full max-w-lg space-y-3 rounded-t-3xl bg-white p-4 shadow-2xl sm:rounded-3xl">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-bold">{titulo}</h3>
           <button type="button" onClick={alCerrar} className="min-h-11 px-2 text-sm underline">Cerrar</button>

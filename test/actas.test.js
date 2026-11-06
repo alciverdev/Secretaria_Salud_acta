@@ -11,7 +11,7 @@ const CORREOS = path.join(dir, 'correos.json')
 Object.assign(process.env, {
   STATE_FILE: path.join(dir, 'estado.json'),
   DATOS_FILE: path.join(dir, 'datos.json'),
-  DEV_KEY: 'clave-de-prueba-larga-123',
+  DEV_KEY: 'clave-de-prueba-larga-123-para-el-centro',
   JWT_SECRET: 'x'.repeat(40),
   ARCHIVOS_KEY: 'k'.repeat(40),
   ADMIN_USER: 'admin',
@@ -239,10 +239,35 @@ test('una imagen de firma dañada no se acepta ni traba el PDF', async () => {
   // un acta con una firma dañada igual genera su PDF (sin esa imagen)
   const c = await call('POST', '/actas', { token: maria, body: { tipo: 'diligencia-ivc' } })
   const datos = { ...DATOS_IVC, firmas: { funcionarios: c.data.acta.datos.firmas.funcionarios, establecimiento: [{ nombre: 'X', firma: 'data:image/png;base64,' + danada.toString('base64') }] } }
-  await call('PUT', `/actas/${c.data.acta.id}`, { token: maria, body: { datos } })
+  const g = await call('PUT', `/actas/${c.data.acta.id}`, { token: maria, body: { datos } })
+  assert.equal(g.status, 400, 'el borrador no guarda una firma dañada')
+  assert.equal(g.data.code, 'FIRMA_DANADA')
+  assert.equal((await call('POST', `/actas/${c.data.acta.id}/finalizar`, { token: maria, body: { datos } })).data.code, 'FIRMA_DANADA', 'ni al finalizar')
   const pdf = await call('GET', `/actas/${c.data.acta.id}/pdf`, { token: maria })
   assert.equal(pdf.status, 200)
   assert.equal(pdf.buf.subarray(0, 5).toString(), '%PDF-')
+})
+
+test('seguridad: una «bomba» PNG (pequeña pero enorme al abrirla) no se acepta', async () => {
+  const { imagenSana } = await import('../server/src/imagenes.js')
+  const zlib = await import('node:zlib')
+  const chunk = (tipo, datos) => {
+    const b = Buffer.alloc(12 + datos.length)
+    b.writeUInt32BE(datos.length, 0)
+    b.write(tipo, 4, 'latin1')
+    datos.copy(b, 8)
+    return b
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(100, 0) // dice 100 × 100…
+  ihdr.writeUInt32BE(100, 4)
+  ihdr[8] = 8
+  ihdr[9] = 6
+  const bomba = zlib.deflateSync(Buffer.alloc(50 * 1048576)) // …pero trae 50 MB comprimidos
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', bomba), chunk('IEND', Buffer.alloc(0))])
+  assert.equal(imagenSana(png), false)
+  ihdr.writeUInt32BE(9000, 0)
+  assert.equal(imagenSana(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.alloc(10))), chunk('IEND', Buffer.alloc(0))])), false, 'ni una de más de 4000 px')
 })
 
 // ---------- los 22 formatos ----------
@@ -360,4 +385,35 @@ test('«No aplica» solo en los aspectos que lo traen en el formato', async () =
   datos.respuestas[conNA.codigo] = { cal: 'NA', hallazgos: 'No vende productos refrigerados.' }
   r = await call('POST', `/actas/${c.data.acta.id}/finalizar`, { token: maria, body: { datos } })
   assert.equal(r.status, 200)
+})
+
+test('seguridad: al finalizar, el primer funcionario es siempre quien finaliza, con sus datos y su firma guardada', async () => {
+  const c = await call('POST', '/actas', { token: maria, body: { tipo: 'diligencia-ivc' } })
+  const otra = 'data:image/jpeg;base64,' + fs.readFileSync(new URL('./fixtures/evidencia.jpg', import.meta.url)).toString('base64')
+  const falso = { nombre: 'Pedro Falso', documento: '999', cargo: 'Jefe', institucion: 'Otra entidad', firma: otra }
+  const datos = conFirmaEstablecimiento(DATOS_IVC, { firmas: { funcionarios: [falso] } })
+  assert.equal((await call('PUT', `/actas/${c.data.acta.id}`, { token: maria, body: { datos } })).status, 200)
+  const f = await call('POST', `/actas/${c.data.acta.id}/finalizar`, { token: maria, body: { datos } })
+  assert.equal(f.status, 200)
+  const yo = f.data.acta.datos.firmas.funcionarios[0]
+  assert.equal(yo.nombre, 'María Pérez')
+  assert.equal(yo.documento, '49.789.123')
+  assert.equal(yo.cargo, 'Técnico área de la salud')
+  assert.equal(yo.institucion, 'Secretaría de Salud Departamental del Cesar')
+  assert.equal(yo.firma, FIRMA, 'la firma guardada en «Mi firma», no la que vino en el acta')
+  assert.equal((await call('POST', `/actas/${c.data.acta.id}/finalizar`, { token: maria, body: { datos: { x: 'y'.repeat(3 * 1048576) } } })).status, 409, 'ya finalizada')
+  const b = await call('POST', '/actas', { token: maria, body: { tipo: 'diligencia-ivc' } })
+  assert.equal((await call('POST', `/actas/${b.data.acta.id}/finalizar`, { token: maria, body: { datos: { x: 'y'.repeat(3 * 1048576) } } })).status, 413, 'el tamaño se revisa también al finalizar')
+})
+
+test('seguridad: tope de actas enviadas por correo por persona y por día', async () => {
+  const { sumarIntento } = await import('../server/src/intentos.js')
+  const { ENVIOS_POR_DIA } = await import('../server/src/routes/actas.js')
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date())
+  for (let i = 0; i < ENVIOS_POR_DIA; i++) await sumarIntento(`envios|${mariaId}|${dia}`, 86400)
+  const r = await call('POST', `/actas/${ivcMaria.id}/enviar`, { token: maria, body: {} })
+  assert.equal(r.status, 429)
+  assert.equal(r.data.code, 'TOPE_ENVIOS')
+  assert.equal((await call('POST', `/actas/${ivcMaria.id}/enviar`, { token: admin, body: {} })).status, 200, 'el tope es de cada persona')
+  await reiniciar()
 })

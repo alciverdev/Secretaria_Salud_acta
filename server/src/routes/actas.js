@@ -14,7 +14,9 @@ import { pdfActa as pdfV2 } from '../pdf/actas.js'
 import { pdfActa as pdfV1 } from '../pdf/v1.js'
 import { HttpError, hasDevKey, rateLimit } from '../security.js'
 import { readContent } from '../store.js'
-import { faltaPerfil, firmaDe, perfilCompletoActivo } from './perfil.js'
+import { datosDe, faltaPerfil, firmaDe, perfilCompletoActivo } from './perfil.js'
+import { imagenesDeDatosSanas } from '../imagenes.js'
+import { sumarIntento, verIntento } from '../intentos.js'
 import { alcance, equipoActivo, subsDe, veActa } from '../acceso.js'
 import { formatosDeSub, formatosDelComponente } from '../../../shared/subcomponentes.js'
 
@@ -40,6 +42,9 @@ async function misSubcomponentes(req, ambiental = false) {
   const delComp = (s) => (porComp ? formatosDelComponente(comps.find((c) => c.id === s.componenteId), ambiental) : null)
   return ids.map((id) => todos.find((s) => s.id === id && s.activo)).filter(Boolean).map((s) => ({ id: s.id, nombre: s.nombre, principal: s.id === req.user.subcomponenteId, formatos: formatosDeSub(s, ambiental).filter((f) => !delComp(s) || delComp(s).includes(f)) }))
 }
+/** Máximo de actas que cada persona envía por correo en un día. */
+export const ENVIOS_POR_DIA = 40
+const diaCO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date())
 const anioCO = () => Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric' }).format(new Date()))
 const nombreV1 = (datos) => datos.nombreComercial || datos.establecimiento || datos.razonSocial || ''
 
@@ -243,9 +248,30 @@ router.put('/:id', h(async (req, res) => {
   formatoDe(await version(req), a)
   const datos = req.body?.datos
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) throw new HttpError(400, 'Datos del acta no válidos.')
-  if (JSON.stringify(datos).length > 2.5 * 1048576) throw new HttpError(413, 'El acta es demasiado grande (revisa el tamaño de las firmas).')
+  revisarDatos(datos)
   res.json({ acta: await guardarDatosActa(a.id, datos) })
 }))
+
+/** Tamaño de los datos y cada imagen que traen (las firmas) sana: se revisa al guardar el borrador y al finalizar. */
+function revisarDatos(datos) {
+  if (JSON.stringify(datos).length > 2.5 * 1048576) throw new HttpError(413, 'El acta es demasiado grande (revisa el tamaño de las firmas).')
+  if (!imagenesDeDatosSanas(datos)) throw new HttpError(400, 'Una de las firmas del acta está dañada o no es una imagen PNG o JPG. Vuelve a firmar.', { code: 'FIRMA_DANADA' })
+}
+
+/**
+ * Seguridad: quien finaliza va siempre como primer funcionario con sus datos reales (nombre; documento, cargo e institución de «Mi firma»,
+ * los mismos de GET /perfil) y su firma guardada. Si un dato no está en «Mi firma», vale el que escribió en el acta; si no tiene firma
+ * guardada, vale la que dibujó en el acta (es su propia sesión).
+ */
+async function yoComoFuncionario(req, datos) {
+  const yo = datos.firmas?.funcionarios?.[0] ?? {}
+  const p = datosDe(req.user)
+  const firma = (await firmaDe(req.user.id)) || yo.firma
+  if (!firma) throw new HttpError(400, 'Falta tu firma. Agrégala en Ajustes → Mi firma (dibujada o cargada) o fírmala aquí.', { code: 'SIN_FIRMA' })
+  const real = { ...yo, nombre: req.user.nombre, documento: p.documento || yo.documento || '', cargo: p.cargo || yo.cargo || '', institucion: p.institucion || yo.institucion || '', firma }
+  if ('correo' in yo) real.correo = req.user.email || yo.correo || ''
+  return { ...datos, firmas: { ...datos.firmas, funcionarios: [real, ...(datos.firmas?.funcionarios ?? []).slice(1)] } }
+}
 
 // finalizar: revisa lo obligatorio, pone la firma guardada del funcionario y asigna el número del consecutivo del componente
 router.post('/:id/finalizar', h(async (req, res) => {
@@ -254,16 +280,10 @@ router.post('/:id/finalizar', h(async (req, res) => {
   if (a.estado !== 'borrador') throw new HttpError(409, 'Esta acta ya se finalizó.')
   const v = await version(req)
   const def = formatoDe(v, a)
-  const datos = req.body?.datos && typeof req.body.datos === 'object' ? req.body.datos : a.datos
-  // la firma de quien hace el documento (si el formato lleva firmas de funcionarios): la que dibujó aquí o la guardada en «Mi firma»
-  if (gruposDe(v, def).some((g) => g.grupo === 'funcionarios')) {
-    const yo = datos.firmas?.funcionarios?.[0] ?? {}
-    if (!yo.firma) {
-      const guardada = await firmaDe(req.user.id)
-      if (!guardada) throw new HttpError(400, 'Falta tu firma. Agrégala en Ajustes → Mi firma (dibujada o cargada) o fírmala aquí.', { code: 'SIN_FIRMA' })
-      datos.firmas = { ...datos.firmas, funcionarios: [{ ...yo, firma: guardada }, ...(datos.firmas?.funcionarios ?? []).slice(1)] }
-    }
-  }
+  let datos = req.body?.datos && typeof req.body.datos === 'object' && !Array.isArray(req.body.datos) ? req.body.datos : a.datos
+  revisarDatos(datos)
+  // quien hace el documento (si el formato lleva firmas de funcionarios): sus datos reales y su firma
+  if (gruposDe(v, def).some((g) => g.grupo === 'funcionarios')) datos = await yoComoFuncionario(req, datos)
   const falta = v.F.faltantes(def, datos, { hallazgosObligatorios: v.ajustes })
   if (falta.length) throw new HttpError(400, `Falta: ${falta.join(', ')}.`, { code: 'INCOMPLETA', faltan: falta })
   const final = await finalizarActa(a.id, { anio: anioCO(), numerar: V2.numeroActa, datos })
@@ -285,6 +305,9 @@ router.get('/:id/pdf', h(async (req, res) => {
 router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3600 }), h(async (req, res) => {
   const a = await actaPermitida(req)
   if (a.estado !== 'finalizada') throw new HttpError(409, 'Primero finaliza el acta.')
+  // seguridad: tope de correos por persona y por día (hora de Colombia), guardado en la base
+  const claveEnvios = `envios|${req.user.id}|${diaCO()}`
+  if ((await verIntento(claveEnvios)).cuenta >= ENVIOS_POR_DIA) throw new HttpError(429, `Ya enviaste ${ENVIOS_POR_DIA} actas por correo hoy, que es el máximo por persona. Mañana puedes seguir; si es urgente, entrega el acta impresa o habla con el administrador.`, { code: 'TOPE_ENVIOS' })
   const para = String(req.body?.para || a.datos.correo || '').trim().toLowerCase()
   if (!CORREO_OK.test(para)) throw new HttpError(400, 'Escribe un correo válido para el establecimiento.')
   const c = await readContent()
@@ -318,6 +341,7 @@ router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3
     encabezados = { 'List-Unsubscribe': `<${web}/api/legal/baja?t=${t}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
   }
   await enviarCorreo({ para, copia: req.user.email || undefined, asunto, texto, encabezados, adjuntos: [{ filename: `${a.numero}.pdf`, content: pdf, contentType: 'application/pdf' }] })
+  await sumarIntento(claveEnvios, 2 * 86400)
   const envio = { para, en: new Date().toISOString(), por: req.user.id, ...(conAceptacion ? { acepta: true } : {}) }
   await registrarEnvio(a.id, envio)
   res.json({ ok: true, envio })

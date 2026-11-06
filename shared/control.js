@@ -578,6 +578,21 @@ export const NOVEDADES = [
     pasos: [{ ruta: '/evidencias', objetivo: 'evidencias-filtro', titulo: 'Visor más cómodo', texto: 'Abre una foto: «Descargar» y «Cerrar» quedan a la vista, sin taparse con la barra del celular.' }],
   },
   {
+    id: 'seguridad-noviembre',
+    modulo: 'Proveedor',
+    titulo: 'Revisión de seguridad: más protección de los datos y de las actas',
+    desc: 'Se revisó la seguridad de toda la app y se reforzó, sin cambiar cómo se usa: cada quien ve las visitas solo de su componente o subcomponente; la validación de identidad siempre la aprueba un administrador (lo que revisa el celular queda como referencia); el acta finalizada lleva siempre el nombre, los datos y la firma de quien la finaliza; las imágenes de las firmas y fotos se revisan antes de guardarlas; hay un tope diario de actas enviadas por correo por persona; los intentos de entrada se cuentan aunque el servidor se reinicie y el usuario se bloquea 15 minutos tras varios intentos fallidos; la web lleva cabeceras de seguridad del navegador; la app del celular ya no guarda copias de respaldo con la sesión; y se actualizó el envío de correos. Va activo desde que se sube.',
+    interna: true,
+  },
+  {
+    id: 'celular-comodo',
+    modulo: 'Diseño',
+    titulo: 'Cómoda en cualquier celular',
+    desc: 'Revisada en celulares de todos los tamaños (desde 320 px, como los más pequeños, hasta 430 px, y con el celular acostado): nada se sale por los lados. Además, en el celular todo lo que se toca mide al menos 44 px (botones Sí/No, filtros, casillas, el botón «?» de la guía), el mapa trae los botones + y − más grandes, los enlaces dentro de un texto son más fáciles de tocar, y el panel de la firma no queda debajo de la barra del celular cuando está acostado.',
+    requiere: ['diseno-escudo'],
+    pasos: [{ ruta: '/inicio', objetivo: 'inicio-acciones', titulo: 'Más fácil de tocar', texto: 'En el celular los botones, filtros y casillas son más grandes para el dedo.' }],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

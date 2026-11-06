@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { permisosOfrecidos } from '../../../shared/visitas.js'
-import { publico, requireAuth } from '../auth.js'
+import { publico, requireAuth, requireIdentidad } from '../auth.js'
 import { actualizarUsuario, listarComponentes, listarSubcomponentes, listarUsuarios, usuarioPorId } from '../datos.js'
 import { equipoActivo } from '../acceso.js'
 import { exigirGestiona, gestiona, requireGestion } from '../gestion.js'
@@ -12,7 +12,7 @@ import { readContent } from '../store.js'
 // el Centro puede apagar uno sin el otro.
 const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
-router.use(requireNovedad('permisos-modulo'), requireModulo('permisos'), requireAuth, requireGestion)
+router.use(requireNovedad('permisos-modulo'), requireModulo('permisos'), requireAuth, requireIdentidad, requireGestion) // seguridad: quien gestiona personas también valida su identidad (el administrador general no la necesita)
 
 // solo los permisos de novedades aprobadas para esta entidad
 const disponibles = async () => {

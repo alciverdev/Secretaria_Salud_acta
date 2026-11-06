@@ -139,6 +139,13 @@ export default function App() {
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', ajustes ? '#0b4a2a' : '#0369a1')
   }, [ajustes])
 
+  // «Cómoda en cualquier celular»: todo lo que se toca mide al menos 44 px (ver index.css)
+  const tactil = novedadAprobada(content, 'celular-comodo')
+  useEffect(() => {
+    if (tactil) document.documentElement.dataset.tactil = ''
+    else delete document.documentElement.dataset.tactil
+  }, [tactil])
+
   // «App accesible»: foco visible, sin animaciones si el equipo pide menos movimiento (ver index.css)
   const accesible = novedadAprobada(content, 'app-accesible')
   useEffect(() => {

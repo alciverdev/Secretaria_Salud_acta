@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Seguridad: solo se comparten las carpetas que la app usa de verdad (antes se podía compartir todo el almacenamiento externo):
+     · Pictures/ propia de la app: la foto que toma la cámara desde la web de la app (Capacitor, BridgeWebChromeClient.createImageFile).
+     · la caché: los PDF y fotos que se guardan para abrirlos (src/lib/archivos.ts, Directory.Cache). FileOpener usa su propio proveedor. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
+    <external-files-path name="my_images" path="Pictures/" />
     <cache-path name="my_cache_images" path="." />
 </paths>

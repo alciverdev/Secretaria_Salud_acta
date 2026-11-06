@@ -9,7 +9,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'actas-uv-'))
 Object.assign(process.env, {
   STATE_FILE: path.join(dir, 'estado.json'),
   DATOS_FILE: path.join(dir, 'datos.json'),
-  DEV_KEY: 'clave-de-prueba-larga-123',
+  DEV_KEY: 'clave-de-prueba-larga-123-para-el-centro',
   JWT_SECRET: 'x'.repeat(40),
   ADMIN_USER: 'admin',
   ADMIN_PASSWORD: 'Admin-1234',
@@ -198,4 +198,39 @@ test('módulo Permisos: solo con su novedad, independiente del módulo Usuarios'
   const luisT = await entrar('luis', 'nueva-clave-1')
   await call('PUT', '/control', { body: { modules: { permisos: true } }, headers: DEV })
   assert.equal((await call('GET', '/permisos', { token: luisT })).status, 403)
+})
+
+test('seguridad: 8 entradas fallidas bloquean el usuario 15 minutos (aunque luego ponga bien la clave), y el contador se guarda', async () => {
+  const seg = await import('../server/src/security.js')
+  await seg.reiniciarLimites()
+  for (let i = 0; i < 8; i++) assert.equal((await call('POST', '/session', { body: { usuario: 'luis', clave: `mala-${i}` } })).status, 401)
+  const r = await call('POST', '/session', { body: { usuario: 'luis', clave: 'nueva-clave-1' } })
+  assert.equal(r.status, 429)
+  assert.equal(r.data.code, 'USUARIO_BLOQUEADO')
+  assert.equal(r.data.token, undefined, 'bloqueado no recibe sesión aunque la clave esté bien')
+  // el bloqueo es de ese usuario: el administrador sigue entrando
+  assert.ok(await entrar('jefe', '123456789'))
+  // queda guardado (no solo en memoria): sobrevive a un reinicio del servidor
+  const guardado = JSON.parse(fs.readFileSync(path.join(dir, 'intentos.json'), 'utf8'))
+  assert.equal(guardado['login-usuario|luis'].cuenta, 8)
+  // un usuario que no existe se bloquea igual (no se revela cuáles existen)
+  await seg.reiniciarLimites()
+  for (let i = 0; i < 8; i++) await call('POST', '/session', { body: { usuario: 'nadie-asi', clave: `mala-${i}` } })
+  assert.equal((await call('POST', '/session', { body: { usuario: 'nadie-asi', clave: 'otra' } })).data.code, 'USUARIO_BLOQUEADO')
+  // al pasar el tiempo (aquí: reiniciar los contadores) vuelve a entrar; y entrar bien borra los fallos
+  await seg.reiniciarLimites()
+  for (let i = 0; i < 7; i++) await call('POST', '/session', { body: { usuario: 'luis', clave: `mala-${i}` } })
+  assert.ok(await entrar('luis', 'nueva-clave-1'))
+  assert.equal((await call('POST', '/session', { body: { usuario: 'luis', clave: 'mala' } })).status, 401, 'tras entrar bien, los fallos empiezan de cero')
+  assert.ok(await entrar('luis', 'nueva-clave-1'))
+})
+
+test('seguridad: la IP para el límite es la de Express, no una cabecera que escribe quien llama', async () => {
+  const seg = await import('../server/src/security.js')
+  await seg.reiniciarLimites()
+  // cambiar x-vercel-forwarded-for en cada intento ya no salta el límite por IP (10 cada 15 minutos)
+  const estados = []
+  for (let i = 0; i < 12; i++) estados.push((await call('POST', '/session', { body: { usuario: `otro${i}`, clave: 'x' }, headers: { 'x-vercel-forwarded-for': `10.0.0.${i}` } })).status)
+  assert.equal(estados.at(-1), 429)
+  await seg.reiniciarLimites()
 })

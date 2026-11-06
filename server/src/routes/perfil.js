@@ -19,7 +19,7 @@ const corto = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, m
 export const perfilCompletoActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'perfil-completo')
 const INSTITUCION = 'Secretaría de Salud Departamental del Cesar'
 /** Los datos con que firma (los mismos que ve en Mi firma: el documento sale de la cédula validada si no lo escribió). */
-const datosDe = (u) => {
+export const datosDe = (u) => {
   const p = u.perfil ?? {}
   return { documento: p.documento || (u.identidad === 'verificada' ? u.usuario : ''), cargo: p.cargo || '', institucion: p.institucion || INSTITUCION }
 }

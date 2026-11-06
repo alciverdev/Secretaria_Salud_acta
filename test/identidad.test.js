@@ -10,7 +10,7 @@ const CORREOS = path.join(dir, 'correos.json')
 Object.assign(process.env, {
   STATE_FILE: path.join(dir, 'estado.json'),
   DATOS_FILE: path.join(dir, 'datos.json'),
-  DEV_KEY: 'clave-de-prueba-larga-123',
+  DEV_KEY: 'clave-de-prueba-larga-123-para-el-centro',
   JWT_SECRET: 'x'.repeat(40),
   ARCHIVOS_KEY: 'k'.repeat(40),
   ADMIN_USER: 'admin',
@@ -103,14 +103,26 @@ test('paso 2: el enlace del correo confirma el correo', async () => {
   assert.equal((await call('GET', '/identidad', { token: pepe })).data.estado, 'cedula')
 })
 
-test('paso 3 y 4: cédula y foto que coinciden → verificada, con aviso en la campana', async () => {
+test('paso 3 y 4: cédula y foto que coinciden → en revisión (nunca se aprueba sola); el administrador aprueba y llega el aviso', async () => {
   assert.equal((await call('POST', '/identidad/cedula', { token: pepe, body: { pdf: Buffer.from('no es pdf').toString('base64') } })).status, 400)
+  assert.equal((await call('POST', '/identidad/cedula', { token: pepe, body: { pdf: PDF, cara: Buffer.from('no es imagen').toString('base64') } })).status, 400, 'la cara debe ser una imagen sana')
   const c = await call('POST', '/identidad/cedula', { token: pepe, body: { pdf: PDF, numeroCoincide: true, metodo: 'texto', cara: JPG, huella: huella(1) } })
   assert.equal(c.data.estado, 'foto')
   assert.equal((await call('POST', '/identidad/foto', { token: pepe, body: { foto: JPG, fondoBlanco: false, huella: huella(1) } })).status, 400, 'sin fondo blanco no')
+  const rota = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6]).toString('base64')
+  assert.equal((await call('POST', '/identidad/foto', { token: pepe, body: { foto: rota, fondoBlanco: true, huella: huella(1) } })).status, 400, 'una foto dañada no')
+  // aunque el celular diga que todo coincide (número, rostro, fondo), lo decide el administrador
   const f = await call('POST', '/identidad/foto', { token: pepe, body: { foto: JPG, fondoBlanco: true, tomada: true, huella: huella(1, 0.01) } })
-  assert.equal(f.data.estado, 'verificada')
-  assert.equal((await call('GET', '/visitas', { token: pepe })).status, 200, 'ya usa la app')
+  assert.equal(f.data.estado, 'en_revision')
+  assert.equal((await call('GET', '/visitas', { token: pepe })).status, 403, 'en revisión todavía no usa la app')
+  const det = await call('GET', `/identidad/${pepeId}`, { token: admin })
+  assert.equal(det.data.estado, 'en_revision')
+  assert.ok(det.data.distancia <= det.data.umbral, 'la distancia queda como referencia para el revisor')
+  assert.equal(det.data.numeroCoincide, true)
+  assert.deepEqual(det.data.revision, [], 'sin diferencias encontradas por el celular')
+  assert.ok((await call('GET', '/avisos', { token: admin })).data.avisos.some((a) => a.titulo.includes('Pepe Pérez')), 'al administrador le llega el aviso')
+  assert.equal((await call('PUT', `/identidad/${pepeId}/decision`, { token: admin, body: { aprobar: true } })).status, 200)
+  assert.equal((await call('GET', '/visitas', { token: pepe })).status, 200, 'aprobada por el administrador, ya usa la app')
   const av = await call('GET', '/avisos', { token: pepe })
   assert.equal(av.data.sinLeer, 1)
   assert.match(av.data.avisos[0].titulo, /verificada/)

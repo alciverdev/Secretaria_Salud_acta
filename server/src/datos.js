@@ -141,6 +141,12 @@ export async function usuarioPorNombre(usuario) {
   return fila(db ? (await db.query('SELECT * FROM app_users WHERE usuario = $1', [usuario])).rows[0] : leer().users.find((u) => u.usuario === usuario))
 }
 
+/** La persona con ese enlace de confirmación de correo pendiente (se guarda solo el hash del enlace). */
+export async function usuarioPorCorreoToken(hash) {
+  const db = await pg()
+  return fila(db ? (await db.query("SELECT * FROM app_users WHERE identidad_info->>'correoToken' = $1 LIMIT 1", [hash])).rows[0] : leer().users.find((u) => u.identidad_info?.correoToken === hash))
+}
+
 export async function crearUsuario({ usuario, nombre, rol = 'usuario', permisos = [], hash, componenteId = null, adminComponentes = [] }) {
   const db = await pg()
   if (db) {

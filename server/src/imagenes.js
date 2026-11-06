@@ -1,8 +1,16 @@
 import zlib from 'node:zlib'
 
+// Topes de las imágenes PNG (firmas, fotos de perfil): de sobra para lo que hace la app (las firmas salen de hasta 1200 px) y lejos de
+// lo que podría agotar la memoria del servidor al abrirlas.
+export const PNG_LADO_MAX = 4000
+const PNG_BYTES_MAX = 64 * 1048576
+const CANALES = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }
+
 /**
- * ¿La imagen está sana? (PNG: firma, bloques con su largo y los datos comprimidos se pueden abrir; JPG: inicio y fin correctos.)
- * Una imagen dañada puede trabar la generación del PDF, por eso se revisa antes de guardarla y antes de ponerla en el acta.
+ * ¿La imagen está sana? (PNG: firma, bloques con su largo y los datos comprimidos se pueden abrir sin pasar de lo que corresponde a su
+ * tamaño; JPG: inicio y fin correctos.)
+ * Una imagen dañada (o una «bomba» que se infla al abrirla) puede trabar la generación del PDF, por eso se revisa antes de guardarla y
+ * antes de ponerla en el acta.
  */
 export function imagenSana(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 8) return false
@@ -11,7 +19,7 @@ export function imagenSana(buf) {
   if (!buf.subarray(0, 8).equals(FIRMA_PNG)) return false
   let i = 8
   const idat = []
-  let ihdr = false
+  let esperado = 0
   let fin = false
   while (i + 12 <= buf.length) {
     const largo = buf.readUInt32BE(i)
@@ -19,8 +27,15 @@ export function imagenSana(buf) {
     if (i + 12 + largo > buf.length) return false
     const datos = buf.subarray(i + 8, i + 8 + largo)
     if (tipo === 'IHDR') {
-      ihdr = largo === 13 && datos.readUInt32BE(0) > 0 && datos.readUInt32BE(4) > 0 && datos.readUInt32BE(0) <= 8000 && datos.readUInt32BE(4) <= 8000
-      if (!ihdr) return false
+      if (largo !== 13) return false
+      const ancho = datos.readUInt32BE(0)
+      const alto = datos.readUInt32BE(4)
+      const bits = datos[8]
+      const canales = CANALES[datos[9]]
+      if (!ancho || !alto || ancho > PNG_LADO_MAX || alto > PNG_LADO_MAX || !canales || ![1, 2, 4, 8, 16].includes(bits)) return false
+      // lo que miden los datos ya abiertos: cada fila con su byte de filtro (el entrelazado agrega muy poco)
+      esperado = alto * (Math.ceil((ancho * canales * bits) / 8) + 1)
+      if (esperado > PNG_BYTES_MAX) return false
     } else if (tipo === 'IDAT') idat.push(datos)
     else if (tipo === 'IEND') {
       fin = true
@@ -28,11 +43,25 @@ export function imagenSana(buf) {
     }
     i += 12 + largo
   }
-  if (!ihdr || !fin || !idat.length) return false
+  if (!esperado || !fin || !idat.length) return false
   try {
-    zlib.inflateSync(Buffer.concat(idat))
+    zlib.inflateSync(Buffer.concat(idat), { maxOutputLength: Math.min(PNG_BYTES_MAX, Math.ceil(esperado * 1.1) + 65536) })
     return true
   } catch {
     return false
   }
+}
+
+/** Cada imagen (data URL) dentro de los datos de un acta —las firmas— debe estar sana. Devuelve false si alguna no lo está. */
+export function imagenesDeDatosSanas(valor, prof = 0) {
+  if (prof > 12 || valor == null) return true
+  if (typeof valor === 'string') {
+    const m = /^data:image\/[a-z+]+;base64,/i.exec(valor)
+    if (!m) return true
+    const r = /^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=]+)$/.exec(valor)
+    return Boolean(r && imagenSana(Buffer.from(r[2], 'base64')))
+  }
+  if (Array.isArray(valor)) return valor.every((v) => imagenesDeDatosSanas(v, prof + 1))
+  if (typeof valor === 'object') return Object.values(valor).every((v) => imagenesDeDatosSanas(v, prof + 1))
+  return true
 }

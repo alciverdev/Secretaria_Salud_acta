@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import { Router } from 'express'
 import { PERMISOS, ROL_ADMIN_COMPONENTE } from '../../../shared/visitas.js'
-import { hashClave, publico, requireAuth, USUARIO_OK, validarClave } from '../auth.js'
+import { hashClave, publico, requireAuth, requireIdentidad, USUARIO_OK, validarClave } from '../auth.js'
 import { actualizarUsuario, borrarArchivo, borrarAvisos, crearUsuario, listarComponentes, listarUsuarios, usuarioPorId } from '../datos.js'
 import { adminComponenteActivo, exigirGestiona, gestiona, requireGestion } from '../gestion.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
@@ -12,7 +12,7 @@ import { assertLimit } from '../service.js'
 const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
 // «Administradores de componente»: el administrador de componente entra, pero solo ve y controla a las personas de sus componentes
-router.use(requireNovedad('usuarios-acceso'), requireModulo('usuarios'), requireAuth, requireGestion)
+router.use(requireNovedad('usuarios-acceso'), requireModulo('usuarios'), requireAuth, requireIdentidad, requireGestion) // seguridad: quien gestiona personas también valida su identidad (el administrador general no la necesita)
 
 const nombreOk = (v) => {
   const n = String(v ?? '').trim().replace(/\s+/g, ' ')

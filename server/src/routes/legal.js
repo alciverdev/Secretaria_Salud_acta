@@ -40,7 +40,12 @@ router.put('/entidad', requireNovedad('legal-datos-entidad'), requireAuth, requi
 }))
 
 // ---------- baja de correos: el enlace lleva el correo y una firma (no se puede dar de baja a otro) ----------
-const secreto = () => process.env.JWT_SECRET || process.env.ARCHIVOS_KEY || 'sin-secreto'
+// sin un secreto de verdad la firma no protege nada: se rechaza (igual que las sesiones sin JWT_SECRET)
+const secreto = () => {
+  const s = process.env.JWT_SECRET || process.env.ARCHIVOS_KEY || ''
+  if (s.length < 32) throw new HttpError(503, 'Falta configurar JWT_SECRET (mínimo 32 caracteres) en las variables del servidor.', { code: 'NO_SECRET' })
+  return s
+}
 const firmaBaja = (correo) => crypto.createHmac('sha256', secreto()).update(`baja:${correo.toLowerCase()}`).digest('base64url').slice(0, 32)
 export const tokenBaja = (correo) => `${Buffer.from(correo.toLowerCase()).toString('base64url')}.${firmaBaja(correo)}`
 function correoDe(t) {

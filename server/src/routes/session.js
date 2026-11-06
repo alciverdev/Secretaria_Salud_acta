@@ -1,4 +1,6 @@
+import crypto from 'node:crypto'
 import { Router } from 'express'
+import { borrarIntento, sumarIntento, verIntento } from '../intentos.js'
 import { claveCorrecta, crearToken, hashClave, publico, requireAuth, validarClave } from '../auth.js'
 import { actualizarUsuario, usuarioPorNombre } from '../datos.js'
 import { novedadAprobada } from '../../../shared/control.js'
@@ -11,12 +13,33 @@ const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
 router.use(requireNovedad('usuarios-acceso'))
 
+// Bloqueo temporal del usuario: tras FALLOS_MAX intentos fallidos en VENTANA segundos, ese usuario no entra hasta que pase el tiempo
+// (aunque cambie de IP). Vale igual si el usuario no existe, para no revelar cuáles existen.
+const FALLOS_MAX = 8
+const VENTANA = 900
+const claveBloqueo = (usuario) => `login-usuario|${usuario.slice(0, 80)}`
+// hash de una contraseña al azar: si el usuario no existe se compara igual contra él, y la respuesta tarda lo mismo
+let hashFalso = null
+const falso = () => (hashFalso ??= hashClave(crypto.randomBytes(18).toString('base64url')))
+
 router.post('/', rateLimit({ name: 'login', max: 10, windowSec: 900 }), h(async (req, res) => {
   const usuario = String(req.body?.usuario ?? '').trim().toLowerCase()
   const clave = String(req.body?.clave ?? '')
+  if (usuario) {
+    const b = await verIntento(claveBloqueo(usuario))
+    if (b.cuenta >= FALLOS_MAX) {
+      res.set('Retry-After', String(Math.max(1, Math.ceil((b.reinicio - Date.now()) / 1000))))
+      throw new HttpError(429, 'Este usuario quedó bloqueado unos minutos por demasiados intentos fallidos. Espera 15 minutos e inténtalo de nuevo.', { code: 'USUARIO_BLOQUEADO' })
+    }
+  }
   const u = usuario && clave ? await usuarioPorNombre(usuario) : null
+  const bien = await claveCorrecta(clave, u ? u.hash : await falso())
   // mismo mensaje si el usuario no existe o la clave está mal (no se revela cuál)
-  if (!u || !(await claveCorrecta(clave, u.hash))) throw new HttpError(401, 'Usuario o contraseña incorrectos.')
+  if (!u || !bien) {
+    if (usuario) await sumarIntento(claveBloqueo(usuario), VENTANA)
+    throw new HttpError(401, 'Usuario o contraseña incorrectos.')
+  }
+  await borrarIntento(claveBloqueo(usuario))
   if (!u.activo) throw new HttpError(403, 'Este usuario está desactivado. Habla con el administrador.')
   // la entrada /admin es solo para el administrador (se revisa después de la contraseña, para no revelar quién es administrador)
   if (req.body?.admin === true && u.rol !== 'admin' && novedadAprobada(await readContent(), 'admin-entrada-propia')) throw new HttpError(403, 'Esta entrada es solo para el administrador. Entra desde la dirección normal de la app.', { code: 'NOT_ADMIN' })

@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test'
 // Prueba la API real (rutas, clave, pausa) contra un archivo de estado temporal: no toca ningún estado existente.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'actas-'))
 process.env.STATE_FILE = path.join(dir, 'estado.json')
-process.env.DEV_KEY = 'clave-de-prueba-larga-123'
+process.env.DEV_KEY = 'clave-de-prueba-larga-123-para-el-centro'
 // vacía (no borrada): dotenv no pisa una variable que ya existe, así la prueba nunca llega a la base real del .env
 process.env.DATABASE_URL = ''
 process.env.DESCARGAS_DIR = path.join(dir, 'descargas')

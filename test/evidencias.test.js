@@ -12,7 +12,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'actas-ev-'))
 Object.assign(process.env, {
   STATE_FILE: path.join(dir, 'estado.json'),
   DATOS_FILE: path.join(dir, 'datos.json'),
-  DEV_KEY: 'clave-de-prueba-larga-123',
+  DEV_KEY: 'clave-de-prueba-larga-123-para-el-centro',
   JWT_SECRET: 'x'.repeat(40),
   ARCHIVOS_KEY: 'k'.repeat(40),
   ADMIN_USER: 'admin',

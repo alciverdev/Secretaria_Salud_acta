@@ -5,7 +5,8 @@ import { cifrar, cifrarTexto, descifrar, descifrarTexto } from '../archivos.js'
 import { crearToken, hashClave, publico, requireAuth } from '../auth.js'
 import { exigirGestiona, gestiona, requireGestion } from '../gestion.js'
 import { enviarCorreo } from '../correo.js'
-import { actualizarUsuario, avisarAdmins, crearAviso, guardarArchivo, leerArchivo, listarUsuarios, usuarioPorId } from '../datos.js'
+import { actualizarUsuario, avisarAdmins, crearAviso, guardarArchivo, leerArchivo, usuarioPorCorreoToken, usuarioPorId } from '../datos.js'
+import { imagenSana } from '../imagenes.js'
 import { novedadAprobada } from '../../../shared/control.js'
 import { requireNovedad } from '../guardNovedad.js'
 import { readContent } from '../store.js'
@@ -21,7 +22,8 @@ const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
 router.use(requireNovedad('identidad-verificacion'))
 
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
-const base = (req) => `${req.protocol}://${req.get('x-forwarded-host') || req.get('host')}`
+// la dirección de los enlaces: APP_URL si está configurada (nunca una cabecera que pueda poner quien llama)
+const base = (req) => process.env.APP_URL?.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
 const estadoDe = (u) => u.identidad || 'pendiente'
 const b64 = (v, max, que) => {
   const s = String(v ?? '').replace(/^data:[^,]*,/, '')
@@ -45,9 +47,9 @@ async function mandarEnlace(req, u, email) {
 }
 
 // Enlace del correo (se abre sin sesión, desde el correo)
-router.get('/correo/verificar', h(async (req, res) => {
+router.get('/correo/verificar', rateLimit({ name: 'id-verificar', max: 30, windowSec: 900 }), h(async (req, res) => {
   const t = String(req.query.t ?? '')
-  const u = t ? (await listarUsuarios()).find((x) => x.identidadInfo?.correoToken === sha(t)) : null
+  const u = t && t.length <= 100 ? await usuarioPorCorreoToken(sha(t)) : null
   // «Mejoras a la validación»: la página lleva el escudo, los colores de la app y un botón para volver
   const bonita = novedadAprobada(await readContent(), 'identidad-mejoras')
   const pagina = (titulo, texto, bien = true) =>
@@ -116,7 +118,8 @@ router.put('/datos', rateLimit({ name: 'id-datos', max: 20, windowSec: 900 }), h
   try {
     nuevo = await actualizarUsuario(u.id, { usuario: cedula, hash: await hashClave(clave), email, identidad: 'correo', identidadInfo: { ...u.identidadInfo, autorizacion: new Date().toISOString() } })
   } catch (err) {
-    if (err.status === 409) throw new HttpError(409, 'Esa cédula ya está registrada con otro usuario. Habla con el administrador.')
+    // mensaje general: no confirma qué cédulas ya están en la app
+    if (err.status === 409) throw new HttpError(409, 'No se pudieron guardar estos datos. Revísalos o habla con el administrador.')
     throw err
   }
   await mandarEnlace(req, nuevo, email)
@@ -139,6 +142,7 @@ router.post('/cedula', rateLimit({ name: 'id-cedula', max: 20, windowSec: 3600 }
   const pdf = b64(b.pdf, 3 * 1048576, 'Cédula')
   if (pdf.subarray(0, 5).toString() !== '%PDF-') throw new HttpError(400, 'La cédula debe ser un archivo PDF.')
   const cara = b.cara ? b64(b.cara, 400 * 1024, 'Cara de la cédula') : null
+  if (cara && !imagenSana(cara)) throw new HttpError(400, 'La cara de la cédula no es una imagen válida. Vuelve a cargar la cédula.')
   const huellaCedula = huella(b.huella)
   await guardarArchivo(u.id, 'cedula_pdf', 'application/pdf', cifrar(pdf))
   if (cara) await guardarArchivo(u.id, 'cara_cedula', 'image/jpeg', cifrar(cara))
@@ -157,6 +161,7 @@ router.post('/foto', rateLimit({ name: 'id-foto', max: 20, windowSec: 3600 }), h
   const b = req.body ?? {}
   const foto = b64(b.foto, 1.5 * 1048576, 'Foto')
   if (!(foto[0] === 0xff && foto[1] === 0xd8)) throw new HttpError(400, 'La foto debe ser JPG.')
+  if (!imagenSana(foto)) throw new HttpError(400, 'La foto está dañada. Tómala o cárgala de nuevo.')
   if (b.fondoBlanco !== true) throw new HttpError(400, 'La foto debe tener fondo blanco.')
   const huellaFoto = huella(b.huella)
   if (!huellaFoto) throw new HttpError(400, 'No se encontró un rostro en la foto. Toma otra mirando de frente.')
@@ -168,10 +173,11 @@ router.post('/foto', rateLimit({ name: 'id-foto', max: 20, windowSec: 3600 }), h
   if (!info.numeroCoincide) motivos.push('no se pudo confirmar el número en el PDF de la cédula')
   if (d == null) motivos.push('no se encontró la cara en la cédula')
   else if (d > MISMA_PERSONA) motivos.push('el rostro no se parece lo suficiente al de la cédula')
-  const estado = motivos.length ? 'en_revision' : 'verificada'
+  // seguridad: lo que revisa el celular (número, rostros, fondo) llega del dispositivo y no se puede comprobar aquí, así que nunca
+  // aprueba solo: queda siempre en revisión y decide un administrador. La distancia y los motivos quedan como referencia para él.
+  const estado = 'en_revision'
   await actualizarUsuario(u.id, { identidad: estado, identidadInfo: { ...info, distancia: d, fondoBlanco: true, fotoTomada: b.tomada === true, revision: motivos, decidido: new Date().toISOString() } })
-  if (estado === 'verificada') await crearAviso(u.id, { titulo: 'Tu identidad quedó verificada', texto: 'Ya puedes usar la app.', ruta: '/inicio' })
-  else await avisarAdmins({ titulo: `Revisar identidad de ${u.nombre}`, texto: motivos.join('; '), ruta: '/usuarios' }, { componenteId: u.componenteId })
+  await avisarAdmins({ titulo: `Revisar identidad de ${u.nombre}`, texto: motivos.length ? motivos.join('; ') : 'El celular no encontró diferencias. Revisa la cédula y la foto y apruébala.', ruta: '/usuarios' }, { componenteId: u.componenteId })
   res.json(vista(await usuarioPorId(u.id)))
 }))
 

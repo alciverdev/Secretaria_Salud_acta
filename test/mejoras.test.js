@@ -11,7 +11,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'actas-mejoras-'))
 Object.assign(process.env, {
   STATE_FILE: path.join(dir, 'estado.json'),
   DATOS_FILE: path.join(dir, 'datos.json'),
-  DEV_KEY: 'clave-de-prueba-larga-123',
+  DEV_KEY: 'clave-de-prueba-larga-123-para-el-centro',
   JWT_SECRET: 'x'.repeat(40),
   ARCHIVOS_KEY: 'k'.repeat(40),
   ADMIN_USER: 'admin',
@@ -383,4 +383,30 @@ test('«Mi firma» obligatoria para crear actas (firma, documento, cargo e insti
   assert.equal((await call('GET', '/perfil/foto', { token: pedro })).status, 200)
   assert.equal((await call('DELETE', '/perfil/foto', { token: pedro })).status, 204)
   assert.equal((await call('GET', '/perfil/foto', { token: pedro })).status, 404)
+})
+
+test('seguridad: la información de una visita solo dentro del alcance (componente del administrador de componente, subcomponente del equipo)', async () => {
+  await (await import('../server/src/security.js')).reiniciarLimites() // las pruebas anteriores ya entraron muchas veces
+  await aprobar({ 'visitas-ver-equipo': true })
+  const ot = (await call('POST', '/componentes', { token: admin, body: { nombre: 'Otro Territorio', sigla: 'OT' } })).data.componente
+  const otto = (await call('POST', '/usuarios', { token: admin, body: { usuario: 'otto', nombre: 'Otto OT', clave: 'otto-123456', componenteId: ot.id } })).data.usuario
+  const tOtto = await entrar('otto', 'otto-123456')
+  const vi = await call('POST', '/visitas', { token: tOtto, body: { tipo: 'ivc', lat: 10.4, lng: -73.2, municipio: 'Valledupar' } })
+  assert.equal(vi.status, 201)
+  const id = vi.data.visita.id
+  assert.equal((await call('GET', `/visitas/${id}/info`, { token: tOtto })).status, 200, 'la suya')
+  assert.equal((await call('GET', `/visitas/${id}/info`, { token: admin })).status, 200, 'el administrador general, todas')
+  // la administradora de componente (SA y VE) no ve la de OT, aunque tenga «Ver visitas de todos»
+  const carla = await entrar('carla', 'carla-12345')
+  assert.equal((await call('GET', `/visitas/${id}/info`, { token: carla })).status, 404)
+  // con «Equipo por subcomponente», «de todos» es de sus subcomponentes: Ana (SA) no ve la de alguien de OT
+  const idAna = (await call('GET', '/usuarios', { token: admin })).data.usuarios.find((x) => x.usuario === 'ana').id
+  assert.equal((await call('PUT', `/permisos/${idAna}`, { token: admin, body: { permisos: ['visitas.registrar', 'visitas.ver'] } })).status, 200)
+  assert.equal((await call('GET', `/visitas/${id}/info`, { token: await entrar('ana', 'ana-12345') })).status, 404)
+  // al darle OT a la administradora de componente, ya la ve
+  const idCarla = (await call('GET', '/usuarios', { token: admin })).data.usuarios.find((x) => x.usuario === 'carla').id
+  const sa = (await call('GET', '/componentes', { token: admin })).data.componentes.find((c) => c.sigla === 'SA')
+  await call('PUT', `/usuarios/${idCarla}`, { token: admin, body: { adminComponentes: [sa.id, ot.id] } })
+  assert.equal((await call('GET', `/visitas/${id}/info`, { token: await entrar('carla', 'carla-12345') })).status, 200)
+  void otto
 })

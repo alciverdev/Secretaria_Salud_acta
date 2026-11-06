@@ -129,7 +129,8 @@ async function guardar(req, { id, quePaso }, body, ok) {
     objetivoComponenteId: objetivoComponente,
     modulo,
     accion,
-    detalle: { ...resumen(body), ...(ok ? {} : { fallido: true }) },
+    // en un intento de entrada fallido no se guarda lo que se escribió como usuario (pudo ser la contraseña)
+    detalle: { ...resumen(!ok && req.path === '/session' ? { ...body, usuario: undefined } : body), ...(ok ? {} : { fallido: true }) },
     metodo: req.method,
     ruta: req.path,
     ip: String(req.ip ?? '').slice(0, 60),

@@ -4,10 +4,10 @@ import { ESTABLECIMIENTOS, TIPOS_VISITA, tiene } from '../../../shared/visitas.j
 import { requireAuth, requireIdentidad, requirePerm } from '../auth.js'
 import { formulario, nombreDe } from '../../../shared/formularios/index.js'
 import { NOMBRES_MUNICIPIOS } from '../../../shared/municipios.js'
-import { actasDeVisita, crearVisita, listarActas, listarEvidencias, listarUsuarios, listarVisitas, visitaPorId } from '../datos.js'
+import { actasDeVisita, crearVisita, listarActas, listarEvidencias, listarUsuarios, listarVisitas, usuarioPorId, visitaPorId } from '../datos.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError, hasDevKey, rateLimit } from '../security.js'
-import { alcance, equipoActivo, subsDe } from '../acceso.js'
+import { alcance, equipoActivo, subsDe, veActa, veActasDeTodos } from '../acceso.js'
 import { readContent } from '../store.js'
 
 // Visitas en terreno: la persona marca dónde está y qué hizo; nombre, fecha y hora las pone el servidor.
@@ -91,9 +91,19 @@ router.get('/:id/info', h(async (req, res) => {
   const c = await readContent()
   if (!novedadAprobada(c, 'evidencias')) throw new HttpError(403, 'Esta opción no está disponible.', { code: 'NOVELTY_PENDING' })
   const vi = await visitaPorId(Number(req.params.id))
-  const supervisa = novedadAprobada(c, 'visitas-ver-equipo') && tiene(req.user, 'visitas.ver')
-  if (!vi || (vi.userId !== req.user.id && !supervisa)) throw new HttpError(404, 'Esa visita no existe.')
-  const actas = (await actasDeVisita(vi.id)).filter((a) => a.userId === req.user.id || tiene(req.user, 'evidencias.todas'))
+  if (!vi) throw new HttpError(404, 'Esa visita no existe.')
+  // seguridad: la visita de otro solo dentro de su alcance (administrador de componente: sus componentes; equipo: sus subcomponentes)
+  if (vi.userId !== req.user.id && !tiene(req.user, 'usuarios.admin')) {
+    const supervisa = novedadAprobada(c, 'visitas-ver-equipo') && tiene(req.user, 'visitas.ver')
+    const alc = await alcance(req, 'visitas.ver', { global: supervisa })
+    const autor = await usuarioPorId(vi.userId)
+    const ve = alc.todas || Boolean(autor && alc.comps?.has(autor.componenteId)) || Boolean(autor && subsDe(autor).some((s) => alc.subs.has(s)))
+    if (!ve) throw new HttpError(404, 'Esa visita no existe.')
+  }
+  // las actas de la visita y sus fotos: solo las que también podría abrir en Actas o Evidencias
+  const alcEvid = await alcance(req, 'evidencias.todas', { global: tiene(req.user, 'evidencias.todas') })
+  const alcActas = await alcance(req, 'actas.todas', { global: await veActasDeTodos(req) })
+  const actas = (await actasDeVisita(vi.id)).filter((a) => a.userId === req.user.id || veActa(alcEvid, req.user, a) || veActa(alcActas, req.user, a))
   const fotos = await listarEvidencias(actas.map((a) => a.id))
   res.json({
     visita: vi,
