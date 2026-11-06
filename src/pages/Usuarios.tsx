@@ -31,11 +31,23 @@ export default function Usuarios() {
   const [error, setError] = useState('')
   const [aviso, setAviso] = useState('')
   const [form, setForm] = useState({ nombre: '', usuario: '', clave: '', permisos: ['visitas.registrar'] as string[] })
+  // «Administradores de componente»: con qué componentes se crea (el general: todos; el de componente: los suyos)
+  const [comps, setComps] = useState<{ id: number; nombre: string; sigla: string }[]>([])
+  const [general, setGeneral] = useState(true)
+  const [tipo, setTipo] = useState<'usuario' | 'admin-componente'>('usuario')
+  const [compId, setCompId] = useState<number | ''>('')
+  const [administra, setAdministra] = useState<number[]>([])
+  const siglas = (ids: number[] = []) => ids.map((id) => comps.find((c) => c.id === id)?.sigla ?? '').filter(Boolean).join(', ')
   const [guardando, setGuardando] = useState(false)
 
   const cargar = useCallback(() => {
-    api<{ usuarios: Usuario[] }>('/usuarios')
-      .then((d) => setLista(d.usuarios))
+    api<{ usuarios: Usuario[]; componentes?: { id: number; nombre: string; sigla: string }[]; general?: boolean }>('/usuarios')
+      .then((d) => {
+        setLista(d.usuarios)
+        setComps(d.componentes ?? [])
+        setGeneral(d.general !== false)
+        if (d.componentes?.length === 1 && d.general === false) setCompId(d.componentes[0]!.id)
+      })
       .catch((e) => setError(e.message))
   }, [])
   useEffect(cargar, [cargar])
@@ -46,9 +58,12 @@ export default function Usuarios() {
     setError('')
     setAviso('')
     try {
-      const { usuario } = await api<{ usuario: Usuario }>('/usuarios', { method: 'POST', body: { ...form, permisos: form.permisos.filter((p) => aprobados.some((x) => x.id === p)) } })
+      const extra = !comps.length ? {} : tipo === 'admin-componente' ? { rol: tipo, adminComponentes: administra } : compId !== '' ? { componenteId: compId } : {}
+      const { usuario } = await api<{ usuario: Usuario }>('/usuarios', { method: 'POST', body: { ...form, permisos: form.permisos.filter((p) => aprobados.some((x) => x.id === p)), ...extra } })
       setAviso(`Listo: ${usuario.nombre} ya puede entrar con el usuario «${usuario.usuario}» y la contraseña que escribiste.`)
       setForm({ nombre: '', usuario: '', clave: '', permisos: ['visitas.registrar'] })
+      setTipo('usuario')
+      setAdministra([])
       cargar()
     } catch (err) {
       setError((err as Error).message)
@@ -57,7 +72,7 @@ export default function Usuarios() {
     }
   }
 
-  const cambiar = async (u: Usuario, patch: Partial<{ permisos: string[]; activo: boolean; clave: string }>) => {
+  const cambiar = async (u: Usuario, patch: Partial<{ permisos: string[]; activo: boolean; clave: string; adminComponentes: number[] }>) => {
     setError('')
     setAviso('')
     // la casilla cambia al instante; si el servidor no lo acepta, vuelve a como estaba
@@ -125,7 +140,7 @@ export default function Usuarios() {
             <h2 className="text-xl font-bold sm:text-2xl">Usuarios</h2>
             <p className="text-sm text-slate-600">{lista.length} persona{lista.length === 1 ? '' : 's'} · {lista.filter((u) => u.activo).length} activas</p>
           </div>
-          <button type="button" aria-expanded={creando} onClick={() => setCreando(!creando)} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-sky-700 px-5 font-semibold text-white">
+          <button type="button" data-guia="usuarios-crear" aria-expanded={creando} onClick={() => setCreando(!creando)} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-sky-700 px-5 font-semibold text-white">
             <Plus aria-hidden className="size-5" /> Crear persona
           </button>
         </div>
@@ -146,6 +161,42 @@ export default function Usuarios() {
               <span className="text-sm font-medium">Contraseña inicial</span>
               <input required minLength={8} type="text" autoComplete="off" value={form.clave} onChange={(e) => setForm({ ...form, clave: e.target.value })} className={campo} />
             </label>
+            {comps.length > 0 && (
+              <div className="space-y-3 sm:col-span-3">
+                {general && (
+                  <fieldset className="flex flex-wrap items-center gap-2">
+                    <legend className="mb-1 text-sm font-medium">Tipo de cuenta</legend>
+                    {([['usuario', 'Persona'], ['admin-componente', 'Administrador de componente']] as const).map(([k, t]) => (
+                      <button key={k} type="button" aria-pressed={tipo === k} onClick={() => setTipo(k)} className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-medium aria-pressed:border-sky-700 aria-pressed:bg-sky-700 aria-pressed:text-white">{t}</button>
+                    ))}
+                  </fieldset>
+                )}
+                {tipo === 'admin-componente' && general ? (
+                  <fieldset>
+                    <legend className="text-sm font-medium">Componentes que administra <span className="font-normal text-slate-600">(uno o varios)</span></legend>
+                    <div className="mt-1 flex flex-wrap gap-x-5">
+                      {comps.map((c) => (
+                        <label key={c.id} className="flex min-h-11 items-center gap-2 text-sm">
+                          <input type="checkbox" className="size-5" checked={administra.includes(c.id)} onChange={(e) => setAdministra(e.target.checked ? [...administra, c.id] : administra.filter((x) => x !== c.id))} />
+                          {c.nombre} <span className="text-slate-500">({c.sigla})</span>
+                        </label>
+                      ))}
+                    </div>
+                    <p className="mt-1 text-sm text-slate-600">Valida su identidad como cualquier persona y luego maneja solo a la gente de esos componentes: crearla, sus permisos, revisar su identidad y ver sus actas, evidencias y visitas.</p>
+                  </fieldset>
+                ) : (
+                  (general || comps.length > 1) && (
+                    <label className="block max-w-sm">
+                      <span className="text-sm font-medium">Componente</span>
+                      <select required={!general} value={compId} onChange={(e) => setCompId(e.target.value ? Number(e.target.value) : '')} className={campo}>
+                        <option value="">{general ? 'Sin componente (se asigna en Componentes)' : 'Elige el componente'}</option>
+                        {comps.map((c) => <option key={c.id} value={c.id}>{c.nombre} ({c.sigla})</option>)}
+                      </select>
+                    </label>
+                  )
+                )}
+              </div>
+            )}
             <p className="text-sm text-slate-600 sm:col-span-3">
               {aparte ? <>Lo que pueda hacer se decide en <a href="#/permisos" className="font-medium text-sky-800 underline">Permisos</a>.</> : null}
             </p>
@@ -184,6 +235,7 @@ export default function Usuarios() {
                       <p className="text-sm text-slate-600">{u.usuario}</p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {u.rol === 'admin' && <span className="rounded-md bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-900">Administrador</span>}
+                        {u.rol === 'admin-componente' && <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">Admin. de componente{siglas(u.adminComponentes) ? ` · ${siglas(u.adminComponentes)}` : ''}</span>}
                         {!u.activo && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">Desactivada</span>}
                         {conIdentidad && u.rol !== 'admin' && <EstadoIdentidad estado={u.identidad} />}
                         {conBorrado && u.borradoPedido && !u.borradoHecho && <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">Pidió borrar sus datos · {fechaCO(u.borradoPedido)}</span>}
@@ -203,7 +255,24 @@ export default function Usuarios() {
                       </div>
                     )}
                   </div>
-                  {permisos.length > 0 && u.rol !== 'admin' && (
+                  {general && u.rol === 'admin-componente' && comps.length > 0 && (
+                    <fieldset className="mt-2 sm:pl-14">
+                      <legend className="text-sm font-medium">Componentes que administra</legend>
+                      <div className="flex flex-wrap gap-x-5">
+                        {comps.map((c) => {
+                          const suyos = u.adminComponentes ?? []
+                          const marcado = suyos.includes(c.id)
+                          return (
+                            <label key={c.id} className="flex min-h-10 items-center gap-2 text-sm">
+                              <input type="checkbox" className="size-5" checked={marcado} disabled={marcado && suyos.length === 1} onChange={(e) => cambiar(u, { adminComponentes: e.target.checked ? [...suyos, c.id] : suyos.filter((x) => x !== c.id) })} />
+                              {c.sigla}
+                            </label>
+                          )
+                        })}
+                      </div>
+                    </fieldset>
+                  )}
+                  {permisos.length > 0 && u.rol !== 'admin' && u.rol !== 'admin-componente' && (
                     <div className="mt-2 flex flex-wrap gap-x-5 pl-14">
                       {permisos.map((p) => (
                         <label key={p.id} className="flex min-h-10 items-center gap-2 text-sm" title={p.desc}>

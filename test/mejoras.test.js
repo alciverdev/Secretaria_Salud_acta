@@ -227,3 +227,47 @@ test('«Actas de Salud Ambiental»: el acta general (todos) y la de vivienda tra
   assert.equal(pdf.status, 200)
   assert.match(pdf.buf.toString('latin1'), /MediaBox \[0 0 612 1008\]/)
 })
+
+test('«Administradores de componente»: el general lo crea con sus componentes y él solo maneja y ve lo de su componente', async () => {
+  const comps = (await call('GET', '/componentes', { token: admin })).data.componentes
+  const sa = comps.find((c) => c.sigla === 'SA')
+  const ve = (await call('POST', '/componentes', { token: admin, body: { nombre: 'Vigilancia Epidemiológica', sigla: 'VE' } })).data.componente
+  // sin aprobarla: se crea una persona normal aunque pidan el rol
+  let r = await call('POST', '/usuarios', { token: admin, body: { usuario: 'carla0', nombre: 'Carla Cero', clave: 'carla-12345', rol: 'admin-componente', adminComponentes: [sa.id] } })
+  assert.equal(r.data.usuario.rol, 'usuario')
+  await aprobar({ 'admin-componente': true, 'buscadores-usuarios': true })
+  assert.equal((await call('POST', '/usuarios', { token: admin, body: { usuario: 'carla1', nombre: 'Carla Sin', clave: 'carla-12345', rol: 'admin-componente', adminComponentes: [] } })).status, 400, 'necesita al menos un componente')
+  r = await call('POST', '/usuarios', { token: admin, body: { usuario: 'carla', nombre: 'Carla Admin', clave: 'carla-12345', rol: 'admin-componente', adminComponentes: [sa.id] } })
+  assert.equal(r.status, 201)
+  assert.deepEqual([r.data.usuario.rol, r.data.usuario.adminComponentes, r.data.usuario.componenteId], ['admin-componente', [sa.id], sa.id])
+  const vero = (await call('POST', '/usuarios', { token: admin, body: { usuario: 'vero', nombre: 'Vero VE', clave: 'vero-123456', componenteId: ve.id } })).data.usuario
+  assert.equal(vero.componenteId, ve.id)
+  const carla = await entrar('carla', 'carla-12345')
+  // ve Usuarios y Permisos solo con la gente de su componente; Componentes no
+  const lista = (await call('GET', '/usuarios', { token: carla })).data
+  assert.equal(lista.general, false)
+  assert.deepEqual(lista.componentes.map((c) => c.sigla), ['SA'])
+  const nombres = lista.usuarios.map((u) => u.usuario)
+  assert.ok(nombres.includes('ana') && nombres.includes('luis'))
+  assert.ok(!nombres.includes('vero') && !nombres.includes('admin') && !nombres.includes('carla'), 'ni otro componente, ni administradores')
+  assert.equal((await call('GET', '/componentes', { token: carla })).status, 403)
+  assert.ok((await call('GET', '/permisos', { token: carla })).data.usuarios.every((u) => ['ana', 'luis', 'carla0'].includes(u.usuario) || u.componenteId === sa.id))
+  // crea personas solo en su componente
+  const pedro = (await call('POST', '/usuarios', { token: carla, body: { usuario: 'pedro', nombre: 'Pedro SA', clave: 'pedro-12345' } })).data.usuario
+  assert.equal(pedro.componenteId, sa.id)
+  assert.equal((await call('POST', '/usuarios', { token: carla, body: { usuario: 'pedro2', nombre: 'Pedro VE', clave: 'pedro-12345', componenteId: ve.id } })).status, 400)
+  assert.equal((await call('POST', '/usuarios', { token: carla, body: { usuario: 'jefe', nombre: 'Otro Admin', clave: 'jefe-123456', rol: 'admin-componente', adminComponentes: [sa.id] } })).data.usuario.rol, 'usuario', 'no crea administradores')
+  // controla solo a los suyos
+  assert.equal((await call('PUT', `/usuarios/${vero.id}`, { token: carla, body: { activo: false } })).status, 404)
+  assert.equal((await call('PUT', `/usuarios/${idLuis}`, { token: carla, body: { clave: 'luis-nueva-123' } })).status, 200)
+  assert.equal((await call('PUT', `/permisos/${vero.id}`, { token: carla, body: { permisos: [] } })).status, 404)
+  assert.notEqual((await call('GET', `/identidad/${vero.id}`, { token: carla })).status, 200, 'no ve la identidad de otro componente')
+  // ve todas las actas de su componente
+  const actas = (await call('GET', '/actas', { token: carla })).data.actas
+  assert.ok(actas.length > 0 && actas.some((a) => !a.propia), 've las actas de su gente')
+  // el general le cambia los componentes
+  r = await call('PUT', `/usuarios/${lista.usuarios.length ? (await call('GET', '/usuarios', { token: admin })).data.usuarios.find((u) => u.usuario === 'carla').id : 0}`, { token: admin, body: { adminComponentes: [sa.id, ve.id] } })
+  assert.deepEqual(r.data.usuario.adminComponentes, [sa.id, ve.id])
+  const carla2 = await entrar('carla', 'carla-12345')
+  assert.ok((await call('GET', '/usuarios', { token: carla2 })).data.usuarios.some((u) => u.usuario === 'vero'), 'ahora también ve VE')
+})

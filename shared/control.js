@@ -453,6 +453,17 @@ export const NOVEDADES = [
     pasos: [{ ruta: '/actas', objetivo: 'actas-lista', titulo: 'Abre el PDF desde el celular', texto: 'Entra a un acta y toca «Ver PDF»: se abre en el lector de PDF de tu celular, donde puedes guardarlo o compartirlo.' }],
   },
   {
+    id: 'admin-componente',
+    modulo: 'Usuarios',
+    titulo: 'Administradores de componente',
+    desc: 'El administrador general crea «administradores de componente» y les asigna uno o varios componentes. Cada uno valida su identidad igual que cualquier persona y luego, solo dentro de sus componentes: crea personas, les da permisos, revisa y aprueba o rechaza su identidad, les pone contraseña nueva o las desactiva, y ve todas sus actas, evidencias y visitas. No ve ni toca a personas de otros componentes ni a otros administradores. Los avisos de identidad por revisar de su gente también le llegan a él.',
+    requiere: ['usuarios-acceso', 'componentes', 'buscadores-usuarios'],
+    pasos: [
+      { ruta: '/usuarios', objetivo: 'usuarios-crear', titulo: 'Administradores de componente', texto: 'Al crear una persona elige «Administrador de componente» y marca los componentes que va a manejar.' },
+      { ruta: '/usuarios', objetivo: 'usuarios-lista', titulo: 'Solo su gente', texto: 'Cada administrador de componente ve aquí solo a las personas de sus componentes.' },
+    ],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

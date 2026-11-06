@@ -126,7 +126,7 @@ router.get('/formularios', h(async (req, res) => {
 router.get('/', h(async (req, res) => {
   const v = await version(req)
   const alc = await alcance(req, 'actas.todas', { global: await veTodasGlobal(req) })
-  const actas = (await listarActas({ userId: alc.todas || alc.subs.size ? undefined : req.user.id })).filter((a) => veActa(alc, req.user, a))
+  const actas = (await listarActas({ userId: alc.todas || alc.subs.size || alc.comps?.size ? undefined : req.user.id })).filter((a) => veActa(alc, req.user, a))
   const nombres = new Map((await listarUsuarios()).map((u) => [u.id, u.nombre]))
   const fotos = new Map()
   if (v.evid) for (const e of await listarEvidencias(actas.map((a) => a.id))) fotos.set(e.actaId, (fotos.get(e.actaId) ?? 0) + 1)

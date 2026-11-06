@@ -7,7 +7,7 @@ export interface Usuario {
   id: number
   usuario: string
   nombre: string
-  rol: 'admin' | 'usuario'
+  rol: 'admin' | 'usuario' | 'admin-componente'
   permisos: string[]
   activo: boolean
   creado: string
@@ -17,6 +17,8 @@ export interface Usuario {
   /** «Eliminación de datos personales»: cuándo lo pidió y cuándo se hizo */
   borradoPedido?: string | null
   borradoHecho?: string | null
+  /** «Administradores de componente»: los componentes que administra */
+  adminComponentes?: number[]
 }
 
 interface Sesion {

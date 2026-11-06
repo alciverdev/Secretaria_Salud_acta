@@ -1,8 +1,9 @@
 import { Router } from 'express'
 import { permisosOfrecidos } from '../../../shared/visitas.js'
-import { publico, requireAuth, requirePerm } from '../auth.js'
+import { publico, requireAuth } from '../auth.js'
 import { actualizarUsuario, listarComponentes, listarSubcomponentes, listarUsuarios, usuarioPorId } from '../datos.js'
 import { equipoActivo } from '../acceso.js'
+import { exigirGestiona, gestiona, requireGestion } from '../gestion.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError } from '../security.js'
 import { readContent } from '../store.js'
@@ -11,7 +12,7 @@ import { readContent } from '../store.js'
 // el Centro puede apagar uno sin el otro.
 const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
-router.use(requireNovedad('permisos-modulo'), requireModulo('permisos'), requireAuth, requirePerm('usuarios.admin'))
+router.use(requireNovedad('permisos-modulo'), requireModulo('permisos'), requireAuth, requireGestion)
 
 // solo los permisos de novedades aprobadas para esta entidad
 const disponibles = async () => {
@@ -20,14 +21,17 @@ const disponibles = async () => {
 }
 
 router.get('/', h(async (req, res) => {
-  const usuarios = await listarUsuarios()
+  // «Administradores de componente»: solo las personas de sus componentes (y solo sus componentes)
+  const g = req.gestion
+  const usuarios = (await listarUsuarios()).filter((u) => g.todo || gestiona(g, u))
+  const delAlcance = (compId) => g.todo || g.comps.has(compId)
   // «Equipo por subcomponente»: los permisos se ven por subcomponente, con su líder
   if (await equipoActivo(req)) {
     return res.json({
       permisos: await disponibles(),
       usuarios: usuarios.map((u) => ({ ...publico(u), subcomponenteId: u.subcomponenteId, apoyo: u.apoyo, lider: u.lider })),
-      componentes: (await listarComponentes()).filter((c) => c.activo).map((c) => ({ id: c.id, nombre: c.nombre, sigla: c.sigla })),
-      subcomponentes: (await listarSubcomponentes()).filter((s) => s.activo).map((s) => ({ id: s.id, componenteId: s.componenteId, nombre: s.nombre })),
+      componentes: (await listarComponentes()).filter((c) => c.activo && delAlcance(c.id)).map((c) => ({ id: c.id, nombre: c.nombre, sigla: c.sigla })),
+      subcomponentes: (await listarSubcomponentes()).filter((s) => s.activo && delAlcance(s.componenteId)).map((s) => ({ id: s.id, componenteId: s.componenteId, nombre: s.nombre })),
     })
   }
   res.json({ permisos: await disponibles(), usuarios: usuarios.map(publico) })
@@ -38,7 +42,9 @@ router.put('/:id', h(async (req, res) => {
   const id = Number(req.params.id)
   const u = Number.isInteger(id) ? await usuarioPorId(id) : null
   if (!u) throw new HttpError(404, 'Esa persona no existe.')
-  if (u.rol === 'admin') throw new HttpError(400, 'El administrador tiene todos los permisos.')
+  // primero si es de su gente (así un administrador de componente no se entera de quién administra otros componentes)
+  if (!req.gestion.todo) exigirGestiona(req.gestion, u)
+  if (u.rol === 'admin' || u.rol === 'admin-componente') throw new HttpError(400, 'El administrador tiene todos los permisos.')
   const pedidos = req.body?.permisos
   if (!Array.isArray(pedidos)) throw new HttpError(400, 'Permisos: formato no válido.')
   const ofrecidos = (await disponibles()).map((p) => p.id)

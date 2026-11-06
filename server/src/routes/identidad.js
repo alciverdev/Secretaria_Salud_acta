@@ -2,7 +2,8 @@ import crypto from 'node:crypto'
 import { Router } from 'express'
 import { CEDULA_OK, CORREO_OK, MISMA_PERSONA, claveSegura, distancia, limpiarCedula } from '../../../shared/identidad.js'
 import { cifrar, cifrarTexto, descifrar, descifrarTexto } from '../archivos.js'
-import { crearToken, hashClave, publico, requireAuth, requirePerm } from '../auth.js'
+import { crearToken, hashClave, publico, requireAuth } from '../auth.js'
+import { exigirGestiona, gestiona, requireGestion } from '../gestion.js'
 import { enviarCorreo } from '../correo.js'
 import { actualizarUsuario, avisarAdmins, crearAviso, guardarArchivo, leerArchivo, listarUsuarios, usuarioPorId } from '../datos.js'
 import { novedadAprobada } from '../../../shared/control.js'
@@ -170,7 +171,7 @@ router.post('/foto', rateLimit({ name: 'id-foto', max: 20, windowSec: 3600 }), h
   const estado = motivos.length ? 'en_revision' : 'verificada'
   await actualizarUsuario(u.id, { identidad: estado, identidadInfo: { ...info, distancia: d, fondoBlanco: true, fotoTomada: b.tomada === true, revision: motivos, decidido: new Date().toISOString() } })
   if (estado === 'verificada') await crearAviso(u.id, { titulo: 'Tu identidad quedó verificada', texto: 'Ya puedes usar la app.', ruta: '/inicio' })
-  else await avisarAdmins({ titulo: `Revisar identidad de ${u.nombre}`, texto: motivos.join('; '), ruta: '/usuarios' })
+  else await avisarAdmins({ titulo: `Revisar identidad de ${u.nombre}`, texto: motivos.join('; '), ruta: '/usuarios' }, { componenteId: u.componenteId })
   res.json(vista(await usuarioPorId(u.id)))
 }))
 
@@ -181,24 +182,26 @@ router.get('/mi-foto', h(async (req, res) => {
 }))
 
 // ---------- administrador ----------
-router.get('/:id/archivo/:tipo', requirePerm('usuarios.admin'), h(async (req, res) => {
+router.get('/:id/archivo/:tipo', requireGestion, h(async (req, res) => {
   if (!['cedula_pdf', 'foto', 'cara_cedula'].includes(req.params.tipo)) return res.status(404).end()
+  // «Administradores de componente»: solo de su gente
+  if (!gestiona(req.gestion, await usuarioPorId(Number(req.params.id)))) return res.status(404).end()
   const a = await leerArchivo(Number(req.params.id), req.params.tipo)
   if (!a) return res.status(404).end()
   res.set('Cache-Control', 'private, no-store').type(a.mime).send(descifrar(a.datos))
 }))
 
-router.get('/:id', requirePerm('usuarios.admin'), h(async (req, res) => {
+router.get('/:id', requireGestion, h(async (req, res) => {
   const u = await usuarioPorId(Number(req.params.id))
-  if (!u) throw new HttpError(404, 'Esa persona no existe.')
+  exigirGestiona(req.gestion, u)
   const i = u.identidadInfo
   res.json({ id: u.id, nombre: u.nombre, usuario: u.usuario, email: u.email, estado: estadoDe(u), correoVerificado: i.correoVerificado || null, numeroCoincide: i.numeroCoincide ?? null, metodoLectura: i.metodoLectura || null, caraEnCedula: i.caraEnCedula ?? null, distancia: i.distancia ?? null, umbral: MISMA_PERSONA, revision: i.revision || [], motivo: i.motivo || null })
 }))
 
 // { aprobar: true|false, motivo } — aprobar la identidad o rechazarla (la persona vuelve a cargar la cédula y la foto)
-router.put('/:id/decision', requirePerm('usuarios.admin'), h(async (req, res) => {
+router.put('/:id/decision', requireGestion, h(async (req, res) => {
   const u = await usuarioPorId(Number(req.params.id))
-  if (!u) throw new HttpError(404, 'Esa persona no existe.')
+  exigirGestiona(req.gestion, u)
   if (!['en_revision', 'verificada', 'foto', 'rechazada'].includes(estadoDe(u))) throw new HttpError(409, 'Esta persona todavía no ha cargado su cédula y su foto.')
   const aprobar = req.body?.aprobar === true
   const motivo = String(req.body?.motivo ?? '').trim().slice(0, 300)

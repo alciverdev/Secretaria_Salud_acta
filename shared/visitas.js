@@ -46,7 +46,12 @@ export const PERMISOS = [
   { id: 'actas.borrar', label: 'Eliminar borradores', desc: 'Borrar sus propios borradores de actas (pide confirmar dos veces).', novedad: 'actas-borrar-borradores' },
 ]
 export const PERMISOS_ADMIN = ['usuarios.admin', ...PERMISOS.map((p) => p.id)]
-export const permisosDe = (u) => (u?.rol === 'admin' ? PERMISOS_ADMIN : (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p)))
+/** «Administradores de componente»: lo crea el administrador general y controla a las personas de sus componentes (usuarios.componente). */
+export const ROL_ADMIN_COMPONENTE = 'admin-componente'
+export const esAdminComponente = (u) => u?.rol === ROL_ADMIN_COMPONENTE
+export const PERMISOS_ADMIN_COMPONENTE = ['usuarios.componente', ...PERMISOS.map((p) => p.id)]
+export const permisosDe = (u) =>
+  u?.rol === 'admin' ? PERMISOS_ADMIN : esAdminComponente(u) ? PERMISOS_ADMIN_COMPONENTE : (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p))
 export const tiene = (u, perm) => permisosDe(u).includes(perm)
 /** ¿Se ofrece este permiso? (sus novedades están aprobadas) */
 export const permisoActivo = (content, p) => [].concat(p.novedad ?? []).every((n) => novedadAprobada(content, n))

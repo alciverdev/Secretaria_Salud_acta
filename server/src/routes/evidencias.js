@@ -81,7 +81,7 @@ const documentosDe = (d = {}) => [d.nit, d.documento, d.identificacion, d.propie
 // componente › subcomponente › persona › municipio › tipo de acta, y buscar por número, establecimiento o NIT/CC
 router.get('/', requireModulo('evidencias'), requireUso('evidencias.usar'), h(async (req, res) => {
   const alc = await alcance(req, 'evidencias.todas', { global: veTodas(req.user) })
-  const actas = (await listarActas({ userId: alc.todas || alc.subs.size ? undefined : req.user.id })).filter((a) => a.estado === 'finalizada' && veActa(alc, req.user, a))
+  const actas = (await listarActas({ userId: alc.todas || alc.subs.size || alc.comps?.size ? undefined : req.user.id })).filter((a) => a.estado === 'finalizada' && veActa(alc, req.user, a))
   const usuarios = new Map((await listarUsuarios()).map((u) => [u.id, u]))
   const componentes = new Map((await listarComponentes()).map((c) => [c.id, c]))
   const subs = new Map((await listarSubcomponentes()).map((s) => [s.id, s]))

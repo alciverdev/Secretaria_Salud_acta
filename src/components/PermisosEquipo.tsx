@@ -57,12 +57,12 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
   const [error, setError] = useState('')
   const sub = subcomponentes.find((s) => s.id === subId) ?? null
   const miembros = useMemo(
-    () => usuarios.filter((u) => u.rol !== 'admin' && (u.subcomponenteId === subId || u.apoyo.includes(subId ?? -1))).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+    () => usuarios.filter((u) => u.rol !== 'admin' && u.rol !== 'admin-componente' && (u.subcomponenteId === subId || u.apoyo.includes(subId ?? -1))).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
     [usuarios, subId],
   )
   const persona = miembros.find((u) => u.id === personaId) ?? miembros[0] ?? null
   useEffect(() => setError(''), [subId, personaId])
-  const cuenta = (id: number) => usuarios.filter((u) => u.rol !== 'admin' && (u.subcomponenteId === id || u.apoyo.includes(id))).length
+  const cuenta = (id: number) => usuarios.filter((u) => u.rol !== 'admin' && u.rol !== 'admin-componente' && (u.subcomponenteId === id || u.apoyo.includes(id))).length
   const principalDe = (u: PersonaEquipo) => subcomponentes.find((s) => s.id === u.subcomponenteId)
 
   const marcarLider = async (u: PersonaEquipo, lider: boolean) => {

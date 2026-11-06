@@ -47,7 +47,7 @@ export default function Permisos() {
     }
   }
 
-  const personas = lista.filter((u) => u.rol !== 'admin')
+  const personas = lista.filter((u) => u.rol !== 'admin' && u.rol !== 'admin-componente')
   if (equipo)
     return (
       <div className="space-y-5">

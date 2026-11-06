@@ -1,5 +1,6 @@
 import { novedadAprobada } from '../../shared/control.js'
-import { tiene } from '../../shared/visitas.js'
+import { esAdminComponente, tiene } from '../../shared/visitas.js'
+import { adminComponenteActivo } from './gestion.js'
 import { hasDevKey } from './security.js'
 import { readContent } from './store.js'
 
@@ -25,6 +26,8 @@ export const subsDe = (u) => [...new Set([u?.subcomponenteId, ...(u?.apoyo ?? []
  */
 export async function alcance(req, permTodos, { global = false } = {}) {
   if (tiene(req.user, 'usuarios.admin')) return { todas: true, subs: new Set() }
+  // «Administradores de componente»: todo lo de sus componentes (comps)
+  if (esAdminComponente(req.user) && (await adminComponenteActivo(req))) return { todas: false, subs: new Set(), comps: new Set(req.user.adminComponentes ?? []) }
   if (await equipoActivo(req)) {
     const subs = new Set()
     if (req.user.lider && req.user.subcomponenteId) subs.add(req.user.subcomponenteId)
@@ -35,4 +38,4 @@ export async function alcance(req, permTodos, { global = false } = {}) {
 }
 
 /** ¿Puede ver esa acta (o sus fotos)? */
-export const veActa = (alc, user, a) => alc.todas || a.userId === user.id || (Number.isInteger(a.subcomponenteId) && alc.subs.has(a.subcomponenteId))
+export const veActa = (alc, user, a) => alc.todas || a.userId === user.id || (Number.isInteger(a.subcomponenteId) && alc.subs.has(a.subcomponenteId)) || Boolean(alc.comps?.has(a.componenteId))

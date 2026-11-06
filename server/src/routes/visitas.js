@@ -53,7 +53,12 @@ router.get('/', h(async (req, res) => {
   let puedeTodos = novedadAprobada(await readContent(), 'visitas-ver-equipo') && tiene(req.user, 'visitas.ver')
   // «Equipo por subcomponente»: «de todos» es de su subcomponente (el líder, el principal; con el permiso, todos los suyos)
   let quienes = null
-  if (!tiene(req.user, 'usuarios.admin') && (await equipoActivo(req))) {
+  // «Administradores de componente»: las visitas de todas las personas de sus componentes
+  const alcComp = await alcance(req, 'visitas.ver')
+  if (alcComp.comps?.size) {
+    puedeTodos = true
+    quienes = new Set((await listarUsuarios()).filter((u) => alcComp.comps.has(u.componenteId)).map((u) => u.id))
+  } else if (!tiene(req.user, 'usuarios.admin') && (await equipoActivo(req))) {
     const alc = await alcance(req, 'visitas.ver')
     puedeTodos = alc.subs.size > 0
     quienes = new Set((await listarUsuarios()).filter((u) => subsDe(u).some((x) => alc.subs.has(x))).map((u) => u.id))

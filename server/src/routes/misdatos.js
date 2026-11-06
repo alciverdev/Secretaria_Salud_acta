@@ -15,7 +15,7 @@ router.post('/borrado', rateLimit({ name: 'pedir-borrado', max: 5, windowSec: 36
   if (req.user.borrado?.pedido) return res.json({ pedido: req.user.borrado.pedido })
   const pedido = new Date().toISOString()
   await actualizarUsuario(req.user.id, { borrado: { ...req.user.borrado, pedido } })
-  await avisarAdmins({ titulo: `${req.user.nombre} pidió borrar sus datos personales`, texto: 'Revísalo en Usuarios. Se borran sus archivos y datos; las actas que firmó se conservan.', ruta: '/usuarios' })
+  await avisarAdmins({ titulo: `${req.user.nombre} pidió borrar sus datos personales`, texto: 'Revísalo en Usuarios. Se borran sus archivos y datos; las actas que firmó se conservan.', ruta: '/usuarios' }, { componenteId: req.user.componenteId })
   res.status(201).json({ pedido })
 }))
 

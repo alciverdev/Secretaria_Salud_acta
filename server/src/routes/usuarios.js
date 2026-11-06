@@ -1,8 +1,9 @@
 import crypto from 'node:crypto'
 import { Router } from 'express'
-import { PERMISOS } from '../../../shared/visitas.js'
-import { hashClave, publico, requireAuth, requirePerm, USUARIO_OK, validarClave } from '../auth.js'
-import { actualizarUsuario, borrarArchivo, borrarAvisos, crearUsuario, listarUsuarios, usuarioPorId } from '../datos.js'
+import { PERMISOS, ROL_ADMIN_COMPONENTE } from '../../../shared/visitas.js'
+import { hashClave, publico, requireAuth, USUARIO_OK, validarClave } from '../auth.js'
+import { actualizarUsuario, borrarArchivo, borrarAvisos, crearUsuario, listarComponentes, listarUsuarios, usuarioPorId } from '../datos.js'
+import { adminComponenteActivo, exigirGestiona, gestiona, requireGestion } from '../gestion.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError } from '../security.js'
 import { assertLimit } from '../service.js'
@@ -10,7 +11,8 @@ import { assertLimit } from '../service.js'
 // Panel del administrador: crear usuarios, darles permisos, desactivarlos y ponerles una contraseña nueva si la olvidan.
 const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
-router.use(requireNovedad('usuarios-acceso'), requireModulo('usuarios'), requireAuth, requirePerm('usuarios.admin'))
+// «Administradores de componente»: el administrador de componente entra, pero solo ve y controla a las personas de sus componentes
+router.use(requireNovedad('usuarios-acceso'), requireModulo('usuarios'), requireAuth, requireGestion)
 
 const nombreOk = (v) => {
   const n = String(v ?? '').trim().replace(/\s+/g, ' ')
@@ -23,7 +25,22 @@ const permisosOk = (v) => {
   return [...new Set(v)]
 }
 
-router.get('/', h(async (req, res) => res.json({ usuarios: (await listarUsuarios()).map(publico) })))
+/** Componentes activos que existen, o los de su alcance (ids válidos). */
+async function componentesOk(ids, g) {
+  if (!Array.isArray(ids) || !ids.length || ids.some((x) => !Number.isInteger(x))) throw new HttpError(400, 'Elige al menos un componente.')
+  const activos = (await listarComponentes()).filter((c) => c.activo).map((c) => c.id)
+  for (const id of ids) if (!activos.includes(id) || !(g.todo || g.comps.has(id))) throw new HttpError(400, 'Uno de los componentes no existe o está desactivado.')
+  return [...new Set(ids)]
+}
+
+router.get('/', h(async (req, res) => {
+  const g = req.gestion
+  const usuarios = (await listarUsuarios()).filter((u) => g.todo || gestiona(g, u)).map(publico)
+  // «Administradores de componente»: los componentes con los que se puede crear (el general: todos; el de componente: los suyos)
+  if (!(await adminComponenteActivo(req))) return res.json({ usuarios })
+  const componentes = (await listarComponentes()).filter((c) => c.activo && (g.todo || g.comps.has(c.id))).map((c) => ({ id: c.id, nombre: c.nombre, sigla: c.sigla }))
+  res.json({ usuarios, componentes, general: g.todo })
+}))
 
 // «Eliminación de datos personales»: borra los archivos (cédula, foto, firma), el correo, los datos con que firmaba y sus avisos, y
 // desactiva la cuenta. Se conservan el nombre y las actas y visitas que hizo: son documentos públicos que la Secretaría debe guardar.
@@ -31,6 +48,7 @@ router.post('/:id/borrar-datos', requireNovedad('borrar-mis-datos'), h(async (re
   const u = await usuarioPorId(Number(req.params.id))
   if (!u) throw new HttpError(404, 'Esa persona no existe.')
   if (u.rol === 'admin') throw new HttpError(400, 'La cuenta del administrador no se borra.')
+  if (!req.gestion.todo) exigirGestiona(req.gestion, u)
   if (req.body?.confirmo !== true) throw new HttpError(400, 'Confirma que quieres borrar los datos personales de esta persona.')
   for (const t of ['cedula_pdf', 'cara_cedula', 'foto', 'firma']) await borrarArchivo(u.id, t)
   await borrarAvisos(u.id)
@@ -54,8 +72,22 @@ router.post('/', h(async (req, res) => {
   const nombre = nombreOk(req.body?.nombre)
   const clave = validarClave(req.body?.clave)
   const permisos = permisosOk(req.body?.permisos ?? ['visitas.registrar'])
+  const g = req.gestion
+  // «Administradores de componente»: el general crea administradores de componente (con sus componentes) y personas en un componente;
+  // el de componente, solo personas en uno de sus componentes
+  const conRol = await adminComponenteActivo(req)
+  const rol = conRol && g.todo && req.body?.rol === ROL_ADMIN_COMPONENTE ? ROL_ADMIN_COMPONENTE : 'usuario'
+  let componenteId = null
+  let adminComponentes = []
+  if (rol === ROL_ADMIN_COMPONENTE) {
+    adminComponentes = await componentesOk(req.body?.adminComponentes, g)
+    componenteId = adminComponentes[0]
+  } else if (!g.todo) {
+    const pedido = req.body?.componenteId ?? (g.comps.size === 1 ? [...g.comps][0] : undefined)
+    componenteId = (await componentesOk([pedido], g))[0]
+  } else if (conRol && req.body?.componenteId != null) componenteId = (await componentesOk([req.body.componenteId], g))[0]
   await assertLimit('users')
-  const u = await crearUsuario({ usuario, nombre, rol: 'usuario', permisos, hash: await hashClave(clave) })
+  const u = await crearUsuario({ usuario, nombre, rol, permisos: rol === 'usuario' ? permisos : [], hash: await hashClave(clave), componenteId, adminComponentes })
   res.status(201).json({ usuario: publico(u) })
 }))
 
@@ -65,8 +97,15 @@ router.put('/:id', h(async (req, res) => {
   const u = Number.isInteger(id) ? await usuarioPorId(id) : null
   if (!u) throw new HttpError(404, 'Ese usuario no existe.')
   if (u.rol === 'admin') throw new HttpError(400, 'El administrador se maneja desde las variables del servidor y su contraseña desde «Mi cuenta».')
+  // el de componente solo toca a las personas de sus componentes; a los administradores de componente, solo el general
+  exigirGestiona(req.gestion, u)
   const b = req.body ?? {}
   const patch = {}
+  if (b.adminComponentes !== undefined) {
+    if (u.rol !== ROL_ADMIN_COMPONENTE || !(await adminComponenteActivo(req))) throw new HttpError(400, 'Esa persona no es administradora de componente.')
+    patch.adminComponentes = await componentesOk(b.adminComponentes, req.gestion)
+    if (!patch.adminComponentes.includes(u.componenteId)) patch.componenteId = patch.adminComponentes[0]
+  }
   if (b.nombre !== undefined) patch.nombre = nombreOk(b.nombre)
   if (b.permisos !== undefined) patch.permisos = permisosOk(b.permisos)
   if (b.activo !== undefined) {

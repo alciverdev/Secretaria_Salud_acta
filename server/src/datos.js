@@ -68,6 +68,8 @@ export function ensureDatosReady() {
     await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS apoyo jsonb NOT NULL DEFAULT '[]'")
     await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS lider boolean NOT NULL DEFAULT false')
     await db.query('ALTER TABLE app_subcomponentes ADD COLUMN IF NOT EXISTS formatos jsonb')
+    // administradores de componente: los componentes que administra cada uno (solo se agrega)
+    await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS admin_componentes jsonb NOT NULL DEFAULT '[]'")
   })()
   return ready
 }
@@ -105,6 +107,7 @@ const fila = (r) =>
     borrado: r.borrado && typeof r.borrado === 'object' ? r.borrado : {},
     apoyo: Array.isArray(r.apoyo) ? r.apoyo.map(Number).filter(Number.isInteger) : [],
     lider: r.lider === true,
+    adminComponentes: Array.isArray(r.admin_componentes) ? r.admin_componentes.map(Number).filter(Number.isInteger) : [],
   }
 const visita = (r) => r && { id: r.id, userId: r.user_id, nombre: r.nombre, tipo: r.tipo, establecimiento: r.establecimiento || null, nota: r.nota || '', lat: Number(r.lat), lng: Number(r.lng), precision: r.precision == null ? null : Number(r.precision), municipio: r.municipio || null, at: new Date(r.at).toISOString() }
 
@@ -125,11 +128,11 @@ export async function usuarioPorNombre(usuario) {
   return fila(db ? (await db.query('SELECT * FROM app_users WHERE usuario = $1', [usuario])).rows[0] : leer().users.find((u) => u.usuario === usuario))
 }
 
-export async function crearUsuario({ usuario, nombre, rol = 'usuario', permisos = [], hash }) {
+export async function crearUsuario({ usuario, nombre, rol = 'usuario', permisos = [], hash, componenteId = null, adminComponentes = [] }) {
   const db = await pg()
   if (db) {
     try {
-      const { rows } = await db.query('INSERT INTO app_users (usuario, nombre, rol, permisos, hash) VALUES ($1, $2, $3, $4, $5) RETURNING *', [usuario, nombre, rol, JSON.stringify(permisos), hash])
+      const { rows } = await db.query('INSERT INTO app_users (usuario, nombre, rol, permisos, hash, componente_id, admin_componentes) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *', [usuario, nombre, rol, JSON.stringify(permisos), hash, componenteId, JSON.stringify(adminComponentes)])
       return fila(rows[0])
     } catch (err) {
       if (err.code === '23505') throw new HttpError(409, 'Ese usuario ya existe. Elige otro.')
@@ -138,7 +141,7 @@ export async function crearUsuario({ usuario, nombre, rol = 'usuario', permisos 
   }
   const d = leer()
   if (d.users.some((u) => u.usuario === usuario)) throw new HttpError(409, 'Ese usuario ya existe. Elige otro.')
-  const u = { id: ++d.seq.users, usuario, nombre, rol, permisos, activo: true, hash, creado: new Date().toISOString() }
+  const u = { id: ++d.seq.users, usuario, nombre, rol, permisos, activo: true, hash, creado: new Date().toISOString(), componente_id: componenteId, admin_componentes: adminComponentes }
   d.users.push(u)
   escribir(d)
   return fila(u)
@@ -149,12 +152,12 @@ export async function actualizarUsuario(id, patch) {
   const db = await pg()
   // identidadInfo se guarda en la columna identidad_info
   const campos = Object.entries(patch)
-    .map(([k, v]) => [k === 'identidadInfo' ? 'identidad_info' : k === 'componenteId' ? 'componente_id' : k === 'subcomponenteId' ? 'subcomponente_id' : k, v])
-    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil', 'borrado', 'apoyo', 'lider'].includes(k) && v !== undefined)
+    .map(([k, v]) => [k === 'identidadInfo' ? 'identidad_info' : k === 'componenteId' ? 'componente_id' : k === 'subcomponenteId' ? 'subcomponente_id' : k === 'adminComponentes' ? 'admin_componentes' : k, v])
+    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil', 'borrado', 'apoyo', 'lider', 'admin_componentes'].includes(k) && v !== undefined)
   if (!campos.length) return usuarioPorId(id)
   if (db) {
     const sets = campos.map(([k], i) => `${k} = $${i + 2}`)
-    const vals = campos.map(([k, v]) => (k === 'permisos' || k === 'identidad_info' || k === 'perfil' || k === 'borrado' || k === 'apoyo' ? JSON.stringify(v) : v))
+    const vals = campos.map(([k, v]) => (k === 'permisos' || k === 'identidad_info' || k === 'perfil' || k === 'borrado' || k === 'apoyo' || k === 'admin_componentes' ? JSON.stringify(v) : v))
     try {
       const { rows } = await db.query(`UPDATE app_users SET ${sets.join(', ')}, actualizado = now() WHERE id = $1 RETURNING *`, [id, ...vals])
       return fila(rows[0])
@@ -323,9 +326,10 @@ export async function estaDeBaja(correo) {
   return (leer().bajas ?? []).some((b) => b.correo === c)
 }
 
-/** A todos los administradores activos. */
-export async function avisarAdmins(datos) {
-  for (const u of await listarUsuarios()) if (u.rol === 'admin' && u.activo) await crearAviso(u.id, datos)
+/** A todos los administradores activos (y a los administradores de componente del componente de esa persona, si se indica). */
+export async function avisarAdmins(datos, { componenteId = null } = {}) {
+  for (const u of await listarUsuarios())
+    if (u.activo && (u.rol === 'admin' || (componenteId != null && u.rol === 'admin-componente' && u.adminComponentes.includes(componenteId)))) await crearAviso(u.id, datos)
 }
 
 export async function listarAvisos(userId, limite = 30) {
