@@ -329,3 +329,36 @@ test('Historial: todo queda registrado; el general ve todo, el de componente sol
   assert.ok(!suyo.movimientos.some((m) => m.accion.includes('Vigilancia Epidemiológica')), 'no ve la creación del componente VE (lo hizo el general, sin componente)')
   assert.equal((await call('GET', '/historial', { token: ana })).status, 403)
 })
+
+test('Formatos por componente, municipio desde el GPS y visitas con el establecimiento', async () => {
+  const { municipioCercano } = await import('../shared/municipios.js')
+  assert.equal(municipioCercano(10.4631, -73.2532), 'Valledupar')
+  assert.equal(municipioCercano(10.04, -73.24), 'Agustín Codazzi')
+  assert.equal(municipioCercano(4.6, -74.08), null, 'Bogotá no es del Cesar')
+  const comps = (await call('GET', '/componentes', { token: admin })).data.componentes
+  const ve = comps.find((c) => c.sigla === 'VE')
+  const sub = (await call('POST', `/componentes/${ve.id}/subcomponentes`, { token: admin, body: { nombre: 'Rabia' } })).data.subcomponente
+  // sin aprobarla: el subcomponente nuevo de VE trae el acta general (como hoy)
+  let s = (await call('GET', '/componentes', { token: admin })).data.subcomponentes.find((x) => x.id === sub.id)
+  assert.ok(s.formatos.includes('acta-general'))
+  await aprobar({ 'formatos-por-componente': true })
+  let d = (await call('GET', '/componentes', { token: admin })).data
+  assert.equal(d.porComponente, true)
+  assert.deepEqual(d.componentes.find((c) => c.id === ve.id).formatos, [], 'un componente nuevo no trae formatos')
+  assert.ok(d.componentes.find((c) => c.sigla === 'SA').formatos.length >= 22, 'Salud Ambiental conserva los suyos')
+  assert.deepEqual(d.subcomponentes.find((x) => x.id === sub.id).formatos, [])
+  assert.equal((await call('PUT', `/componentes/subcomponentes/${sub.id}`, { token: admin, body: { formatos: ['diligencia-ivc'] } })).status, 400, 'no es de su componente')
+  // migrar: ahora sus subcomponentes eligen entre esos
+  assert.equal((await call('PUT', `/componentes/${ve.id}`, { token: admin, body: { formatos: ['diligencia-ivc', 'acta-general'] } })).status, 200)
+  assert.equal((await call('PUT', `/componentes/subcomponentes/${sub.id}`, { token: admin, body: { formatos: ['diligencia-ivc'] } })).status, 200)
+  d = (await call('GET', '/componentes', { token: admin })).data
+  s = d.subcomponentes.find((x) => x.id === sub.id)
+  assert.deepEqual(s.formatos.sort(), ['acta-general', 'diligencia-ivc'])
+  // visitas: el nombre del establecimiento
+  await aprobar({ 'visitas-establecimiento': true })
+  const subDe = (await call('GET', '/actas/formularios', { token: luis })).data.subcomponentes.find((x) => x.formatos.includes('diligencia-ivc'))
+  const ac = (await call('POST', '/actas', { token: luis, body: { tipo: 'diligencia-ivc', subcomponenteId: subDe.id, ...VISITA } })).data.acta
+  await call('PUT', `/actas/${ac.id}`, { token: luis, body: { datos: { ...ac.datos, establecimiento: 'Panadería La Espiga' } } })
+  const v = (await call('GET', '/visitas', { token: luis })).data.visitas
+  assert.equal(v.find((x) => x.id === ac.visitaId)?.lugar, 'Panadería La Espiga', 'la visita trae el nombre del establecimiento')
+})

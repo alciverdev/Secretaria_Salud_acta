@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { LocateFixed } from 'lucide-react'
-import { NOMBRES_MUNICIPIOS } from '../../shared/municipios.js'
+import { NOMBRES_MUNICIPIOS, municipioCercano } from '../../shared/municipios.js'
+import { useNovedad } from '../lib/novedad.ts'
 import { TIPOS_VISITA, etiqueta } from '../../shared/visitas.js'
 import { api } from '../lib/api.ts'
 import { fechaCorta } from '../lib/evidencias.ts'
@@ -50,6 +51,11 @@ export default function MarcarVisita({
   const [hoy, setHoy] = useState<VisitaHoy[]>([])
   const [elegida, setElegida] = useState<number | null>(null)
   const [aviso, setAviso] = useState('')
+  // «Visita más rápida»: siempre se marca una visita nueva y el municipio sale solo del punto (se puede cambiar en la lista)
+  const rapida = useNovedad('visita-rapida')
+  const [municipioElegido, setMunicipioElegido] = useState(false)
+  const sugerido = rapida && marcado ? municipioCercano(marcado.lat, marcado.lng) : null
+  const municipioVisto = municipioElegido || !rapida ? municipio : municipio || sugerido || ''
 
   // las visitas que ya marcó hoy (si tiene Visitas); si no las puede ver, simplemente no salen
   useEffect(() => {
@@ -68,8 +74,8 @@ export default function MarcarVisita({
     setAviso('')
     if (elegida) return alListo({ visitaId: elegida })
     if (!marcado) return setAviso('Marca el punto: toca «Usar mi ubicación» o toca el mapa.')
-    if (!municipio) return setAviso('Elige el municipio de la visita.')
-    alListo({ visita: { lat: marcado.lat, lng: marcado.lng, precision: marcado.precision, municipio } })
+    if (!municipioVisto) return setAviso('Elige el municipio de la visita.')
+    alListo({ visita: { lat: marcado.lat, lng: marcado.lng, precision: marcado.precision, municipio: municipioVisto } })
   }
 
   return (
@@ -82,7 +88,7 @@ export default function MarcarVisita({
         {alCerrar && <button type="button" onClick={alCerrar} className="min-h-11 shrink-0 px-2 text-sm underline">Cancelar</button>}
       </div>
 
-      {hoy.length > 0 && (
+      {!rapida && hoy.length > 0 && (
         <fieldset className="space-y-2">
           <legend className="text-sm font-semibold">Usar una visita que marcaste hoy</legend>
           <ul className="space-y-2">
@@ -134,9 +140,10 @@ export default function MarcarVisita({
             <span className="text-sm font-medium">Municipio <span className="text-red-700">*</span></span>
             <select
               required
-              value={municipio}
+              value={municipioVisto}
               onChange={(e) => {
                 setMunicipio(e.target.value)
+                setMunicipioElegido(true)
                 setAviso('')
               }}
               className={campo}
@@ -146,6 +153,7 @@ export default function MarcarVisita({
                 <option key={m}>{m}</option>
               ))}
             </select>
+            {rapida && !municipioElegido && sugerido && <span className="mt-1 block text-xs text-slate-600">Puesto según tu ubicación. Si no es, cámbialo aquí.</span>}
           </label>
         </div>
       )}

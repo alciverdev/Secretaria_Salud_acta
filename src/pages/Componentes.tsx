@@ -9,6 +9,8 @@ interface Componente {
   id: number
   nombre: string
   sigla: string
+  /** «Formatos por componente»: los formatos que se le migraron */
+  formatos?: string[]
   activo: boolean
 }
 interface Subcomponente {
@@ -77,11 +79,14 @@ function EnLinea({ valor, etiqueta, max, mayusculas, alGuardar }: { valor: strin
 
 /** «Equipo por subcomponente»: qué formatos usa el subcomponente (salen al crear un acta de ese subcomponente). */
 // «Actas de Salud Ambiental» (ambiental): además el grupo Salud ambiental; el acta general va en todos los subcomponentes
-function Formatos({ s, guardar, ambiental }: { s: Subcomponente; guardar: (formatos: string[]) => Promise<void>; ambiental: boolean }) {
+// «Formatos por componente» (delComponente): solo los formatos que tiene su componente
+function Formatos({ s, guardar, ambiental, delComponente }: { s: Subcomponente; guardar: (formatos: string[]) => Promise<void>; ambiental: boolean; delComponente?: string[] }) {
   const elegidos = s.formatos ?? []
-  const lista = ambiental ? [...FORMULARIOS, ...FORMATOS_AMBIENTAL] : FORMULARIOS
+  const lista = (ambiental ? [...FORMULARIOS, ...FORMATOS_AMBIENTAL] : FORMULARIOS).filter((f) => !delComponente || delComponente.includes(f.id))
+  if (delComponente && !delComponente.length)
+    return <p className="mt-2 rounded-lg bg-white px-3 py-2 text-sm text-slate-600 ring-1 ring-black/5">Este componente todavía no tiene formatos de actas. Usa «Migrar formatos» del componente.</p>
   const grupos = ambiental ? [...GRUPOS, GRUPO_AMBIENTAL] : GRUPOS
-  const fijo = (id: string) => ambiental && id === 'acta-general'
+  const fijo = (id: string) => ambiental && id === 'acta-general' && lista.some((f) => f.id === id)
   const poner = (id: string, si: boolean) => guardar(si ? [...elegidos, id] : elegidos.filter((x) => x !== id))
   return (
     <details className="group/f mt-2 rounded-lg bg-white ring-1 ring-black/5">
@@ -110,6 +115,59 @@ function Formatos({ s, guardar, ambiental }: { s: Subcomponente; guardar: (forma
         ))}
       </div>
     </details>
+  )
+}
+
+/** «Formatos por componente»: qué formatos tiene el componente (sus subcomponentes solo pueden usar estos). */
+function MigrarFormatos({ c, ambiental, guardar }: { c: Componente; ambiental: boolean; guardar: (formatos: string[]) => Promise<void> }) {
+  const [abierto, setAbierto] = useState(false)
+  const [marcados, setMarcados] = useState<string[]>(c.formatos ?? [])
+  const [guardando, setGuardando] = useState(false)
+  const lista = ambiental ? [...FORMULARIOS, ...FORMATOS_AMBIENTAL] : FORMULARIOS
+  const grupos = ambiental ? [...GRUPOS, GRUPO_AMBIENTAL] : GRUPOS
+  const tiene = c.formatos ?? []
+  const listo = async () => {
+    setGuardando(true)
+    try {
+      await guardar(marcados)
+      setAbierto(false)
+    } finally {
+      setGuardando(false)
+    }
+  }
+  return (
+    <div className="basis-full rounded-lg bg-white ring-1 ring-black/5" data-guia="componente-formatos">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <span className="flex-1 text-sm">Formatos del componente · <span className="font-medium">{tiene.length ? `${tiene.length} de ${lista.length}` : 'ninguno'}</span></span>
+        <button type="button" aria-expanded={abierto} onClick={() => { setMarcados(tiene); setAbierto(!abierto) }} className="min-h-11 rounded-lg border border-sky-700 px-4 text-sm font-semibold text-sky-800">Migrar formatos</button>
+      </div>
+      {abierto && (
+        <div className="space-y-3 border-t border-slate-100 p-3">
+          <p className="text-sm text-slate-600">Marca los formatos que tendrá {c.nombre}. Después, cada subcomponente de este componente elige entre ellos.</p>
+          {grupos.map((g) => {
+            const del = lista.filter((f) => f.grupo === g.id)
+            if (!del.length) return null
+            return (
+              <fieldset key={g.id}>
+                <legend className="mb-1 text-xs font-semibold text-slate-600">{g.titulo}</legend>
+                <div className="grid gap-x-4 sm:grid-cols-2">
+                  {del.map((f) => (
+                    <label key={f.id} className="flex min-h-10 items-center gap-2 text-sm">
+                      <input type="checkbox" className="size-4" checked={marcados.includes(f.id)} onChange={(e) => setMarcados(e.target.checked ? [...marcados, f.id] : marcados.filter((x) => x !== f.id))} />
+                      {f.corto}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )
+          })}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={guardando} onClick={listo} className="min-h-11 rounded-lg bg-sky-700 px-5 text-sm font-semibold text-white disabled:opacity-60">{guardando ? 'Guardando…' : `Migrar ${marcados.length} formato${marcados.length === 1 ? '' : 's'}`}</button>
+            <button type="button" onClick={() => setAbierto(false)} className="min-h-11 px-3 text-sm underline">Cancelar</button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -161,7 +219,7 @@ function Subcomponentes({ c, subs, personas, recargar, avisar, comodos, equipo, 
                 )}
                 <button type="button" onClick={() => cambiar(s, { activo: !s.activo }).catch(() => {})} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{s.activo ? 'Desactivar' : 'Activar'}</button>
               </div>
-              {equipo && <Formatos s={s} ambiental={ambiental} guardar={(f) => cambiar(s, { formatos: f })} />}
+              {equipo && <Formatos s={s} ambiental={ambiental} delComponente={c.formatos} guardar={(f) => cambiar(s, { formatos: f })} />}
             </li>
           ))}
         </ul>
@@ -203,19 +261,21 @@ export default function Componentes() {
   const [subs, setSubs] = useState<Subcomponente[] | null>(null)
   const [equipo, setEquipo] = useState(false)
   const [ambiental, setAmbiental] = useState(false)
+  const [porComponente, setPorComponente] = useState(false)
   const [personas, setPersonas] = useState<Persona[]>([])
   const [form, setForm] = useState({ nombre: '', sigla: '' })
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null)
   const [buscar, setBuscar] = useState('')
 
   const cargar = useCallback(() => {
-    api<{ componentes: Componente[]; usuarios: Persona[]; subcomponentes?: Subcomponente[]; equipo?: boolean; ambiental?: boolean }>('/componentes')
+    api<{ componentes: Componente[]; usuarios: Persona[]; subcomponentes?: Subcomponente[]; equipo?: boolean; ambiental?: boolean; porComponente?: boolean }>('/componentes')
       .then((d) => {
         setComponentes(d.componentes)
         setPersonas(d.usuarios)
         setSubs(Array.isArray(d.subcomponentes) ? d.subcomponentes : null)
         setEquipo(Boolean(d.equipo))
         setAmbiental(Boolean(d.ambiental))
+        setPorComponente(Boolean(d.porComponente))
       })
       .catch((e) => setMsg({ ok: false, t: e.message }))
   }, [])
@@ -265,7 +325,9 @@ export default function Componentes() {
   }
 
   const q = sinTildes(buscar.trim())
-  const visibles = comodos && q ? personas.filter((p) => sinTildes(`${p.nombre} ${p.usuario}`).includes(q)) : personas
+  // «Formatos por componente»: los administradores de componente no se asignan aquí (se manejan en Usuarios)
+  const gente = porComponente ? personas.filter((p) => p.rol !== 'admin-componente') : personas
+  const visibles = comodos && q ? gente.filter((p) => sinTildes(`${p.nombre} ${p.usuario}`).includes(q)) : gente
 
   return (
     <div className="space-y-6">
@@ -311,6 +373,7 @@ export default function Componentes() {
                     <button type="button" onClick={() => cambiarSigla(c)} className="min-h-11 text-sm text-sky-800 underline">Cambiar sigla</button>
                   )}
                   <button type="button" onClick={() => cambiar(c, { activo: !c.activo }).catch(() => {})} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{c.activo ? 'Desactivar' : 'Activar'}</button>
+                  {porComponente && <MigrarFormatos c={c} ambiental={ambiental} guardar={(f) => cambiar(c, { formatos: f })} />}
                   {subs && <Subcomponentes c={c} subs={subs} personas={personas} recargar={cargar} avisar={avisar} comodos={comodos} equipo={equipo} ambiental={ambiental} />}
                 </li>
               ))}

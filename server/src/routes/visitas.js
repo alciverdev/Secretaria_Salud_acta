@@ -4,7 +4,7 @@ import { ESTABLECIMIENTOS, TIPOS_VISITA, tiene } from '../../../shared/visitas.j
 import { requireAuth, requireIdentidad, requirePerm } from '../auth.js'
 import { formulario, nombreDe } from '../../../shared/formularios/index.js'
 import { NOMBRES_MUNICIPIOS } from '../../../shared/municipios.js'
-import { actasDeVisita, crearVisita, listarEvidencias, listarUsuarios, listarVisitas, visitaPorId } from '../datos.js'
+import { actasDeVisita, crearVisita, listarActas, listarEvidencias, listarUsuarios, listarVisitas, visitaPorId } from '../datos.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError, hasDevKey, rateLimit } from '../security.js'
 import { alcance, equipoActivo, subsDe } from '../acceso.js'
@@ -72,7 +72,18 @@ router.get('/', h(async (req, res) => {
     tipo: TIPOS_VISITA.some((t) => t.id === req.query.tipo) ? String(req.query.tipo) : undefined,
     desde,
   })
-  res.json({ visitas: quienes && todos ? visitas.filter((x) => x.userId === req.user.id || quienes.has(x.userId)) : visitas, todos, puedeTodos })
+  const lista = quienes && todos ? visitas.filter((x) => x.userId === req.user.id || quienes.has(x.userId)) : visitas
+  // «Visitas con el establecimiento»: el nombre del establecimiento visitado (de las actas hechas en esa visita)
+  if (novedadAprobada(await readContent(), 'visitas-establecimiento') || hasDevKey(req)) {
+    const ids = new Set(lista.map((x) => x.id))
+    const nombres = new Map()
+    for (const a of await listarActas()) if (a.visitaId && ids.has(a.visitaId)) {
+      const n = nombreDe(formulario(a.tipo), a.datos)
+      if (n && !nombres.get(a.visitaId)?.includes(n)) nombres.set(a.visitaId, [...(nombres.get(a.visitaId) ?? []), n])
+    }
+    for (const x of lista) x.lugar = (nombres.get(x.id) ?? []).join(' · ') || null
+  }
+  res.json({ visitas: lista, todos, puedeTodos })
 }))
 
 // «Evidencias de las visitas»: las actas hechas en esa visita y sus fotos (solo las que quien pregunta puede ver)

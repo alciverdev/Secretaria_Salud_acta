@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, MapPinned, Smartphone } from 'lucide-react'
+import { ArrowRight, FilePlus2, MapPinned, Smartphone } from 'lucide-react'
 import { fechaCO } from '../../shared/visitas.js'
 import DescargarApk from '../components/DescargarApk.tsx'
 import type { ItemEscudo } from '../components/LayoutEscudo.tsx'
@@ -37,7 +37,9 @@ export default function InicioEscudo({ accesos, conVisitas }: { accesos: Acceso[
     }
   }, [conVisitas])
 
-  const principal = accesos.find((a) => a.ruta === '/visitas')
+  // «Inicio con Nueva acta»: Visitas ya es solo de consulta (la visita se marca al crear el acta), así que el acceso grande lleva a crear el acta
+  const conActa = useNovedad('inicio-nueva-acta')
+  const principal = accesos.find((a) => a.ruta === (conActa ? '/nueva' : '/visitas'))
   const otros = accesos.filter((a) => a !== principal)
 
   return (
@@ -76,15 +78,19 @@ export default function InicioEscudo({ accesos, conVisitas }: { accesos: Acceso[
           <a href={`#${principal.ruta}`} className="group relative overflow-hidden rounded-3xl bg-escudo-amarillo p-6 text-escudo-noche shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl sm:col-span-2 lg:col-span-1 lg:row-span-2">
             {lineas ? (
               <span aria-hidden className="grid size-14 place-items-center rounded-2xl bg-escudo-noche text-escudo-amarillo">
-                <MapPinned className="size-7" strokeWidth={2} />
+                {conActa ? <FilePlus2 className="size-7" strokeWidth={2} /> : <MapPinned className="size-7" strokeWidth={2} />}
               </span>
             ) : (
-              <span aria-hidden className="text-4xl">📍</span>
+              <span aria-hidden className="text-4xl">{conActa ? '📝' : '📍'}</span>
             )}
-            <h3 className="mt-3 text-2xl font-extrabold">Registrar visita</h3>
-            <p className="mt-1 text-escudo-noche/80">Marca en el mapa dónde estás y qué tipo de visita hiciste. {lineas ? 'Queda con tu nombre, la fecha y la hora.' : 'Queda con tu nombre y la hora de Colombia.'}</p>
+            <h3 className="mt-3 text-2xl font-extrabold">{conActa ? 'Nueva acta' : 'Registrar visita'}</h3>
+            <p className="mt-1 text-escudo-noche/80">
+              {conActa
+                ? 'Elige el formato, marca dónde es la visita y llena el acta. Queda en el mapa con tu nombre, la fecha y la hora.'
+                : `Marca en el mapa dónde estás y qué tipo de visita hiciste. ${lineas ? 'Queda con tu nombre, la fecha y la hora.' : 'Queda con tu nombre y la hora de Colombia.'}`}
+            </p>
             <span className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-escudo-noche px-5 font-bold text-escudo-amarillo">
-              Ir al mapa
+              {conActa ? 'Crear acta' : 'Ir al mapa'}
               {lineas ? <ArrowRight aria-hidden className="size-4 transition group-hover:translate-x-0.5" /> : '→'}
             </span>
           </a>

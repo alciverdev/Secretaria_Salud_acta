@@ -8,6 +8,16 @@ export const TODOS_LOS_FORMATOS = FORMULARIOS.map((f) => f.id)
 export const FORMATOS_AMBIENTAL_IDS = FORMATOS_AMBIENTAL.map((f) => f.id)
 const sinTildes = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 export const formatosValidos = (ambiental = false) => (ambiental ? [...TODOS_LOS_FORMATOS, ...FORMATOS_AMBIENTAL_IDS] : TODOS_LOS_FORMATOS)
+/**
+ * «Formatos por componente»: los formatos que puede usar un componente. Los que el administrador le migró; si todavía no se eligieron,
+ * el de Salud Ambiental (el de documents/) tiene todos y los demás ninguno.
+ */
+export function formatosDelComponente(c, ambiental = false) {
+  const validos = formatosValidos(ambiental)
+  if (Array.isArray(c?.formatos)) return c.formatos.filter((id) => validos.includes(id))
+  return /ambiental/.test(sinTildes(c?.nombre)) ? validos : []
+}
+
 export function formatosDeSub(s, ambiental = false) {
   const validos = formatosValidos(ambiental)
   const nombre = sinTildes(s?.nombre)

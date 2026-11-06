@@ -19,6 +19,8 @@ interface Visita {
   tipo: string
   establecimiento: string | null
   nota: string
+  /** «Visitas con el establecimiento»: el nombre del establecimiento visitado (de sus actas) */
+  lugar?: string | null
   lat: number
   lng: number
   precision: number | null
@@ -294,6 +296,7 @@ export default function Visitas() {
                 const datos = (
                   <>
                     <p className="font-medium">{v.nombre} · {etiqueta(TIPOS_VISITA, v.tipo)}</p>
+                    {v.lugar && <p className="text-sm font-semibold text-slate-800">{v.lugar}</p>}
                     <p className="text-sm text-slate-600">{fechaCO(v.at)}{v.establecimiento ? ` · ${etiqueta(ESTABLECIMIENTOS, v.establecimiento)}` : ''}{mejoras && v.municipio ? ` · ${v.municipio}` : ''}</p>
                     {v.nota && <p className="text-sm">{v.nota}</p>}
                   </>

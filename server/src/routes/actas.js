@@ -7,7 +7,7 @@ import { tiene } from '../../../shared/visitas.js'
 import { requireAuth, requireIdentidad } from '../auth.js'
 import { enviarCorreo } from '../correo.js'
 import { NOMBRES_MUNICIPIOS } from '../../../shared/municipios.js'
-import { actaPorId, borrarBorrador, componentePorId, listarSubcomponentes, crearActa, crearAviso, crearVisita, estaDeBaja, finalizarActa, guardarDatosActa, listarActas, listarEvidencias, listarUsuarios, ponerVisitaActa, registrarEnvio, visitaPorId } from '../datos.js'
+import { actaPorId, borrarBorrador, componentePorId, listarComponentes, listarSubcomponentes, crearActa, crearAviso, crearVisita, estaDeBaja, finalizarActa, guardarDatosActa, listarActas, listarEvidencias, listarUsuarios, ponerVisitaActa, registrarEnvio, visitaPorId } from '../datos.js'
 import { tokenBaja } from './legal.js'
 import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
 import { pdfActa as pdfV2 } from '../pdf/actas.js'
@@ -16,7 +16,7 @@ import { HttpError, hasDevKey, rateLimit } from '../security.js'
 import { readContent } from '../store.js'
 import { firmaDe } from './perfil.js'
 import { alcance, equipoActivo, subsDe, veActa } from '../acceso.js'
-import { formatosDeSub } from '../../../shared/subcomponentes.js'
+import { formatosDeSub, formatosDelComponente } from '../../../shared/subcomponentes.js'
 
 // Actas digitales (novedad «actas-digitales»): llenar los formatos de documents/, finalizarlos con el número SSD-SIGLA-AÑO-# del componente
 // de quien la hace (consecutivo compartido por el componente), exportar el PDF igual al formato oficial y enviarlo por correo
@@ -34,7 +34,11 @@ const veTodasGlobal = async (req) => tiene(req.user, 'actas.todas') && (hasDevKe
 async function misSubcomponentes(req, ambiental = false) {
   const ids = subsDe(req.user)
   const todos = await listarSubcomponentes()
-  return ids.map((id) => todos.find((s) => s.id === id && s.activo)).filter(Boolean).map((s) => ({ id: s.id, nombre: s.nombre, principal: s.id === req.user.subcomponenteId, formatos: formatosDeSub(s, ambiental) }))
+  // «Formatos por componente»: dentro de los formatos que tiene su componente
+  const porComp = hasDevKey(req) || novedadAprobada(await readContent(), 'formatos-por-componente')
+  const comps = porComp ? await listarComponentes() : []
+  const delComp = (s) => (porComp ? formatosDelComponente(comps.find((c) => c.id === s.componenteId), ambiental) : null)
+  return ids.map((id) => todos.find((s) => s.id === id && s.activo)).filter(Boolean).map((s) => ({ id: s.id, nombre: s.nombre, principal: s.id === req.user.subcomponenteId, formatos: formatosDeSub(s, ambiental).filter((f) => !delComp(s) || delComp(s).includes(f)) }))
 }
 const anioCO = () => Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric' }).format(new Date()))
 const nombreV1 = (datos) => datos.nombreComercial || datos.establecimiento || datos.razonSocial || ''

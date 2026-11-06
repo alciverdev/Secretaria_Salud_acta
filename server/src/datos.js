@@ -70,6 +70,8 @@ export function ensureDatosReady() {
     await db.query('ALTER TABLE app_subcomponentes ADD COLUMN IF NOT EXISTS formatos jsonb')
     // administradores de componente: los componentes que administra cada uno (solo se agrega)
     await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS admin_componentes jsonb NOT NULL DEFAULT '[]'")
+    // formatos de cada componente (los que el administrador le migró; null = sin elegir todavía)
+    await db.query('ALTER TABLE app_componentes ADD COLUMN IF NOT EXISTS formatos jsonb')
     // borrado lógico: lo que se borra queda guardado con la fecha y quién lo borró (solo se agrega)
     // historial de todos los movimientos (solo se agrega; nunca se borra)
     await db.query(`CREATE TABLE IF NOT EXISTS app_historial (
@@ -376,7 +378,7 @@ export async function marcarAvisosLeidos(userId) {
 }
 
 // ---------- componentes (Salud Ambiental = SA…) ----------
-const componente = (r) => r && { id: r.id, nombre: r.nombre, sigla: r.sigla, activo: r.activo !== false, creado: new Date(r.creado).toISOString() }
+const componente = (r) => r && { id: r.id, nombre: r.nombre, sigla: r.sigla, activo: r.activo !== false, creado: new Date(r.creado).toISOString(), formatos: Array.isArray(r.formatos) ? r.formatos.map(String) : null }
 
 export async function listarComponentes() {
   const db = await pg()
@@ -411,12 +413,12 @@ export async function crearComponente({ nombre, sigla }) {
 
 export async function actualizarComponente(id, patch) {
   const db = await pg()
-  const campos = Object.entries(patch).filter(([k, v]) => ['nombre', 'sigla', 'activo'].includes(k) && v !== undefined)
+  const campos = Object.entries(patch).filter(([k, v]) => ['nombre', 'sigla', 'activo', 'formatos'].includes(k) && v !== undefined)
   if (!campos.length) return componentePorId(id)
   if (db) {
     try {
       const sets = campos.map(([k], i) => `${k} = $${i + 2}`).join(', ')
-      const { rows } = await db.query(`UPDATE app_componentes SET ${sets} WHERE id = $1 RETURNING *`, [id, ...campos.map(([, v]) => v)])
+      const { rows } = await db.query(`UPDATE app_componentes SET ${sets} WHERE id = $1 RETURNING *`, [id, ...campos.map(([k, v]) => (k === 'formatos' ? JSON.stringify(v) : v))])
       return componente(rows[0])
     } catch (err) {
       if (err.code === '23505') throw new HttpError(409, 'Ya hay un componente con esa sigla.')
