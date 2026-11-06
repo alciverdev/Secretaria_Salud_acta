@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+// Firma de publicación: la llave vive FUERA del proyecto. ACTAS_LLAVE apunta a un .properties con storeFile, storePassword,
+// keyAlias y keyPassword (lo pone scripts/build-movil.mjs). Sin ella, la versión de publicación no se puede construir.
+def llave = new Properties()
+def archivoLlave = System.getenv('ACTAS_LLAVE') ? file(System.getenv('ACTAS_LLAVE')) : null
+if (archivoLlave != null && archivoLlave.exists()) archivoLlave.withInputStream { llave.load(it) }
+
 android {
     namespace = "co.gov.secretariasalud.actas"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -16,8 +22,20 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        publicacion {
+            if (llave.getProperty('storeFile')) {
+                storeFile file(llave.getProperty('storeFile'))
+                storePassword llave.getProperty('storePassword')
+                keyAlias llave.getProperty('keyAlias')
+                keyPassword llave.getProperty('keyPassword')
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig signingConfigs.publicacion
+            debuggable false
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

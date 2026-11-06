@@ -38,3 +38,10 @@ La API del cliente debe aceptar la app: ya vienen permitidos `https://localhost`
 ## Servidor en cualquier lado
 `npm run build && npm start` (o `docker build -t actas . && docker run -p 4000:4000 --env-file .env actas`) sirve la web y la API juntas en el puerto 4000.
 Variables: `DEV_KEY`, `DATABASE_URL` (Postgres), `ALLOWED_ORIGINS`, `DESCARGAS_DIR` (opcional).
+
+## Firma de publicación (desde la 2.8)
+La app se publica SIN depuración y firmada con la llave propia de Civer Soft, que vive FUERA del proyecto:
+`%USERPROFILE%\.civersoft\llaves\actas-salud-release.jks` y su `actas-salud-release.properties` (claves).
+- `node scripts/build-movil.mjs …` la usa sola (o `--llave <ruta del .properties>` / variable `ACTAS_LLAVE`). `--debug` hace la de pruebas.
+- **Guarda una copia de esa carpeta en un lugar seguro.** Si se pierde la llave, ninguna versión nueva se podrá instalar encima de la que tienen las personas (habría que desinstalar e instalar otra vez).
+- Nunca la subas al repositorio.
