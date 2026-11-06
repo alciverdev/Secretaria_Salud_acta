@@ -44,6 +44,8 @@ function describir(m, p, b, ok) {
     ['PUT', /^\/perfil$/, () => ['Mi cuenta', 'Cambió sus datos']],
     ['PUT', /^\/perfil\/firma$/, () => ['Mi cuenta', 'Cargó su firma']],
     ['DELETE', /^\/perfil\/firma$/, () => ['Mi cuenta', 'Borró su firma']],
+    ['PUT', /^\/perfil\/foto$/, () => ['Mi cuenta', 'Cambió su foto de perfil']],
+    ['DELETE', /^\/perfil\/foto$/, () => ['Mi cuenta', 'Volvió a la foto de su validación']],
     ['PUT', /^\/legal\/entidad$/, () => ['Ajustes', 'Cambió los datos de la entidad']],
     ['POST', /^\/legal\/baja$/, () => ['Correo', 'Un correo se dio de baja']],
     ['POST', /^\/mis-datos\/borrado$/, () => ['Mis datos', 'Pidió borrar sus datos personales']],

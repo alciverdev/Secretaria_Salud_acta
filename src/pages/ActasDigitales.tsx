@@ -61,10 +61,13 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
   const [elegido, setElegido] = useState<Formato | null>(null)
   const [subs, setSubs] = useState<MiSub[] | null>(null)
   const [sub, setSub] = useState<MiSub | null>(null)
+  // «Perfil completo»: lo que le falta de Mi firma para poder crear actas
+  const [falta, setFalta] = useState<string[]>([])
   useEffect(() => {
-    api<{ formularios: Formato[]; grupos?: Grupo[]; subcomponentes?: MiSub[] }>('/actas/formularios')
+    api<{ formularios: Formato[]; grupos?: Grupo[]; subcomponentes?: MiSub[]; perfilFalta?: string[] }>('/actas/formularios')
       .then((d) => {
         setFormatos(d.formularios)
+        setFalta(d.perfilFalta ?? [])
         setGrupos(d.grupos ?? [{ id: 'inspeccion', titulo: 'Actas de inspección' }])
         if (d.subcomponentes) {
           setSubs(d.subcomponentes)
@@ -105,6 +108,13 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
         <h3 className="text-lg font-bold">¿Qué documento vas a llenar?</h3>
         {alCerrar && <button type="button" onClick={alCerrar} className="min-h-11 px-2 text-sm underline">Cerrar</button>}
       </div>
+      {falta.length > 0 && (
+        <div role="alert" className="space-y-3 rounded-xl bg-amber-50 p-4 text-amber-950">
+          <p className="font-semibold">Antes de crear actas completa «Mi firma»</p>
+          <p className="text-sm">Falta {falta.join(', ')}. Se ponen solos en las actas que firmes.</p>
+          <a href="#/ajustes" onClick={alCerrar} className="inline-flex min-h-11 items-center rounded-lg bg-sky-700 px-4 font-semibold text-white">Ir a Mi firma</a>
+        </div>
+      )}
       {subs && !subs.length && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Todavía no tienes un subcomponente. Pídele al administrador que te asigne uno en Componentes.</p>}
       {subs && subs.length > 1 && (
         <div role="radiogroup" aria-label="Subcomponente del acta" className="space-y-2">

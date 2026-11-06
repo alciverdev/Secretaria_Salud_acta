@@ -362,3 +362,25 @@ test('Formatos por componente, municipio desde el GPS y visitas con el estableci
   const v = (await call('GET', '/visitas', { token: luis })).data.visitas
   assert.equal(v.find((x) => x.id === ac.visitaId)?.lugar, 'Panadería La Espiga', 'la visita trae el nombre del establecimiento')
 })
+
+test('«Mi firma» obligatoria para crear actas (firma, documento, cargo e institución) y foto de perfil propia', async () => {
+  const pedro = await entrar('pedro', 'pedro-12345')
+  await call('PUT', `/permisos/${(await call('GET', '/usuarios', { token: admin })).data.usuarios.find((u) => u.usuario === 'pedro').id}`, { token: admin, body: { permisos: ['actas.usar', 'visitas.registrar'] } })
+  assert.equal((await call('PUT', '/perfil/foto', { token: pedro, body: { imagen: FIRMA } })).status, 403, 'sin aprobarla no hay foto propia')
+  await aprobar({ 'perfil-completo': true })
+  // sin firma ni cargo: dice qué falta y no deja crear
+  const f = (await call('GET', '/actas/formularios', { token: pedro })).data
+  assert.ok(f.perfilFalta.includes('tu firma') && f.perfilFalta.includes('cargo'))
+  const r = await call('POST', '/actas', { token: pedro, body: { tipo: 'diligencia-ivc', ...VISITA } })
+  assert.equal(r.data.code, 'PERFIL_INCOMPLETO')
+  assert.equal((await call('PUT', '/perfil', { token: pedro, body: { documento: '123', cargo: '', institucion: 'SSD' } })).status, 400, 'el cargo es obligatorio')
+  assert.equal((await call('PUT', '/perfil', { token: pedro, body: { documento: '123', cargo: 'Técnico', institucion: 'SSD' } })).status, 200)
+  assert.deepEqual((await call('GET', '/actas/formularios', { token: pedro })).data.perfilFalta, ['tu firma'])
+  await call('PUT', '/perfil/firma', { token: pedro, body: { imagen: FIRMA } })
+  assert.equal((await call('GET', '/actas/formularios', { token: pedro })).data.perfilFalta, undefined, 'completo')
+  // foto de perfil propia
+  assert.equal((await call('PUT', '/perfil/foto', { token: pedro, body: { imagen: FIRMA } })).status, 200)
+  assert.equal((await call('GET', '/perfil/foto', { token: pedro })).status, 200)
+  assert.equal((await call('DELETE', '/perfil/foto', { token: pedro })).status, 204)
+  assert.equal((await call('GET', '/perfil/foto', { token: pedro })).status, 404)
+})

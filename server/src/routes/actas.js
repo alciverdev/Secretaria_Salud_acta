@@ -14,7 +14,7 @@ import { pdfActa as pdfV2 } from '../pdf/actas.js'
 import { pdfActa as pdfV1 } from '../pdf/v1.js'
 import { HttpError, hasDevKey, rateLimit } from '../security.js'
 import { readContent } from '../store.js'
-import { firmaDe } from './perfil.js'
+import { faltaPerfil, firmaDe, perfilCompletoActivo } from './perfil.js'
 import { alcance, equipoActivo, subsDe, veActa } from '../acceso.js'
 import { formatosDeSub, formatosDelComponente } from '../../../shared/subcomponentes.js'
 
@@ -124,6 +124,9 @@ router.get('/formularios', h(async (req, res) => {
   const formularios = lista.map((f) => ({ id: f.id, titulo: f.titulo, corto: f.corto, familia: f.familia, grupo: f.grupo, orden: f.orden }))
   // «Equipo por subcomponente»: cada quien elige su subcomponente y ve solo sus formatos (el administrador, todos)
   const equipo = v.nueva && !esAdmin(req.user) && (await equipoActivo(req)) ? { subcomponentes: await misSubcomponentes(req, v.ambiental) } : {}
+  // «Perfil completo»: lo que le falta de Mi firma para poder crear actas
+  const falta = v.nueva && (await perfilCompletoActivo(req)) ? await faltaPerfil(req.user) : []
+  if (falta.length) equipo.perfilFalta = falta
   res.json(v.nueva ? { grupos: v.ambiental ? [...V2.GRUPOS, V2.GRUPO_AMBIENTAL] : V2.GRUPOS, formularios, ...equipo } : { formularios })
 }))
 
@@ -160,6 +163,10 @@ router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h
   const v = await version(req)
   const def = v.F.formulario(String(req.body?.tipo ?? ''))
   if (!def || (V2.FORMATOS_AMBIENTAL.includes(def) && !v.ambiental)) throw new HttpError(400, 'Ese formato no existe.')
+  if (v.nueva && (await perfilCompletoActivo(req))) {
+    const falta = await faltaPerfil(req.user)
+    if (falta.length) throw new HttpError(409, `Antes de crear actas completa «Mi firma» en Ajustes: falta ${falta.join(', ')}.`, { code: 'PERFIL_INCOMPLETO' })
+  }
   // «Equipo por subcomponente»: el acta es de uno de sus subcomponentes y el formato tiene que ser de ese subcomponente
   let sub = req.user.subcomponenteId ?? null
   if (v.nueva && !esAdmin(req.user) && (await equipoActivo(req))) {

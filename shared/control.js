@@ -559,6 +559,17 @@ export const NOVEDADES = [
     pasos: [{ ruta: '/inicio', objetivo: 'inicio-acciones', titulo: 'Crea el acta desde aquí', texto: 'Toca «Nueva acta» para elegir el formato y marcar la visita.' }],
   },
   {
+    id: 'perfil-completo',
+    modulo: 'Mi cuenta',
+    titulo: '«Mi firma» obligatoria para crear actas y foto de perfil',
+    desc: 'Para crear actas hay que tener completo «Mi firma»: la firma, el documento de identidad, el cargo y la institución (en Ajustes salen con asterisco). Si falta algo, al tocar «Nueva acta» se dice qué falta y hay un botón para ir a llenarlo. Además, en Ajustes cada persona puede cambiar su foto de perfil (la que se ve en la app); la foto de la validación de identidad se guarda aparte, tal cual, como prueba.',
+    requiere: ['firma-usuario', 'actas-digitales'],
+    pasos: [
+      { ruta: '/ajustes', objetivo: 'mi-firma', titulo: 'Completa Mi firma', texto: 'Firma, documento, cargo e institución son obligatorios para crear actas.' },
+      { ruta: '/ajustes', objetivo: 'foto-perfil', titulo: 'Tu foto de perfil', texto: 'Toca «Cambiar foto» para poner la foto que se ve en la app.' },
+    ],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

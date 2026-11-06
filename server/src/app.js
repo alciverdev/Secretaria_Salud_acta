@@ -38,7 +38,7 @@ app.use(cors(corsOptions))
 // la cédula en PDF y la foto llegan en el cuerpo: solo esas dos rutas aceptan hasta 6 MB; todo lo demás, 100 KB
 const conArchivos = express.json({ limit: '6mb' })
 const normal = express.json({ limit: '100kb' })
-const grande = (req) => (req.method === 'POST' && /^\/api\/(identidad\/(cedula|foto)|evidencias)$/.test(req.path)) || (['PUT', 'POST'].includes(req.method) && /^\/api\/(actas(\/|$)|perfil\/firma$)/.test(req.path))
+const grande = (req) => (req.method === 'POST' && /^\/api\/(identidad\/(cedula|foto)|evidencias)$/.test(req.path)) || (['PUT', 'POST'].includes(req.method) && /^\/api\/(actas(\/|$)|perfil\/(firma|foto)$)/.test(req.path))
 app.use((req, res, next) => (grande(req) ? conArchivos : normal)(req, res, next))
 app.use(pauseGuard) // app en pausa por el proveedor: todo responde 503 salvo el aviso y su control
 
