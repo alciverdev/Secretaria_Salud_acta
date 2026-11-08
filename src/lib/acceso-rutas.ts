@@ -8,6 +8,9 @@ export const visitasVisible = (c: Content, u: Usuario | null) =>
   novedadAprobada(c, 'visitas-mapa') && (puede(u, 'visitas.registrar') || (novedadAprobada(c, 'visitas-ver-equipo') && puede(u, 'visitas.ver')))
 /** El administrador general, o el de componente con «Administradores de componente» aprobada (Usuarios y Permisos de su gente). */
 export const gestiona = (c: Content, u: Usuario | null) => puede(u, 'usuarios.admin') || (novedadAprobada(c, 'admin-componente') && puede(u, 'usuarios.componente'))
+/** «Permisos del administrador de componente»: con la novedad aprobada, el de componente necesita el permiso de esa parte (el general siempre); sin ella, como antes. */
+export const gestionaCon = (c: Content, u: Usuario | null, perm: string) =>
+  puede(u, 'usuarios.admin') || (novedadAprobada(c, 'admin-componente') && (novedadAprobada(c, 'admin-componente-permisos') ? puede(u, perm) : puede(u, 'usuarios.componente')))
 /** «Permiso para usar cada módulo»: con la novedad aprobada, el módulo solo sale a quien tiene su permiso. */
 export const conUso = (c: Content, u: Usuario | null, perm: string) => !novedadAprobada(c, 'permisos-por-modulo') || puede(u, perm)
 
@@ -18,10 +21,10 @@ export const ACCESO: Record<string, { modulo: string; visible?: (c: Content, u: 
   '/nueva': { modulo: 'nueva', visible: (c, u) => conUso(c, u, 'actas.usar') },
   '/actas': { modulo: 'actas', visible: (c, u) => conUso(c, u, 'actas.usar') },
   '/evidencias': { modulo: 'evidencias', visible: (c, u) => novedadAprobada(c, 'evidencias') && conUso(c, u, 'evidencias.usar') },
-  '/usuarios': { modulo: 'usuarios', visible: (c, u) => novedadAprobada(c, 'usuarios-acceso') && gestiona(c, u) },
+  '/usuarios': { modulo: 'usuarios', visible: (c, u) => novedadAprobada(c, 'usuarios-acceso') && gestionaCon(c, u, 'usuarios.componente') },
   '/componentes': { modulo: 'componentes', visible: (c, u) => novedadAprobada(c, 'componentes') && puede(u, 'usuarios.admin') },
-  '/permisos': { modulo: 'permisos', visible: (c, u) => novedadAprobada(c, 'permisos-modulo') && gestiona(c, u) },
-  '/historial': { modulo: 'historial', visible: (c, u) => novedadAprobada(c, 'historial') && gestiona(c, u) },
+  '/permisos': { modulo: 'permisos', visible: (c, u) => novedadAprobada(c, 'permisos-modulo') && gestionaCon(c, u, 'permisos.componente') },
+  '/historial': { modulo: 'historial', visible: (c, u) => novedadAprobada(c, 'historial') && gestionaCon(c, u, 'historial.componente') },
   '/ajustes': { modulo: 'ajustes' },
 }
 

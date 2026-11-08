@@ -26,7 +26,7 @@ export interface TipoEstablecimiento { et: string; filas?: string[][]; cajas?: n
 export interface Formulario {
   id: string
   familia: 'formulario' | 'inspeccion'
-  grupo: 'inspeccion' | 'diligencias' | 'capacitacion' | 'fichas' | 'salud-ambiental'
+  grupo: 'inspeccion' | 'diligencias' | 'capacitacion' | 'fichas' | 'salud-ambiental' | 'toma-muestras'
   orden: number
   archivo: string
   titulo: string
@@ -77,6 +77,8 @@ export const GRUPOS: { id: string; titulo: string }[]
 export function formulario(id: string): Formulario | null
 export const FORMATOS_AMBIENTAL: Formulario[]
 export const GRUPO_AMBIENTAL: { id: string; titulo: string }
+export const FORMATOS_MUESTRAS: Formulario[]
+export const GRUPO_MUESTRAS: { id: string; titulo: string }
 export function calificar(def: Formulario, respuestas?: Record<string, Respuesta>): Calificacion
 export function camposIdentificacion(def: Formulario): Campo[]
 export const IDENTIFICACION: Campo[]

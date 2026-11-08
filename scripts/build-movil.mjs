@@ -1,7 +1,7 @@
 // Construye la app de Android PARA UN CLIENTE, sin importar dónde esté su servidor (Vercel, Hostinger, AWS, un VPS…).
 // La dirección de la API se mete en la app al construirla; el cliente solo recibe el archivo.
 //
-//   node scripts/build-movil.mjs --api https://actas.cliente.com --name "Actas Salud" --id co.gov.cliente.actas [--version 1.2 --code 3]
+//   node scripts/build-movil.mjs --api https://actas.cliente.com --name "Secretaría Salud" --id co.gov.cliente.actas [--version 1.2 --code 3]
 //
 // Deja el APK en server/descargas/<id>.apk (la API lo sirve en /descargas/<id>.apk para bajarlo por internet o ponerlo en un enlace).
 // Es un APK que se instala directo en el celular, de PUBLICACIÓN (sin depuración) y firmado con la llave propia, que vive fuera del
@@ -14,7 +14,7 @@ import path from 'node:path'
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d }
 const api = (arg('api') ?? '').replace(/\/$/, '')
-const name = arg('name', 'Actas Salud')
+const name = arg('name', 'Secretaría Salud')
 const id = arg('id', 'co.gov.secretariasalud.actas')
 const version = arg('version', '1.0')
 const code = arg('code', '1')
@@ -56,8 +56,8 @@ try {
   const out = path.join(root, 'public', 'app')
   fs.mkdirSync(out, { recursive: true })
   for (const f of fs.readdirSync(out)) if (f.endsWith('.apk')) fs.rmSync(path.join(out, f)) // solo la versión actual
-  // sin puntos de más en el nombre (2.2 → v2-2): con «actas-salud-2.2.apk» WhatsApp y el instalador de Android no reconocen el .apk
-  const archivo = `actas-salud-v${String(version).replace(/\./g, '-')}.apk`
+  // sin puntos de más en el nombre (2.2 → v2-2): con «secretaria-salud-2.2.apk» WhatsApp y el instalador de Android no reconocen el .apk
+  const archivo = `secretaria-salud-v${String(version).replace(/\./g, '-')}.apk`
   fs.copyFileSync(apk, path.join(out, archivo))
   // y también en la carpeta de descargas del servidor (como antes, mientras no se apruebe «App publicada junto con la web»)
   const delServidor = path.join(root, 'server', 'descargas')

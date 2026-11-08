@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { api } from '../lib/api.ts'
+import { useNovedad } from '../lib/novedad.ts'
 
 // «Historial»: todos los movimientos en una sola columna, por páginas de 50 (las trae el servidor) y con filtros.
 interface Movimiento { id: number; en: string; nombre: string; rol: string | null; objetivo: string | null; modulo: string; accion: string; detalle: Record<string, unknown>; ip: string | null }
@@ -11,6 +12,8 @@ const cuando = (iso: string) => new Intl.DateTimeFormat('es-CO', { timeZone: 'Am
 const ROL: Record<string, string> = { admin: 'Administrador', 'admin-componente': 'Admin. de componente' }
 
 export default function Historial() {
+  // «Historial: quién lo hizo y a quién»: cada movimiento en dos líneas claras
+  const quienAQuien = useNovedad('historial-quien-a-quien')
   const [f, setF] = useState({ usuario: '', modulo: '', desde: '', hasta: '', q: '' })
   const [q, setQ] = useState('')
   const [pagina, setPagina] = useState(1)
@@ -102,14 +105,25 @@ export default function Historial() {
             </div>
             <p className="font-medium">
               {m.accion}
-              {m.objetivo ? <span className="font-normal text-slate-700"> · {m.objetivo}</span> : null}
+              {m.objetivo && !quienAQuien ? <span className="font-normal text-slate-700"> · {m.objetivo}</span> : null}
             </p>
+            {quienAQuien ? (
+              <div className="space-y-0.5 text-sm text-slate-700">
+                <p>Lo hizo: <strong className="font-semibold">{m.nombre}</strong>{m.rol ? ` (${ROL[m.rol] ?? 'Persona'})` : ''}</p>
+                {m.objetivo ? <p>A quién: <strong className="font-semibold">{m.objetivo}</strong></p> : null}
+                <p className="text-slate-600">
+                  {m.ip ? `IP ${m.ip}` : 'Sin IP'}
+                  {m.detalle?.fallido ? <span className="ml-1 font-semibold text-red-700">· fallido</span> : null}
+                </p>
+              </div>
+            ) : (
             <p className="text-sm text-slate-600">
               {m.nombre}
               {m.rol && ROL[m.rol] ? ` · ${ROL[m.rol]}` : ''}
               {m.ip ? ` · IP ${m.ip}` : ''}
               {m.detalle?.fallido ? <span className="ml-1 font-semibold text-red-700">· fallido</span> : null}
             </p>
+            )}
           </li>
         ))}
       </ol>

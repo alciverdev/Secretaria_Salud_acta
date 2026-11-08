@@ -438,3 +438,226 @@ test('Líder por administradora de componente (con permiso del general) y Eviden
   const carla3 = await entrar('carla', 'carla-12345')
   assert.equal((await call('PUT', `/componentes/usuario/${pedroId}`, { token: carla3, body: { lider: true } })).status, 403)
 })
+
+test('Historial: «A quién» y las dos líneas son de la novedad «historial-quien-a-quien»: sin aprobarla no se guarda; aprobada, sí', async () => {
+  const { NOVEDADES, novedadAprobada } = await import('../shared/control.js')
+  const listaAntes = (await call('GET', '/usuarios', { token: admin })).data.usuarios
+  const pedroAntes = listaAntes.find((x) => x.usuario === 'pedro')
+  await call('PUT', `/permisos/${pedroAntes.id}`, { token: admin, body: { permisos: ['visitas.registrar'] } })
+  await new Promise((ok) => setTimeout(ok, 300))
+  const sin = (await call('GET', '/historial?q=' + encodeURIComponent('Cambió sus permisos'), { token: admin })).data.movimientos
+  assert.ok(!sin.some((m) => m.modulo === 'Permisos' && m.objetivo === pedroAntes.nombre), 'sin la novedad queda como hoy (sin a quién)')
+  await aprobar({ 'historial-quien-a-quien': true })
+  const lista = (await call('GET', '/usuarios', { token: admin })).data.usuarios
+  const pedro = lista.find((x) => x.usuario === 'pedro')
+  assert.equal((await call('PUT', `/permisos/${pedro.id}`, { token: admin, body: { permisos: ['visitas.registrar'] } })).status, 200)
+  await new Promise((ok) => setTimeout(ok, 300)) // se guarda al terminar la respuesta
+  const mov = (await call('GET', '/historial?q=' + encodeURIComponent('Cambió sus permisos'), { token: admin })).data.movimientos
+  const el = mov.find((m) => m.modulo === 'Permisos' && m.objetivo === pedro.nombre)
+  assert.ok(el, 'el movimiento dice a quién (Pedro SA)')
+  assert.equal(el.nombre, 'Administrador')
+  // las novedades están registradas con su guía y sin aprobar no están activas
+  for (const id of ['historial-quien-a-quien', 'componentes-sin-admin', 'lider-opciones-editables', 'admin-componente-permisos']) {
+    assert.ok(NOVEDADES.find((n) => n.id === id)?.pasos?.length, id)
+    assert.equal(novedadAprobada({}, id), false)
+  }
+})
+
+test('«Opciones de la líder editables»: sin aprobarla la líder ve todo su subcomponente; aprobada, solo lo que tenga marcado', async () => {
+  const lista = (await call('GET', '/usuarios', { token: admin })).data.usuarios
+  const idAna = lista.find((x) => x.usuario === 'ana').id
+  assert.equal((await call('PUT', `/permisos/${idAna}`, { token: admin, body: { permisos: ['visitas.registrar'] } })).status, 200)
+  const ids = async () => (await call('GET', '/actas', { token: ana })).data.actas.map((a) => a.id)
+  const antes = await ids()
+  assert.ok(antes.length > 1, 'como líder ve las de su subcomponente (como hoy)')
+  await aprobar({ 'lider-opciones-editables': true })
+  const sinMarcar = await ids()
+  assert.ok(sinMarcar.length < antes.length, 'ser líder ya no basta: falta la casilla «Ver las actas»')
+  assert.equal((await call('PUT', `/permisos/${idAna}`, { token: admin, body: { permisos: ['visitas.registrar', 'actas.todas'] } })).status, 200)
+  assert.deepEqual((await ids()).sort(), [...antes].sort(), 'con la casilla marcada vuelve a ver todo su subcomponente')
+  await aprobar({ 'lider-opciones-editables': false })
+  assert.equal((await call('PUT', `/permisos/${idAna}`, { token: admin, body: { permisos: ['visitas.registrar'] } })).status, 200)
+  assert.deepEqual((await ids()).sort(), [...antes].sort(), 'apagada vuelve a como estaba')
+})
+
+test('«Permisos del administrador de componente»: sin aprobarla tiene todo; aprobada, solo lo que el general le marca; sin escalada', async () => {
+  const lista = async () => (await call('GET', '/usuarios', { token: admin })).data.usuarios
+  const carlaId = (await lista()).find((x) => x.usuario === 'carla').id
+  const pedroId = (await lista()).find((x) => x.usuario === 'pedro').id
+  const sesion = async (t) => (await call('GET', '/session', { token: t })).data.usuario.permisos
+  const carla = await entrar('carla', 'carla-12345')
+  // sin aprobar: como hoy (todo), aunque el general le guarde permisos
+  assert.equal((await call('PUT', `/usuarios/${carlaId}`, { token: admin, body: { permisos: ['actas.borrar'] } })).status, 200)
+  let p = await sesion(carla)
+  assert.ok(['usuarios.componente', 'actas.todas', 'visitas.ver'].every((x) => p.includes(x)) && !p.includes('permisos.componente') && !p.includes('__config'))
+  for (const r of ['/usuarios', '/permisos', '/historial', '/papelera']) assert.equal((await call('GET', r, { token: carla })).status, 200, `sin aprobar ${r}`)
+  // aprobada, pero sin que el general le guarde permisos: sigue con todo (compatibilidad)
+  await aprobar({ 'admin-componente-permisos': true })
+  p = await sesion(carla)
+  assert.ok(['usuarios.componente', 'permisos.componente', 'historial.componente', 'papelera.componente', 'identidad.componente', 'actas.todas'].every((x) => p.includes(x)) && !p.includes('__config'))
+  for (const r of ['/usuarios', '/permisos', '/historial', '/papelera']) assert.equal((await call('GET', r, { token: carla })).status, 200, `compat ${r}`)
+  // el general no puede mandar ids que no existen ni la marca interna
+  assert.equal((await call('PUT', `/usuarios/${carlaId}`, { token: admin, body: { permisos: ['nada.raro'] } })).status, 400)
+  assert.equal((await call('PUT', `/usuarios/${carlaId}`, { token: admin, body: { permisos: ['__config'] } })).status, 400)
+  // el general le deja solo «Usuarios de su componente»
+  const r = await call('PUT', `/usuarios/${carlaId}`, { token: admin, body: { permisos: ['usuarios.componente', 'visitas.registrar'] } })
+  assert.equal(r.status, 200)
+  assert.deepEqual([...r.data.usuario.permisos].sort(), ['usuarios.componente', 'visitas.registrar'], 'la marca interna no se muestra')
+  assert.deepEqual([...(await sesion(carla))].sort(), ['usuarios.componente', 'visitas.registrar'])
+  assert.equal((await call('GET', '/usuarios', { token: carla })).status, 200)
+  for (const x of ['/permisos', '/historial', '/papelera', `/identidad/${pedroId}`]) assert.equal((await call('GET', x, { token: carla })).status, 403, `sin permiso ${x}`)
+  assert.equal((await call('PUT', `/permisos/${pedroId}`, { token: carla, body: { permisos: [] } })).status, 403)
+  // sin «Permisos de su gente» no cambia permisos por Usuarios ni al crear
+  assert.equal((await call('PUT', `/usuarios/${pedroId}`, { token: carla, body: { permisos: ['visitas.registrar'] } })).status, 403)
+  const nuevo = await call('POST', '/usuarios', { token: carla, body: { usuario: 'rosa', nombre: 'Rosa SA', clave: 'rosa-123456', componenteId: (await lista()).find((x) => x.usuario === 'pedro').componenteId, permisos: ['visitas.registrar', 'actas.todas'] } })
+  assert.equal(nuevo.status, 201)
+  assert.deepEqual(nuevo.data.usuario.permisos, ['visitas.registrar'])
+  // sin «Ver todas las actas»: solo lo suyo; con él, lo de sus componentes
+  assert.equal((await call('GET', '/actas', { token: carla })).data.actas.length, 0)
+  await call('PUT', `/usuarios/${carlaId}`, { token: admin, body: { permisos: ['usuarios.componente', 'actas.todas', 'permisos.componente', 'historial.componente', 'papelera.componente'] } })
+  assert.ok((await call('GET', '/actas', { token: carla })).data.actas.length > 1, 've las actas de sus componentes')
+  for (const x of ['/permisos', '/historial', '/papelera']) assert.equal((await call('GET', x, { token: carla })).status, 200, `con permiso ${x}`)
+  assert.equal((await call('PUT', `/permisos/${pedroId}`, { token: carla, body: { permisos: ['visitas.registrar'] } })).status, 200)
+  assert.equal((await call('PUT', `/usuarios/${pedroId}`, { token: carla, body: { permisos: ['visitas.registrar'] } })).status, 200)
+  // escalada imposible: ni a sí misma, ni a otro administrador, ni con permisos de gestión a una persona
+  assert.equal((await call('PUT', `/usuarios/${carlaId}`, { token: carla, body: { permisos: ['historial.componente'] } })).status, 404)
+  assert.equal((await call('PUT', `/permisos/${carlaId}`, { token: carla, body: { permisos: [] } })).status, 404)
+  assert.equal((await call('PUT', `/usuarios/${pedroId}`, { token: carla, body: { permisos: ['usuarios.componente'] } })).status, 400)
+  assert.equal((await call('PUT', `/usuarios/${pedroId}`, { token: ana, body: { permisos: [] } })).status, 403)
+  // identidad: solo con «Revisar la identidad de su gente»
+  await aprobar({ 'identidad-verificacion': true })
+  assert.equal((await call('GET', `/identidad/${pedroId}`, { token: carla })).status, 403)
+  await call('PUT', `/usuarios/${carlaId}`, { token: admin, body: { permisos: ['usuarios.componente', 'identidad.componente'] } })
+  assert.equal((await call('GET', `/identidad/${pedroId}`, { token: carla })).status, 200)
+  await aprobar({ 'identidad-verificacion': false })
+  // el general siempre pasa
+  for (const x of ['/usuarios', '/permisos', '/historial', '/papelera']) assert.equal((await call('GET', x, { token: admin })).status, 200)
+  // apagada la novedad: vuelve a tener todo, como hoy
+  await aprobar({ 'admin-componente-permisos': false })
+  p = await sesion(carla)
+  assert.ok(['usuarios.componente', 'actas.todas', 'visitas.ver'].every((x) => p.includes(x)) && !p.includes('__config') && !p.includes('identidad.componente'))
+  for (const x of ['/permisos', '/historial', '/papelera']) assert.equal((await call('GET', x, { token: carla })).status, 200, `apagada ${x}`)
+})
+
+
+test('«Las firmas nunca quedan solas en una hoja»: la diligencia lleva el bloque de firmas con lo que lo precede y el PDF no cambia sin la novedad', async () => {
+  const { Corte, conFirmasAcompanadas } = await import('../server/src/pdf/comun.js')
+  const { pdfDiligencia } = await import('../server/src/pdf/diligencia.js')
+  const { pdfActa } = await import('../server/src/pdf/actas.js')
+  const { NOVEDADES } = await import('../shared/control.js')
+  const nov = NOVEDADES.find((n) => n.id === 'pdf-firmas-acompanadas')
+  assert.ok(nov, 'la novedad existe')
+  assert.deepEqual(nov.requiere, ['actas-formatos-completos'])
+  assert.ok(!nov.perm, 'sin permiso: la ve quien ve las actas')
+  const def = formulario('diligencia-ivc')
+  const acta = { id: 1, tipo: 'diligencia-ivc', estado: 'finalizada', numero: 'SSD-SA-2026-01', datos: { firmas: {} }, finalizadoEn: '2026-11-05T15:00:00.000Z' }
+  // como hoy: «Responsable del establecimiento» queda solo en la segunda hoja
+  const hoy = new Corte()
+  await pdfDiligencia(acta, def, { continuo: true, corte: hoy })
+  assert.equal(hoy.ultima, 2)
+  assert.ok(hoy.debil(), 'se detecta la hoja final con solo firmas')
+  // con la novedad: la última hoja lleva las dos firmas y contenido de la sección anterior
+  const cortes = []
+  const pdf = await conFirmasAcompanadas((corte) => {
+    cortes.push(corte)
+    return pdfDiligencia(acta, def, { continuo: true, corte })
+  })
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-')
+  const fin = cortes.at(-1)
+  assert.ok(cortes.length > 1 && !fin.debil(), 'la última hoja ya va acompañada')
+  assert.equal(fin.ultima, 2)
+  const enUltima = fin.anclas.filter((a) => a.pag === fin.ultima)
+  assert.ok(enUltima.some((a) => a.clase === 'cuerpo'), 'hay contenido de la sección anterior en la hoja de las firmas')
+  assert.equal(enUltima.filter((a) => a.clase === 'firmas').length, 2, 'las dos firmas van juntas')
+  const sin = await pdfActa(acta, { continuo: true })
+  const con = await pdfActa(acta, { continuo: true, acompanadas: true })
+  assert.equal(paginas(sin), paginas(con))
+  assert.notEqual(sin.length, con.length, 'con la novedad el PDF es otro')
+  // un motivo muy largo del levantamiento ya no se sale de la hoja (hojas con solo «Nombre»)
+  const lev = { id: 2, tipo: 'medida-levantamiento', estado: 'finalizada', numero: 'SSD-SA-2026-02', datos: { motivo: 'Se corrigieron los hallazgos. '.repeat(120), firmas: {} }, finalizadoEn: '2026-11-05T15:00:00.000Z' }
+  const largo = await pdfActa(lev, { acompanadas: true })
+  assert.ok(paginas(largo) <= 3, `levantamiento en ${paginas(largo)} hojas`)
+})
+
+test('«Toma de muestras de alimentos»: sin aprobarla no se ofrece ni se crea; aprobada, sale en Alimentos, se llena, se finaliza y da su PDF', async () => {
+  const { NOVEDADES } = await import('../shared/control.js')
+  const nov = NOVEDADES.find((n) => n.id === 'acta-toma-muestras-alimentos')
+  assert.ok(nov, 'la novedad existe')
+  assert.deepEqual(nov.requiere, ['actas-formatos-completos', 'equipo-subcomponentes'])
+  assert.ok(!nov.perm, 'sin permiso: la ve quien ve las actas')
+  assert.equal(nov.pasos[0].ruta, '/actas')
+  assert.equal(nov.pasos[0].objetivo, 'actas-nueva')
+  const comp = (await call('GET', '/componentes', { token: admin })).data
+  const ali = comp.subcomponentes.find((s) => s.nombre === 'Alimentos')
+  await aprobar({ 'equipo-subcomponentes': true, 'actas-salud-ambiental': true, 'perfil-completo': false, 'acta-toma-muestras-alimentos': false })
+  // sin aprobarla: nada cambia
+  let f = (await call('GET', '/actas/formularios', { token: ana })).data
+  assert.ok(!f.formularios.some((x) => x.id === 'toma-muestras-alimentos'))
+  assert.ok(!f.grupos.some((g) => g.id === 'toma-muestras'))
+  assert.ok(!f.subcomponentes.some((s) => s.formatos.includes('toma-muestras-alimentos')))
+  assert.equal((await call('POST', '/actas', { token: ana, body: { tipo: 'toma-muestras-alimentos', subcomponenteId: ali.id, ...VISITA } })).status, 400)
+  assert.equal((await call('PUT', `/componentes/subcomponentes/${ali.id}`, { token: admin, body: { formatos: ['toma-muestras-alimentos'] } })).status, 400, 'sin aprobarla no existe')
+  // aprobada: sale en el grupo «Toma de muestras» y, por defecto, en Alimentos
+  await aprobar({ 'acta-toma-muestras-alimentos': true })
+  f = (await call('GET', '/actas/formularios', { token: ana })).data
+  assert.ok(f.formularios.some((x) => x.id === 'toma-muestras-alimentos' && x.grupo === 'toma-muestras'))
+  assert.ok(f.grupos.some((g) => g.id === 'toma-muestras' && g.titulo === 'Toma de muestras'))
+  const enAli = f.subcomponentes.find((s) => s.nombre === 'Alimentos')
+  assert.ok(enAli.formatos.includes('toma-muestras-alimentos'), 'Alimentos la tiene por defecto')
+  assert.equal(enAli.formatos.length, 24, 'los 22 de siempre, el acta general y la toma de muestras')
+  const sqp = (await call('GET', '/actas/formularios', { token: luis })).data.subcomponentes.find((s) => s.nombre === 'SQP')
+  assert.ok(!sqp.formatos.includes('toma-muestras-alimentos'), 'los demás subcomponentes no')
+  const deSqp = await call('POST', '/actas', { token: luis, body: { tipo: 'toma-muestras-alimentos', subcomponenteId: sqp.id, ...VISITA } })
+  assert.equal(deSqp.status, 400, `no es de SQP: ${JSON.stringify(deSqp.data)}`)
+  // se crea, se llena, se finaliza y da su PDF
+  const crear = await call('POST', '/actas', { token: ana, body: { tipo: 'toma-muestras-alimentos', subcomponenteId: ali.id, ...VISITA } })
+  assert.equal(crear.status, 201)
+  const acta = crear.data.acta
+  const def = formulario('toma-muestras-alimentos')
+  assert.equal(def.secciones.flatMap((s) => s.campos).find((c) => c.id === 'muestras').filas, 7)
+  const datos = {
+    ...acta.datos, fecha: `${ANIO}-11-05`, hora: '09:30', objeto: 'CONTROL DE CALIDAD', establecimiento: 'Carnicería El Buen Corte', direccion: 'Cra 9 # 5-10', ciudad: 'Valledupar', departamento: 'Cesar', representante: 'Ana Ríos',
+    muestras: [{ orden: '1', unidades: '3', contenido: '500 g', producto: 'Salchicha Zenú', temperatura: '4', envase: 'Bolsa', lote: 'L1', registro: 'RSAA1' }],
+    contramuestraOficial: 'SI', contramuestraInteresado: 'NO', analisis: 'Microbiológico', recibeFecha: `${ANIO}-11-05`, recibeHora: '14:10', recibeTemperatura: '5 °C',
+    firmas: { funcionarios: acta.datos.firmas.funcionarios, establecimiento: [{ nombre: 'Ana Ríos', documento: '49111222', cargo: 'Propietaria', firma: FIRMA }], laboratorio: [{ nombre: 'Marta Pérez', firma: FIRMA }] },
+  }
+  const fin = await call('POST', `/actas/${acta.id}/finalizar`, { token: ana, body: { datos } })
+  assert.equal(fin.status, 200, JSON.stringify(fin.data))
+  const pdf = await call('GET', `/actas/${acta.id}/pdf`, { token: ana })
+  assert.equal(pdf.status, 200)
+  assert.equal(pdf.buf.subarray(0, 5).toString(), '%PDF-')
+  assert.match(pdf.buf.toString('latin1'), /MediaBox \[0 0 792 612\]/)
+  // en Componentes se ve el grupo y se puede dar a otro subcomponente
+  assert.equal((await call('PUT', `/componentes/subcomponentes/${sqp.id}`, { token: admin, body: { formatos: ['toma-muestras-alimentos'] } })).status, 200)
+  // vuelve a apagarse: ya no se ofrece
+  await aprobar({ 'acta-toma-muestras-alimentos': false })
+  assert.ok(!(await call('GET', '/actas/formularios', { token: ana })).data.formularios.some((x) => x.id === 'toma-muestras-alimentos'))
+})
+
+test('«Toma de muestras de alimentos»: los textos largos de la tabla se ajustan en varios renglones y el PDF no los trunca con «…»', async () => {
+  await aprobar({ 'equipo-subcomponentes': true, 'actas-salud-ambiental': true, 'perfil-completo': false, 'acta-toma-muestras-alimentos': true })
+  const comp = (await call('GET', '/componentes', { token: admin })).data
+  const ali = comp.subcomponentes.find((s) => s.nombre === 'Alimentos')
+  const crear = await call('POST', '/actas', { token: ana, body: { tipo: 'toma-muestras-alimentos', subcomponenteId: ali.id, ...VISITA } })
+  assert.equal(crear.status, 201)
+  const acta = crear.data.acta
+  const largo = (i) => ({
+    orden: String(i + 1), unidades: '3', contenido: '450 g', temperatura: '4',
+    producto: 'Galletas de vainilla rellenas de crema 450 g Marca Dulce Sabor',
+    envase: 'Bolsa plástica sellada de polipropileno', lote: `L2026-11-00${80 + i} vence 12/2027`, registro: 'INVIMA RSAA-0001234-2026',
+  })
+  const datos = {
+    ...acta.datos, fecha: `${ANIO}-11-05`, hora: '09:30', objeto: 'CONTROL DE CALIDAD', establecimiento: 'Panadería El Trigal', direccion: 'Cra 9 # 5-10', representante: 'Ana Ríos', ciudad: 'Valledupar', departamento: 'Cesar',
+    muestras: Array.from({ length: 7 }, (_, i) => largo(i)), contramuestraOficial: 'SI', contramuestraInteresado: 'NO', analisis: 'Microbiológico',
+    firmas: { funcionarios: acta.datos.firmas.funcionarios, establecimiento: [{ nombre: 'Ana Ríos', documento: '49111222', cargo: 'Propietaria', firma: FIRMA }], laboratorio: [{ nombre: 'Marta Pérez', firma: FIRMA }] },
+  }
+  const fin = await call('POST', `/actas/${acta.id}/finalizar`, { token: ana, body: { datos } })
+  assert.equal(fin.status, 200, JSON.stringify(fin.data))
+  const pdf = await call('GET', `/actas/${acta.id}/pdf`, { token: ana })
+  assert.equal(pdf.status, 200)
+  assert.equal(pdf.buf.subarray(0, 5).toString(), '%PDF-')
+  if (process.env.MUESTRAS_PDF_OUT) fs.writeFileSync(process.env.MUESTRAS_PDF_OUT, pdf.buf)
+  const texto = pdf.buf.toString('latin1')
+  assert.ok(!texto.includes('…') && !texto.includes('...'), 'no hay texto truncado con puntos suspensivos')
+  await aprobar({ 'acta-toma-muestras-alimentos': false })
+})

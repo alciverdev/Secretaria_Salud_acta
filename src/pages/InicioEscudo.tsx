@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, FilePlus2, MapPinned, Smartphone } from 'lucide-react'
 import { fechaCO } from '../../shared/visitas.js'
+import InicioResumen from './InicioResumen.tsx'
 import DescargarApk from '../components/DescargarApk.tsx'
 import type { ItemEscudo } from '../components/LayoutEscudo.tsx'
 import { api } from '../lib/api.ts'
@@ -19,7 +20,7 @@ const fechaLarga = () => {
 }
 
 /** Inicio con el escudo: saludo, accesos rápidos a lo que la persona tiene y resumen de sus visitas. */
-export default function InicioEscudo({ accesos, conVisitas }: { accesos: Acceso[]; conVisitas: boolean }) {
+function InicioClasico({ accesos, conVisitas }: { accesos: Acceso[]; conVisitas: boolean }) {
   const { usuario } = useSesion()
   const lineas = useNovedad('diseno-ajustes')
   const h = horaCO()
@@ -113,4 +114,11 @@ export default function InicioEscudo({ accesos, conVisitas }: { accesos: Acceso[
       </section>
     </div>
   )
+}
+
+/** Con «Inicio con resumen» aprobada, la tarjeta «Nueva acta» y el resumen de la persona; si no, el inicio de siempre. */
+export default function InicioEscudo(props: { accesos: Acceso[]; conVisitas: boolean }) {
+  const resumen = useNovedad('inicio-dashboard')
+  if (resumen) return <InicioResumen tieneNueva={props.accesos.some((a) => a.ruta === '/nueva')} tieneActas={props.accesos.some((a) => a.ruta === '/actas')} />
+  return <InicioClasico {...props} />
 }

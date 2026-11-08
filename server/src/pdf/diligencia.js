@@ -21,11 +21,19 @@ export function pdfDiligencia(acta, def, opciones = {}) {
     doc.image(LOGOS.gobernacion, 434, 50, { fit: [128, 44], align: 'center', valign: 'center' })
     doc.moveTo(47, 106).lineTo(565, 106).lineWidth(1.2).strokeColor('#000').stroke()
   }
+  const corte = opciones.corte
   let y = 0
   const pagina = () => {
+    const fin = y
     doc.addPage()
     encabezado()
     y = 128
+    corte?.paginaNueva(doc, fin, y)
+  }
+  // «Firmas acompañadas»: inicio de un bloque; si hace falta, salta de hoja aquí
+  const ancla = (clase) => {
+    if (corte?.ancla(doc, y, clase)) pagina()
+    corte?.sinSalto()
   }
   // la primera página ya existe
   encabezado()
@@ -48,6 +56,7 @@ export function pdfDiligencia(acta, def, opciones = {}) {
   // sobre los renglones y, si no cabe, sigue en la página siguiente
   const renglones = (titulo, texto, minimo, extra) => {
     if (y + 27 + 2 * PASO > FIN) pagina()
+    ancla('cuerpo')
     doc.font('Helvetica').fontSize(9).fillColor('#000').text(titulo, L + 10, y, { width: W - 30 })
     if (extra) extra(y)
     let linea = y + 27
@@ -76,11 +85,13 @@ export function pdfDiligencia(acta, def, opciones = {}) {
   // constancia y firmas (juntas en la misma página)
   y -= 24
   if (y + (continuo ? 80 : 370) > 785) pagina()
+  ancla('cuerpo')
   const ff = fechaPartes(acta.finalizadoEn ?? d.fecha)
   const constancia = [['Para constancia se firma por quienes intervinieron en la presente diligencia el día '], [ff.dia, 1], [' del mes de '], [ff.mes, 1], [' de '], [ff.anio, 1], [', de acuerdo a la normatividad sanitaria vigente.']]
   y = parrafoLleno(doc, constancia, L + 10, y, W - 23, { size: 9.5, paso: 23.5 }) + 14
   const bloqueFirmas = (titulo, personas) => {
     if (continuo && y + 140 > 785) pagina()
+    ancla('firmas')
     doc.font('Helvetica').fontSize(9).fillColor('#000').text(titulo, L + 10, y, { lineBreak: false })
     const col = [85, 304]
     const filas = [['Firma', 'firma'], ['Nombre', 'nombre'], ['Documento de identidad', 'documento'], ['Cargo', 'cargo']]
@@ -104,5 +115,6 @@ export function pdfDiligencia(acta, def, opciones = {}) {
   }
   bloqueFirmas('Por la Entidad Territorial', acta.datos?.firmas?.funcionarios ?? [])
   bloqueFirmas('Responsable del establecimiento:', acta.datos?.firmas?.establecimiento ?? [])
+  corte?.cerrar(doc, y)
   return terminar(doc)
 }

@@ -176,14 +176,96 @@ export function partirRenglones(doc, texto, ancho, { size = 9.5, fuente = 'Helve
 }
 
 /**
+ * «Firmas acompañadas»: el generador marca con `ancla` el inicio de cada sección o bloque (clase 'cuerpo' o 'firmas'). Se dibuja una
+ * vez; si la última hoja queda casi vacía (solo firmas, o menos de ~120 pt antes de ellas), `conFirmasAcompanadas` la dibuja otra vez
+ * saltando de hoja en un inicio de bloque de la hoja anterior, para que las firmas viajen con lo que las precede. Los inicios se numeran en orden, así que el mismo número es el mismo bloque en cada pasada.
+ */
+export class Corte {
+  constructor(forzar = []) {
+    this.forzar = new Set(forzar)
+    this.anclas = []
+    this.paginas = new Map() // número de hoja → { top, fin }
+  }
+  /** ¿hay que saltar de hoja aquí? (el que llama hace el salto) */
+  ancla(doc, y, clase = 'cuerpo') {
+    const i = this.anclas.length
+    this.pend = { i, pag: doc.bufferedPageRange().count, y, clase }
+    this.anclas.push(this.pend)
+    return this.forzar.has(i)
+  }
+  /** el bloque que acaba de empezar no tuvo que saltar de hoja: su posición es la registrada */
+  sinSalto() {
+    this.pend = null
+  }
+  /** se llama al abrir una hoja nueva: cierra la anterior en `finAnterior` y fija dónde empieza el contenido de la nueva */
+  paginaNueva(doc, finAnterior, top) {
+    const n = doc.bufferedPageRange().count
+    // el bloque que iba a empezar en la hoja anterior empieza arriba en la nueva
+    if (this.pend) Object.assign(this.pend, { pag: n, y: top })
+    this.pend = null
+    const previa = this.paginas.get(n - 1) ?? {}
+    this.paginas.set(n - 1, { ...previa, fin: finAnterior })
+    this.paginas.set(n, { top })
+  }
+  /** fin del contenido de la última hoja */
+  cerrar(doc, y) {
+    const n = doc.bufferedPageRange().count
+    this.paginas.set(n, { ...(this.paginas.get(n) ?? {}), fin: y })
+    this.ultima = n
+  }
+  topDe(n) {
+    return this.paginas.get(n)?.top ?? Math.min(...this.anclas.filter((a) => a.pag === n).map((a) => a.y))
+  }
+  /** ¿la última hoja quedó casi vacía o con las firmas sin contenido que las acompañe? */
+  debil({ minimo = 120, total = 150 } = {}) {  // minimo: pt de contenido que debe haber antes de las firmas en la última hoja
+    const n = this.ultima
+    if (!n || n < 2) return false
+    const top = this.topDe(n)
+    const fin = this.paginas.get(n)?.fin ?? top
+    const primeraFirma = this.anclas.find((a) => a.pag === n && a.clase === 'firmas')
+    // solo firmas: ningún inicio de otra sección en la hoja, o muy poco contenido antes de las firmas
+    const soloFirmas = this.anclas.filter((a) => a.pag === n).every((a) => a.clase === 'firmas')
+    return fin - top < total || soloFirmas || Boolean(primeraFirma && primeraFirma.y - top < minimo)
+  }
+  /** bloques de la hoja anterior donde se puede saltar de hoja, del más cercano al final al más lejano (con al menos ~120 pt de contenido detrás) */
+  candidatas({ minimo = 120 } = {}) {
+    const n = this.ultima
+    const finPrev = this.paginas.get(n - 1)?.fin
+    const topPrev = this.topDe(n - 1)
+    const lista = this.anclas.filter((a) => a.pag === n - 1 && a.y - topPrev >= 60).reverse()
+    return [...lista.filter((a) => finPrev - a.y >= minimo), ...lista.filter((a) => finPrev - a.y < minimo && finPrev - a.y >= 60)].map((a) => a.i)
+  }
+}
+/**
+ * Dibuja el documento con `generar(corte)`. Si la última hoja queda casi vacía, vuelve a dibujarlo saltando de hoja en un bloque de la
+ * hoja anterior (probando del más cercano al más lejano) hasta que la última hoja vaya acompañada; si ninguno lo logra, deja el primero.
+ */
+export async function conFirmasAcompanadas(generar) {
+  const corte = new Corte()
+  const primero = await generar(corte)
+  if (!corte.debil()) return primero
+  // primero se busca que las firmas lleven ≥ 120 pt de lo anterior; si ningún salto lo logra, vale la sección anterior completa (≥ 40 pt)
+  const intentos = []
+  for (const i of corte.candidatas().slice(0, 6)) {
+    const otro = new Corte([i])
+    const buf = await generar(otro)
+    if (!otro.debil()) return buf
+    intentos.push([otro, buf])
+  }
+  for (const [otro, buf] of intentos) if (!otro.debil({ minimo: 40 })) return buf
+  return primero
+}
+
+/**
  * Una hoja para dibujar: guarda la «y» actual y sabe saltar de página (con su encabezado).
  *   h.celda(x, y, w, h, { fill })     recuadro (con relleno opcional)
  *   h.txt(t, x, y, w, { size, bold, italic, align, color, h, valign })
  *   h.necesita(alto)                  salta de página si no cabe
  */
 export class Hoja {
-  constructor(doc, { L, R, FIN, arriba = 26, encabezado = null, alSaltar = null } = {}) {
+  constructor(doc, { L, R, FIN, arriba = 26, encabezado = null, alSaltar = null, corte = null } = {}) {
     this.doc = doc
+    this.corte = corte
     this.L = L
     this.R = R
     this.W = R - L
@@ -212,16 +294,27 @@ export class Hoja {
     this.doc.moveTo(x1, y1).lineTo(x2, y2).lineWidth(grosor).strokeColor('#000').stroke()
   }
   pagina() {
+    const fin = this.y
     this.doc.addPage()
     this.y = this.arriba
     if (this.encabezado) this.encabezado(this)
     if (this.alSaltar) this.alSaltar(this)
+    this.corte?.paginaNueva(this.doc, fin, this.y)
+  }
+  /** inicio de un bloque (clase 'cuerpo' o 'firmas'): con «firmas acompañadas» puede saltar de hoja aquí */
+  ancla(clase = 'cuerpo') {
+    if (this.corte?.ancla(this.doc, this.y, clase)) this.pagina()
+  }
+  /** fin del documento (para medir la última hoja) */
+  cerrar() {
+    this.corte?.cerrar(this.doc, this.y)
   }
   necesita(h) {
     if (this.y + h > this.FIN) {
       this.pagina()
       return true
     }
+    this.corte?.sinSalto()
     return false
   }
   /** imagen de firma (si es válida) centrada en el recuadro */

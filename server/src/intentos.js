@@ -11,7 +11,7 @@ import { pg } from './store.js'
 
 const FILE = () =>
   process.env.INTENTOS_FILE ||
-  (process.env.DATOS_FILE ? path.join(path.dirname(process.env.DATOS_FILE), 'intentos.json') : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'intentos.json'))
+  (process.env.DATOS_FILE || process.env.STATE_FILE ? path.join(path.dirname(process.env.DATOS_FILE || process.env.STATE_FILE), 'intentos.json') : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'intentos.json'))
 
 const memoria = new Map()
 let tabla = null

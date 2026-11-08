@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
   appId: 'co.gov.secretariasalud.actas',
-  appName: 'Actas Salud',
+  appName: 'Secretaría Salud',
   webDir: 'dist',
   android: { path: 'movil/android' },
   ios: { path: 'movil/ios' },

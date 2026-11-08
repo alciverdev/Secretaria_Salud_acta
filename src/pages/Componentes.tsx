@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from 'react'
 import { ChevronRight, Search } from 'lucide-react'
-import { FORMATOS_AMBIENTAL, FORMULARIOS, GRUPO_AMBIENTAL, GRUPOS } from '../../shared/formularios/index.js'
+import { FORMATOS_AMBIENTAL, FORMATOS_MUESTRAS, FORMULARIOS, GRUPO_AMBIENTAL, GRUPO_MUESTRAS, GRUPOS } from '../../shared/formularios/index.js'
+import Pestanas from '../components/Pestanas.tsx'
 import Paginado from '../components/Paginado.tsx'
 import { api } from '../lib/api.ts'
 import { useNovedad } from '../lib/novedad.ts'
@@ -77,15 +78,24 @@ function EnLinea({ valor, etiqueta, max, mayusculas, alGuardar }: { valor: strin
   )
 }
 
+// «Toma de muestras de alimentos» (novedad acta-toma-muestras-alimentos): con ella aprobada se ofrece el grupo «Toma de muestras»
+const MuestrasContext = createContext(false)
+/** Formatos que se ofrecen: los de siempre y, con cada novedad aprobada, los de Salud Ambiental y los de la toma de muestras. */
+const formatosOfrecidos = (ambiental: boolean, muestras: boolean) => ({
+  lista: [...FORMULARIOS, ...(ambiental ? FORMATOS_AMBIENTAL : []), ...(muestras ? FORMATOS_MUESTRAS : [])],
+  grupos: [...GRUPOS, ...(ambiental ? [GRUPO_AMBIENTAL] : []), ...(muestras ? [GRUPO_MUESTRAS] : [])],
+})
+
 /** «Equipo por subcomponente»: qué formatos usa el subcomponente (salen al crear un acta de ese subcomponente). */
 // «Actas de Salud Ambiental» (ambiental): además el grupo Salud ambiental; el acta general va en todos los subcomponentes
 // «Formatos por componente» (delComponente): solo los formatos que tiene su componente
 function Formatos({ s, guardar, ambiental, delComponente }: { s: Subcomponente; guardar: (formatos: string[]) => Promise<void>; ambiental: boolean; delComponente?: string[] }) {
   const elegidos = s.formatos ?? []
-  const lista = (ambiental ? [...FORMULARIOS, ...FORMATOS_AMBIENTAL] : FORMULARIOS).filter((f) => !delComponente || delComponente.includes(f.id))
+  const ofrecidos = formatosOfrecidos(ambiental, useContext(MuestrasContext))
+  const lista = ofrecidos.lista.filter((f) => !delComponente || delComponente.includes(f.id))
   if (delComponente && !delComponente.length)
     return <p className="mt-2 rounded-lg bg-white px-3 py-2 text-sm text-slate-600 ring-1 ring-black/5">Este componente todavía no tiene formatos de actas. Usa «Migrar formatos» del componente.</p>
-  const grupos = ambiental ? [...GRUPOS, GRUPO_AMBIENTAL] : GRUPOS
+  const grupos = ofrecidos.grupos
   const fijo = (id: string) => ambiental && id === 'acta-general' && lista.some((f) => f.id === id)
   const poner = (id: string, si: boolean) => guardar(si ? [...elegidos, id] : elegidos.filter((x) => x !== id))
   return (
@@ -123,8 +133,7 @@ function MigrarFormatos({ c, ambiental, guardar }: { c: Componente; ambiental: b
   const [abierto, setAbierto] = useState(false)
   const [marcados, setMarcados] = useState<string[]>(c.formatos ?? [])
   const [guardando, setGuardando] = useState(false)
-  const lista = ambiental ? [...FORMULARIOS, ...FORMATOS_AMBIENTAL] : FORMULARIOS
-  const grupos = ambiental ? [...GRUPOS, GRUPO_AMBIENTAL] : GRUPOS
+  const { lista, grupos } = formatosOfrecidos(ambiental, useContext(MuestrasContext))
   const tiene = c.formatos ?? []
   const listo = async () => {
     setGuardando(true)
@@ -172,7 +181,7 @@ function MigrarFormatos({ c, ambiental, guardar }: { c: Componente; ambiental: b
 }
 
 /** Los subcomponentes de un componente (solo ordenan las evidencias y, con «Equipo por subcomponente», las actas). */
-function Subcomponentes({ c, subs, personas, recargar, avisar, comodos, equipo, ambiental }: { c: Componente; subs: Subcomponente[]; personas: Persona[]; recargar: () => void; avisar: (ok: boolean, t: string) => void; comodos: boolean; equipo: boolean; ambiental: boolean }) {
+function Subcomponentes({ c, subs, personas, recargar, avisar, comodos, equipo, ambiental, abierto }: { abierto?: boolean; c: Componente; subs: Subcomponente[]; personas: Persona[]; recargar: () => void; avisar: (ok: boolean, t: string) => void; comodos: boolean; equipo: boolean; ambiental: boolean }) {
   const [nombre, setNombre] = useState('')
   const propios = subs.filter((s) => s.componenteId === c.id)
   const crear = async (e: FormEvent) => {
@@ -241,7 +250,7 @@ function Subcomponentes({ c, subs, personas, recargar, avisar, comodos, equipo, 
       </div>
     )
   return (
-    <details className="group basis-full rounded-lg bg-slate-50">
+    <details open={abierto} className="group basis-full rounded-lg bg-slate-50">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm font-semibold text-slate-700">
         <ChevronRight aria-hidden className="size-4 transition-transform group-open:rotate-90" />
         Subcomponentes · {propios.length}
@@ -257,10 +266,14 @@ export default function Componentes() {
   const comodos = useNovedad('componentes-ajustes')
   // «Cambiar el nombre del componente»
   const conNombre = useNovedad('componentes-cambiar-nombre')
+  const sinAdmin = useNovedad('componentes-sin-admin')
+  // «Componentes en pestañas»: componentes, subcomponentes con sus formatos y personas, cada uno en su pestaña
+  const pest = useNovedad('componentes-pestanas')
   const [componentes, setComponentes] = useState<Componente[]>([])
   const [subs, setSubs] = useState<Subcomponente[] | null>(null)
   const [equipo, setEquipo] = useState(false)
   const [ambiental, setAmbiental] = useState(false)
+  const [muestras, setMuestras] = useState(false)
   const [porComponente, setPorComponente] = useState(false)
   const [personas, setPersonas] = useState<Persona[]>([])
   const [form, setForm] = useState({ nombre: '', sigla: '' })
@@ -268,13 +281,14 @@ export default function Componentes() {
   const [buscar, setBuscar] = useState('')
 
   const cargar = useCallback(() => {
-    api<{ componentes: Componente[]; usuarios: Persona[]; subcomponentes?: Subcomponente[]; equipo?: boolean; ambiental?: boolean; porComponente?: boolean }>('/componentes')
+    api<{ componentes: Componente[]; usuarios: Persona[]; subcomponentes?: Subcomponente[]; equipo?: boolean; ambiental?: boolean; muestras?: boolean; porComponente?: boolean }>('/componentes')
       .then((d) => {
         setComponentes(d.componentes)
         setPersonas(d.usuarios)
         setSubs(Array.isArray(d.subcomponentes) ? d.subcomponentes : null)
         setEquipo(Boolean(d.equipo))
         setAmbiental(Boolean(d.ambiental))
+        setMuestras(Boolean(d.muestras))
         setPorComponente(Boolean(d.porComponente))
       })
       .catch((e) => setMsg({ ok: false, t: e.message }))
@@ -326,17 +340,20 @@ export default function Componentes() {
 
   const q = sinTildes(buscar.trim())
   // «Formatos por componente»: los administradores de componente no se asignan aquí (se manejan en Usuarios)
-  const gente = porComponente ? personas.filter((p) => p.rol !== 'admin-componente') : personas
+  // «Sin administradores en Componentes»: ni el general ni los de componente salen en esta lista
+  const gente = sinAdmin ? personas.filter((p) => p.rol !== 'admin' && p.rol !== 'admin-componente') : porComponente ? personas.filter((p) => p.rol !== 'admin-componente') : personas
   const visibles = comodos && q ? gente.filter((p) => sinTildes(`${p.nombre} ${p.usuario}`).includes(q)) : gente
 
-  return (
-    <div className="space-y-6">
+  const cabecera = (
+    <>
       <div>
         <h2 className="text-xl font-bold sm:text-2xl">Componentes</h2>
         <p className="text-sm text-slate-600">La sigla es la que sale en el número de las actas: SSD-SIGLA-{anio}-01. Cada componente lleva su propio consecutivo.{subs ? (equipo ? ' Las actas son de un subcomponente: cada uno usa sus formatos.' : ' Los subcomponentes solo ordenan las evidencias: no cambian el número del acta.') : ''}</p>
       </div>
       {msg && <p role="status" className={`rounded-lg p-3 text-sm ${msg.ok ? 'bg-green-50 text-green-900' : 'bg-red-50 text-red-800'}`}>{msg.t}</p>}
-
+    </>
+  )
+  const nuevo = (
       <form onSubmit={crear} data-guia="componentes-nuevo" className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
         <label className="block">
           <span className="text-sm font-medium">Nombre del componente</span>
@@ -348,8 +365,9 @@ export default function Componentes() {
         </label>
         <button className="min-h-11 rounded-lg bg-sky-700 px-5 font-medium text-white">Crear</button>
       </form>
-
-      <div data-guia={subs ? 'subcomponentes' : undefined}>
+  )
+  const lista = (
+      <div data-guia={!pest && subs ? 'subcomponentes' : undefined}>
         <Paginado items={componentes} etiqueta="componentes">
           {(pagina) => (
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
@@ -374,14 +392,30 @@ export default function Componentes() {
                   )}
                   <button type="button" onClick={() => cambiar(c, { activo: !c.activo }).catch(() => {})} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{c.activo ? 'Desactivar' : 'Activar'}</button>
                   {porComponente && <MigrarFormatos c={c} ambiental={ambiental} guardar={(f) => cambiar(c, { formatos: f })} />}
-                  {subs && <Subcomponentes c={c} subs={subs} personas={personas} recargar={cargar} avisar={avisar} comodos={comodos} equipo={equipo} ambiental={ambiental} />}
+                  {subs && !pest && <Subcomponentes c={c} subs={subs} personas={personas} recargar={cargar} avisar={avisar} comodos={comodos} equipo={equipo} ambiental={ambiental} />}
                 </li>
               ))}
             </ul>
           )}
         </Paginado>
       </div>
-
+  )
+  const secSubs = (
+    <div data-guia="subcomponentes" className="space-y-3">
+      {!componentes.length && <p className="text-slate-600">Todavía no hay componentes. Créalos en la pestaña «Componentes».</p>}
+      {subs &&
+        componentes.map((c, i) => (
+          <section key={c.id} className={`space-y-2 rounded-xl border border-slate-200 bg-white p-3 ${c.activo ? '' : 'opacity-60'}`}>
+            <h3 className="flex items-center gap-2 font-semibold">
+              <span className="rounded-lg bg-sky-100 px-2 py-0.5 text-sm font-bold text-sky-900">{c.sigla}</span>
+              {c.nombre}
+            </h3>
+            <Subcomponentes c={c} subs={subs} personas={personas} recargar={cargar} avisar={avisar} comodos={comodos} equipo={equipo} ambiental={ambiental} abierto={i === 0} />
+          </section>
+        ))}
+    </div>
+  )
+  const secPersonas = (
       <section data-guia="componentes-personas" className="space-y-2">
         <h3 className="font-semibold">{equipo ? 'Subcomponente principal y de apoyo de cada persona' : subs ? 'A qué componente y subcomponente pertenece cada persona' : 'A qué componente pertenece cada persona'}</h3>
         {comodos && (
@@ -447,6 +481,34 @@ export default function Componentes() {
           )}
         </Paginado>
       </section>
+  )
+
+  if (pest) {
+    return (
+      <MuestrasContext.Provider value={muestras}>
+      <div className="space-y-5">
+        {cabecera}
+        <Pestanas
+          etiqueta="Secciones de Componentes"
+          guia="componentes-pestanas"
+          pestanas={[
+            { id: 'componentes', titulo: 'Componentes', guias: ['componentes-nuevo', 'componente-nombre', 'componente-formatos'], contenido: (<>{nuevo}{lista}</>) },
+            ...(subs ? [{ id: 'subs', titulo: 'Subcomponentes y formatos', guias: ['subcomponentes'], contenido: secSubs }] : []),
+            { id: 'personas', titulo: 'Personas', guias: ['componentes-personas'], contenido: secPersonas },
+          ]}
+        />
+      </div>
+      </MuestrasContext.Provider>
+    )
+  }
+  return (
+    <MuestrasContext.Provider value={muestras}>
+    <div className="space-y-6">
+      {cabecera}
+      {nuevo}
+      {lista}
+      {secPersonas}
     </div>
+    </MuestrasContext.Provider>
   )
 }

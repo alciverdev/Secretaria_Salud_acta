@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { novedadAprobada } from '../../shared/control.js'
-import { permisosOfrecidos } from '../../shared/visitas.js'
+import { permisosGestionOfrecidos, permisosOfrecidos } from '../../shared/visitas.js'
 import { api } from '../lib/api.ts'
 import { useControl } from '../lib/control.tsx'
-import type { Usuario } from '../lib/sesion.tsx'
+import { puede, useSesion, type Usuario } from '../lib/sesion.tsx'
 import RevisionIdentidad, { EstadoIdentidad } from '../components/RevisionIdentidad.tsx'
 import Paginado from '../components/Paginado.tsx'
 import { Plus, Search } from 'lucide-react'
@@ -12,6 +12,9 @@ import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
 import { fechaCO } from '../../shared/visitas.js'
 
 const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
+
+// «Permisos del administrador de componente»: lo que el general le deja ver de todo lo de sus componentes
+const VER_TODO: Record<string, string> = { 'actas.todas': 'Ver todas las actas de sus componentes', 'evidencias.todas': 'Ver todas las evidencias de sus componentes', 'visitas.ver': 'Ver todas las visitas de sus componentes' }
 
 /** Panel del administrador: crear usuarios, permisos, desactivar y poner contraseña nueva. */
 export default function Usuarios() {
@@ -109,6 +112,13 @@ export default function Usuarios() {
   // «Buscadores y nueva pantalla de Usuarios»
   const nueva = useNovedad('buscadores-usuarios')
   const lideresAdmin = useNovedad('lideres-admin-componente')
+  const adminPermisos = useNovedad('admin-componente-permisos')
+  const { usuario: yo } = useSesion()
+  // el botón de revisar identidad: el general siempre; el de componente, con «Revisar la identidad de su gente» si el general se los fue dando
+  const puedeRevisar = general || !adminPermisos || puede(yo, 'identidad.componente')
+  const gestion = permisosGestionOfrecidos(content)
+  const trabajo = aprobados.filter((p) => !VER_TODO[p.id])
+  const verTodo = aprobados.filter((p) => VER_TODO[p.id])
   const [creando, setCreando] = useState(false)
   const [buscar, setBuscar] = useState('')
   const [filtro, setFiltro] = useState<'todas' | 'activas' | 'desactivadas' | 'revision' | 'borrar'>('todas')
@@ -245,7 +255,7 @@ export default function Usuarios() {
                     </div>
                     {u.rol !== 'admin' && (
                       <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end">
-                        {conIdentidad && ['en_revision', 'verificada', 'rechazada'].includes(u.identidad ?? '') && (
+                        {conIdentidad && puedeRevisar && ['en_revision', 'verificada', 'rechazada'].includes(u.identidad ?? '') && (
                           <button type="button" onClick={() => setRevisar(u.id)} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${u.identidad === 'en_revision' ? 'bg-amber-400 text-black' : 'border border-slate-300'}`}>Revisar identidad</button>
                         )}
                         {conBorrado && u.borradoPedido && !u.borradoHecho && (
@@ -256,7 +266,7 @@ export default function Usuarios() {
                       </div>
                     )}
                   </div>
-                  {general && u.rol === 'admin-componente' && lideresAdmin && (
+                  {general && u.rol === 'admin-componente' && lideresAdmin && !adminPermisos && (
                     <label data-guia="puede-lideres" className="mt-2 flex min-h-11 items-center gap-2 text-sm sm:pl-14">
                       <input type="checkbox" className="size-5" checked={u.permisos.includes('lideres.marcar')} onChange={(e) => cambiar(u, { puedeLideres: e.target.checked })} />
                       Puede marcar líderes en sus componentes
@@ -278,6 +288,29 @@ export default function Usuarios() {
                         })}
                       </div>
                     </fieldset>
+                  )}
+                  {general && u.rol === 'admin-componente' && adminPermisos && (
+                    <div data-guia="admin-permisos" className="mt-2 space-y-3 sm:pl-14">
+                      <p className="text-sm font-semibold">Qué puede hacer</p>
+                      {([['Administrar a su gente', gestion], ['Su propio trabajo', trabajo], ['Ver todo lo de sus componentes', verTodo.map((p) => ({ ...p, label: VER_TODO[p.id]! }))]] as const).map(([titulo, lista]) =>
+                        lista.length > 0 && (
+                          <fieldset key={titulo} className="rounded-xl p-3 ring-1 ring-black/5">
+                            <legend className="px-1 text-sm font-medium">{titulo}</legend>
+                            <div className="grid gap-x-6 sm:grid-cols-2">
+                              {lista.map((p) => (
+                                <label key={p.id} className="flex min-h-11 items-start gap-2 py-1.5 text-sm" title={p.desc}>
+                                  <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={u.permisos.includes(p.id)} onChange={(e) => cambiar(u, { permisos: e.target.checked ? [...u.permisos, p.id] : u.permisos.filter((x) => x !== p.id) })} />
+                                  <span>
+                                    <span className="block font-medium">{p.label}</span>
+                                    <span className="block text-xs text-slate-500">{p.desc}</span>
+                                  </span>
+                                </label>
+                              ))}
+                            </div>
+                          </fieldset>
+                        ),
+                      )}
+                    </div>
                   )}
                   {permisos.length > 0 && u.rol !== 'admin' && u.rol !== 'admin-componente' && (
                     <div className="mt-2 flex flex-wrap gap-x-5 pl-14">

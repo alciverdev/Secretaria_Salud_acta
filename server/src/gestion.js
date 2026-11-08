@@ -20,11 +20,18 @@ export async function gestion(req) {
   return null
 }
 
-/** Deja pasar al administrador general o al de componente (req.gestion queda con su alcance). */
-export const requireGestion = (req, res, next) =>
+// «Permisos del administrador de componente»: el general se los da uno por uno (lo decide el Centro, no la clave del desarrollador)
+export const permisosPropiosActivos = async () => novedadAprobada(await readContent(), 'admin-componente-permisos')
+
+/**
+ * Deja pasar al administrador general o al de componente (req.gestion queda con su alcance).
+ * perm: con «Permisos del administrador de componente» aprobada, el de componente necesita ese permiso (el general siempre pasa);
+ * sin ella, como antes: basta ser administrador de componente.
+ */
+export const requireGestion = (perm) => (req, res, next) =>
   gestion(req)
-    .then((g) => {
-      if (!g) return res.status(403).json({ error: 'No tienes permiso para esto.', code: 'NO_PERM' })
+    .then(async (g) => {
+      if (!g || (!g.todo && perm && (await permisosPropiosActivos()) && !tiene(req.user, perm))) return res.status(403).json({ error: 'No tienes permiso para esto.', code: 'NO_PERM' })
       req.gestion = g
       next()
     })

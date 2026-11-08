@@ -27,10 +27,13 @@ export const subsDe = (u) => [...new Set([u?.subcomponenteId, ...(u?.apoyo ?? []
 export async function alcance(req, permTodos, { global = false } = {}) {
   if (tiene(req.user, 'usuarios.admin')) return { todas: true, subs: new Set() }
   // «Administradores de componente»: todo lo de sus componentes (comps)
-  if (esAdminComponente(req.user) && (await adminComponenteActivo(req))) return { todas: false, subs: new Set(), comps: new Set(req.user.adminComponentes ?? []) }
+  // con «Permisos del administrador de componente», solo si tiene el permiso «de todos» de ese módulo (sin ella, siempre: tiene todos)
+  if (esAdminComponente(req.user) && (await adminComponenteActivo(req)) && tiene(req.user, permTodos)) return { todas: false, subs: new Set(), comps: new Set(req.user.adminComponentes ?? []) }
   if (await equipoActivo(req)) {
     const subs = new Set()
-    if (req.user.lider && req.user.subcomponenteId) subs.add(req.user.subcomponenteId)
+    // «Opciones de la líder editables»: ser líder suma su subcomponente principal solo en el módulo cuyo permiso «de todos» tiene marcado
+    const liderEditable = req.user.lider && (hasDevKey(req) || novedadAprobada(await readContent(), 'lider-opciones-editables'))
+    if (req.user.lider && req.user.subcomponenteId && (!liderEditable || tiene(req.user, permTodos))) subs.add(req.user.subcomponenteId)
     if (tiene(req.user, permTodos)) for (const s of subsDe(req.user)) subs.add(s)
     return { todas: false, subs }
   }

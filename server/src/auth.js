@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { permisosDe } from '../../shared/visitas.js'
+import { esAdminComponente, permisosDe } from '../../shared/visitas.js'
 import { actualizarUsuario, crearUsuario, listarUsuarios, usuarioPorId, usuarioPorNombre } from './datos.js'
 import { HttpError } from './security.js'
 import { novedadAprobada } from '../../shared/control.js'
@@ -82,7 +82,8 @@ export function requireAuth(req, res, next) {
     .then((u) => {
       if (!u) return res.status(401).json({ error: 'Tu sesión terminó. Vuelve a entrar.', code: 'NO_SESSION' })
       req.user = u
-      next()
+      // el administrador de componente depende de si «Permisos del administrador de componente» está aprobada: se lee el Centro antes de seguir
+      return (esAdminComponente(u) ? readContent() : Promise.resolve()).then(() => next())
     })
     .catch(next)
 }

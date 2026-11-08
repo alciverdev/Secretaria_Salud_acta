@@ -42,10 +42,12 @@ const conSub = async (req) => hasDevKey(req) || novedadAprobada(await readConten
 const conEquipo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'equipo-subcomponentes')
 // «Actas de Salud Ambiental»: el acta general y la de vivienda transitoria
 const conAmbiental = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'actas-salud-ambiental')
+// «Toma de muestras de alimentos»: el acta del Laboratorio de Salud Pública
+const conMuestras = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'acta-toma-muestras-alimentos')
 // «Formatos por componente»: cada componente usa solo los formatos que se le migraron
 const conPorComponente = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'formatos-por-componente')
 /** Los formatos de un subcomponente, dentro de los de su componente (con la novedad). */
-const formatosSub = (s, comp, ambiental, porComp) => (porComp ? formatosDeSub(s, ambiental).filter((f) => formatosDelComponente(comp, ambiental).includes(f)) : formatosDeSub(s, ambiental))
+const formatosSub = (s, comp, ambiental, porComp, muestras = false) => (porComp ? formatosDeSub(s, ambiental, muestras).filter((f) => formatosDelComponente(comp, ambiental, muestras).includes(f)) : formatosDeSub(s, ambiental, muestras))
 const exigirEquipo = async (req) => {
   if (!(await conEquipo(req))) throw new HttpError(403, 'Esta opción no está disponible.', { code: 'NOVELTY_PENDING' })
 }
@@ -57,11 +59,12 @@ router.get('/', h(async (req, res) => {
   const sub = await conSub(req)
   const equipo = await conEquipo(req)
   const ambiental = equipo && (await conAmbiental(req))
+  const muestras = equipo && (await conMuestras(req))
   const porComp = equipo && (await conPorComponente(req))
   const comps = await listarComponentes()
   const usuarios = (await listarUsuarios()).map((u) => ({ id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol, activo: u.activo, componenteId: u.componenteId, ...(sub ? { subcomponenteId: u.subcomponenteId } : {}), ...(equipo ? { apoyo: u.apoyo, lider: u.lider } : {}) }))
-  const subs = sub ? (await listarSubcomponentes()).map((s) => (equipo ? { ...s, formatos: formatosSub(s, comps.find((c) => c.id === s.componenteId), ambiental, porComp) } : { id: s.id, componenteId: s.componenteId, nombre: s.nombre, activo: s.activo, creado: s.creado })) : null
-  res.json({ componentes: porComp ? comps.map((c) => ({ ...c, formatos: formatosDelComponente(c, ambiental) })) : comps.map(({ formatos: _f, ...c }) => c), usuarios, ...(subs ? { subcomponentes: subs } : {}), ...(equipo ? { equipo: true } : {}), ...(ambiental ? { ambiental: true } : {}), ...(porComp ? { porComponente: true } : {}) })
+  const subs = sub ? (await listarSubcomponentes()).map((s) => (equipo ? { ...s, formatos: formatosSub(s, comps.find((c) => c.id === s.componenteId), ambiental, porComp, muestras) } : { id: s.id, componenteId: s.componenteId, nombre: s.nombre, activo: s.activo, creado: s.creado })) : null
+  res.json({ componentes: porComp ? comps.map((c) => ({ ...c, formatos: formatosDelComponente(c, ambiental, muestras) })) : comps.map(({ formatos: _f, ...c }) => c), usuarios, ...(subs ? { subcomponentes: subs } : {}), ...(equipo ? { equipo: true } : {}), ...(ambiental ? { ambiental: true } : {}), ...(muestras ? { muestras: true } : {}), ...(porComp ? { porComponente: true } : {}) })
 }))
 
 // { nombre } — subcomponente nuevo dentro del componente
@@ -84,16 +87,17 @@ router.put('/subcomponentes/:id', h(async (req, res) => {
   const nombre = b.nombre !== undefined ? String(b.nombre).trim().replace(/\s+/g, ' ') : undefined
   let formatos
   const ambiental = await conAmbiental(req)
+  const muestras = await conMuestras(req)
   if (b.formatos !== undefined) {
     await exigirEquipo(req)
     const porComp = await conPorComponente(req)
-    const permitidos = porComp ? formatosDelComponente(await componentePorId(s.componenteId), ambiental) : formatosValidos(ambiental)
+    const permitidos = porComp ? formatosDelComponente(await componentePorId(s.componenteId), ambiental, muestras) : formatosValidos(ambiental, muestras)
     if (!Array.isArray(b.formatos) || b.formatos.some((f) => !permitidos.includes(f))) throw new HttpError(400, porComp ? 'Ese formato no es de este componente. Migra primero el formato al componente.' : 'Formatos: alguno no existe.')
     formatos = [...new Set(b.formatos)]
   }
   if (nombre !== undefined && (nombre.length < 2 || nombre.length > 80)) throw new HttpError(400, 'Escribe el nombre del subcomponente (2 a 80 caracteres).')
   const n = await actualizarSubcomponente(s.id, { nombre, activo: b.activo, formatos })
-  res.json({ subcomponente: { ...n, formatos: formatosSub(n, await componentePorId(n.componenteId), ambiental, await conPorComponente(req)) } })
+  res.json({ subcomponente: { ...n, formatos: formatosSub(n, await componentePorId(n.componenteId), ambiental, await conPorComponente(req), muestras) } })
 }))
 
 router.post('/', h(async (req, res) => {
@@ -110,7 +114,7 @@ router.put('/:id', h(async (req, res) => {
   let formatos
   if (b.formatos !== undefined) {
     if (!(await conPorComponente(req))) throw new HttpError(403, 'Esta opción no está disponible.', { code: 'NOVELTY_PENDING' })
-    const validos = formatosValidos(await conAmbiental(req))
+    const validos = formatosValidos(await conAmbiental(req), await conMuestras(req))
     if (!Array.isArray(b.formatos) || b.formatos.some((f) => !validos.includes(f))) throw new HttpError(400, 'Formatos: alguno no existe.')
     formatos = [...new Set(b.formatos)]
   }

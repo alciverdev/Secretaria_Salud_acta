@@ -188,7 +188,7 @@ router.get('/mi-foto', h(async (req, res) => {
 }))
 
 // ---------- administrador ----------
-router.get('/:id/archivo/:tipo', requireGestion, h(async (req, res) => {
+router.get('/:id/archivo/:tipo', requireGestion('identidad.componente'), h(async (req, res) => {
   if (!['cedula_pdf', 'foto', 'cara_cedula'].includes(req.params.tipo)) return res.status(404).end()
   // «Administradores de componente»: solo de su gente
   if (!gestiona(req.gestion, await usuarioPorId(Number(req.params.id)))) return res.status(404).end()
@@ -197,7 +197,7 @@ router.get('/:id/archivo/:tipo', requireGestion, h(async (req, res) => {
   res.set('Cache-Control', 'private, no-store').type(a.mime).send(descifrar(a.datos))
 }))
 
-router.get('/:id', requireGestion, h(async (req, res) => {
+router.get('/:id', requireGestion('identidad.componente'), h(async (req, res) => {
   const u = await usuarioPorId(Number(req.params.id))
   exigirGestiona(req.gestion, u)
   const i = u.identidadInfo
@@ -205,7 +205,7 @@ router.get('/:id', requireGestion, h(async (req, res) => {
 }))
 
 // { aprobar: true|false, motivo } — aprobar la identidad o rechazarla (la persona vuelve a cargar la cédula y la foto)
-router.put('/:id/decision', requireGestion, h(async (req, res) => {
+router.put('/:id/decision', requireGestion('identidad.componente'), h(async (req, res) => {
   const u = await usuarioPorId(Number(req.params.id))
   exigirGestiona(req.gestion, u)
   if (!['en_revision', 'verificada', 'foto', 'rechazada'].includes(estadoDe(u))) throw new HttpError(409, 'Esta persona todavía no ha cargado su cédula y su foto.')

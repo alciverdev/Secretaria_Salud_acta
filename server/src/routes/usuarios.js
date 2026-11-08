@@ -1,9 +1,9 @@
 import crypto from 'node:crypto'
 import { Router } from 'express'
-import { PERMISOS, PERMISO_LIDERES, ROL_ADMIN_COMPONENTE } from '../../../shared/visitas.js'
+import { MARCA_CONFIG, PERMISOS, PERMISOS_GESTION, PERMISO_LIDERES, ROL_ADMIN_COMPONENTE, tiene } from '../../../shared/visitas.js'
 import { hashClave, publico, requireAuth, requireIdentidad, USUARIO_OK, validarClave } from '../auth.js'
 import { actualizarUsuario, borrarArchivo, borrarAvisos, crearUsuario, listarComponentes, listarUsuarios, usuarioPorId } from '../datos.js'
-import { adminComponenteActivo, exigirGestiona, gestiona, liderAdminActivo, requireGestion } from '../gestion.js'
+import { adminComponenteActivo, exigirGestiona, gestiona, liderAdminActivo, permisosPropiosActivos, requireGestion } from '../gestion.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError } from '../security.js'
 import { assertLimit } from '../service.js'
@@ -12,7 +12,7 @@ import { assertLimit } from '../service.js'
 const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
 // «Administradores de componente»: el administrador de componente entra, pero solo ve y controla a las personas de sus componentes
-router.use(requireNovedad('usuarios-acceso'), requireModulo('usuarios'), requireAuth, requireIdentidad, requireGestion) // seguridad: quien gestiona personas también valida su identidad (el administrador general no la necesita)
+router.use(requireNovedad('usuarios-acceso'), requireModulo('usuarios'), requireAuth, requireIdentidad, requireGestion('usuarios.componente')) // seguridad: quien gestiona personas también valida su identidad (el administrador general no la necesita)
 
 const nombreOk = (v) => {
   const n = String(v ?? '').trim().replace(/\s+/g, ' ')
@@ -23,6 +23,13 @@ const permisosOk = (v) => {
   if (!Array.isArray(v)) throw new HttpError(400, 'Permisos: formato no válido.')
   for (const p of v) if (!PERMISOS.some((x) => x.id === p)) throw new HttpError(400, `Permiso "${p}" no existe.`)
   return [...new Set(v)]
+}
+
+// «Permisos del administrador de componente»: los que el general le da a un administrador de componente (de trabajo y de gestión); se agrega la marca interna
+const permisosAdminOk = (v) => {
+  if (!Array.isArray(v)) throw new HttpError(400, 'Permisos: formato no válido.')
+  for (const p of v) if (!PERMISOS.some((x) => x.id === p) && !PERMISOS_GESTION.some((x) => x.id === p)) throw new HttpError(400, `Permiso "${p}" no existe.`)
+  return [...new Set([...v, MARCA_CONFIG])]
 }
 
 /** Componentes activos que existen, o los de su alcance (ids válidos). */
@@ -72,8 +79,10 @@ router.post('/', h(async (req, res) => {
   if (!USUARIO_OK.test(usuario)) throw new HttpError(400, 'El usuario lleva de 3 a 40 letras minúsculas, números, punto, guion o guion bajo (sin espacios ni tildes).')
   const nombre = nombreOk(req.body?.nombre)
   const clave = validarClave(req.body?.clave)
-  const permisos = permisosOk(req.body?.permisos ?? ['visitas.registrar'])
   const g = req.gestion
+  // «Permisos del administrador de componente»: sin «Permisos de su gente», la persona nueva entra con el permiso básico
+  const sinPermisos = !g.todo && (await permisosPropiosActivos()) && !tiene(req.user, 'permisos.componente')
+  const permisos = permisosOk(sinPermisos ? ['visitas.registrar'] : (req.body?.permisos ?? ['visitas.registrar']))
   // «Administradores de componente»: el general crea administradores de componente (con sus componentes) y personas en un componente;
   // el de componente, solo personas en uno de sus componentes
   const conRol = await adminComponenteActivo(req)
@@ -114,7 +123,14 @@ router.put('/:id', h(async (req, res) => {
     if (!patch.adminComponentes.includes(u.componenteId)) patch.componenteId = patch.adminComponentes[0]
   }
   if (b.nombre !== undefined) patch.nombre = nombreOk(b.nombre)
-  if (b.permisos !== undefined) patch.permisos = permisosOk(b.permisos)
+  if (b.permisos !== undefined) {
+    if (u.rol === ROL_ADMIN_COMPONENTE && req.gestion.todo && (await permisosPropiosActivos())) patch.permisos = permisosAdminOk(b.permisos)
+    else {
+      // un administrador de componente sin «Permisos de su gente» no cambia permisos por aquí
+      if (!req.gestion.todo && (await permisosPropiosActivos()) && !tiene(req.user, 'permisos.componente')) throw new HttpError(403, 'No tienes permiso para esto.', { code: 'NO_PERM' })
+      patch.permisos = permisosOk(b.permisos)
+    }
+  }
   if (b.activo !== undefined) {
     if (typeof b.activo !== 'boolean') throw new HttpError(400, 'activo debe ser true o false.')
     if (b.activo && !u.activo) await assertLimit('users')

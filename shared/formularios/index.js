@@ -22,6 +22,7 @@ import medidaAplicacion from './medida-aplicacion.js'
 import medidaLevantamiento from './medida-levantamiento.js'
 import actaGeneral from './inspeccion-general.js'
 import viviendaTransitoria from './inspeccion-vivienda.js'
+import tomaMuestrasAlimentos from './toma-muestras-alimentos.js'
 
 const INSPECCIONES = [preparacion, expendio, grandesSuperficies, plazas, ensamble, almacenamiento, expendioCarne, bebidas, viaPublica, almacenamientoTemporal, vehiculosCarne, vehiculosAlimentos].map(
   (d) => ({ ...d, grupo: 'inspeccion' }),
@@ -53,7 +54,10 @@ export const GRUPOS = [
  */
 export const FORMATOS_AMBIENTAL = [actaGeneral, viviendaTransitoria]
 export const GRUPO_AMBIENTAL = { id: 'salud-ambiental', titulo: 'Salud ambiental' }
-export const formulario = (id) => FORMULARIOS.find((f) => f.id === id) ?? FORMATOS_AMBIENTAL.find((f) => f.id === id) ?? null
+/** «Toma de muestras de alimentos» (novedad acta-toma-muestras-alimentos): el acta del Laboratorio de Salud Pública; aparte de los demás y solo con la novedad. */
+export const FORMATOS_MUESTRAS = [tomaMuestrasAlimentos]
+export const GRUPO_MUESTRAS = { id: 'toma-muestras', titulo: 'Toma de muestras' }
+export const formulario = (id) => FORMULARIOS.find((f) => f.id === id) ?? FORMATOS_AMBIENTAL.find((f) => f.id === id) ?? FORMATOS_MUESTRAS.find((f) => f.id === id) ?? null
 export { calificar, camposIdentificacion, IDENTIFICACION }
 
 /** Número del acta: SSD-SIGLA-AÑO-# (el consecutivo con al menos dos cifras). */

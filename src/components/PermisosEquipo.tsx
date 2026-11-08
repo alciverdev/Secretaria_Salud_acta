@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Crown, Lock, UsersRound } from 'lucide-react'
+import { ChevronRight, Crown, Lock, UsersRound } from 'lucide-react'
 import { api } from '../lib/api.ts'
+import { useNovedad } from '../lib/novedad.ts'
 import { puede, useSesion, type Usuario } from '../lib/sesion.tsx'
 
 // «Equipo por subcomponente»: Permisos se ve por subcomponente. A la izquierda los subcomponentes de cada componente; a la derecha
@@ -44,6 +45,24 @@ const GRUPOS: { modulo: string; permisos: [string, string, string][] }[] = [
 ]
 const DE_TODOS = ['actas.todas', 'evidencias.todas', 'visitas.ver']
 
+/** «Plantillas de permisos»: puntos de partida que se aplican con un toque y luego se ajustan casilla por casilla. */
+const PLANTILLAS: { id: string; nombre: string; ayuda: string; permisos: string[] }[] = [
+  { id: 'funcionario', nombre: 'Funcionario', ayuda: 'Hace sus actas, ve sus evidencias y visitas y borra sus borradores.', permisos: ['actas.usar', 'evidencias.usar', 'visitas.registrar', 'actas.borrar'] },
+  { id: 'funcionario-equipo', nombre: 'Funcionario con vista del equipo', ayuda: 'Lo de Funcionario y además ve todo lo de su subcomponente.', permisos: ['actas.usar', 'evidencias.usar', 'visitas.registrar', 'actas.borrar', 'actas.todas', 'evidencias.todas', 'visitas.ver'] },
+  { id: 'consulta', nombre: 'Solo consulta', ayuda: 'Solo mira las actas, evidencias y visitas del subcomponente.', permisos: ['visitas.ver', 'actas.todas', 'evidencias.todas'] },
+]
+const TODOS_LOS_DE_GRUPOS = GRUPOS.flatMap((g) => g.permisos.map(([id]) => id))
+
+/** Resumen corto de lo que puede hacer en cada módulo, en chips. */
+function resumenChips(permisos: string[], ofrecidos: string[], comoLider: boolean) {
+  const nivel = (usar: string, todas: string) => (comoLider || permisos.includes(todas) ? 'todas' : permisos.includes(usar) ? 'suyas' : 'sin acceso')
+  return [
+    ['Actas', nivel('actas.usar', 'actas.todas'), ofrecidos.includes('actas.usar') || ofrecidos.includes('actas.todas')],
+    ['Evidencias', nivel('evidencias.usar', 'evidencias.todas'), ofrecidos.includes('evidencias.usar') || ofrecidos.includes('evidencias.todas')],
+    ['Visitas', nivel('visitas.registrar', 'visitas.ver'), ofrecidos.includes('visitas.registrar') || ofrecidos.includes('visitas.ver')],
+  ].filter(([, , of]) => of) as [string, string, boolean][]
+}
+
 export default function PermisosEquipo({ usuarios, componentes, subcomponentes, ofrecidos, guardarPermisos, cambiarUsuario }: {
   usuarios: PersonaEquipo[]
   componentes: Comp[]
@@ -52,6 +71,10 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
   guardarPermisos: (u: PersonaEquipo, permisos: string[]) => Promise<void>
   cambiarUsuario: (u: PersonaEquipo) => void
 }) {
+  // «Opciones de la líder editables»: las casillas «de todos» de la líder se marcan y desmarcan una por una
+  const editables = useNovedad('lider-opciones-editables')
+  // «Plantillas de permisos»: plantillas arriba, resumen en chips y grupos plegables
+  const plantillas = useNovedad('permisos-plantillas')
   const [subId, setSubId] = useState<number | null>(subcomponentes[0]?.id ?? null)
   const [personaId, setPersonaId] = useState<number | null>(null)
   const [error, setError] = useState('')
@@ -174,7 +197,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
                       ))}
                     </div>
                     {sinLider && <p className="basis-full text-xs text-slate-600">Marcar líderes lo da el administrador general. Pídeselo si lo necesitas.</p>}
-                    <p className="basis-full text-xs text-slate-600">{persona.lider ? 'Como líder ve todas las actas, evidencias y visitas del subcomponente.' : 'Permisos normales: ve lo suyo, salvo lo que marques abajo.'}</p>
+                    <p className="basis-full text-xs text-slate-600">{persona.lider ? (editables ? 'Al marcarla líder se le marcan por defecto las actas, evidencias y visitas del subcomponente; abajo puedes quitar o poner cada una.' : 'Como líder ve todas las actas, evidencias y visitas del subcomponente.') : 'Permisos normales: ve lo suyo, salvo lo que marques abajo.'}</p>
                   </div>
                 ) : (
                   <p className="text-sm text-slate-600">
@@ -185,17 +208,57 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
 
               {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
+              {plantillas && (
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold">Plantillas</p>
+                  <p className="text-xs text-slate-600">Toca una para ponerle esos permisos a {persona.nombre.split(' ')[0]}; después ajusta lo que haga falta.</p>
+                  <div className="flex flex-wrap gap-2">
+                    {PLANTILLAS.map((t) => {
+                      const ids = t.permisos.filter((id) => ofrecidos.includes(id))
+                      if (!ids.length) return null
+                      const aplicar = () => {
+                        const base = persona.permisos.filter((p) => !TODOS_LOS_DE_GRUPOS.includes(p))
+                        const lider = persona.lider && persona.subcomponenteId === sub.id && !editables ? DE_TODOS.filter((p) => ofrecidos.includes(p)) : []
+                        return guardarPermisos(persona, [...new Set([...base, ...ids, ...lider])])
+                      }
+                      return (
+                        <button key={t.id} type="button" disabled={!persona.activo} onClick={aplicar} title={t.ayuda} className="min-h-11 rounded-full border border-sky-700 bg-white px-4 text-sm font-semibold text-sky-800 hover:bg-sky-50 disabled:opacity-50">
+                          {t.nombre}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <ul aria-label={`Resumen de permisos de ${persona.nombre}`} className="flex flex-wrap gap-1.5">
+                    {resumenChips(persona.permisos, ofrecidos, persona.lider && persona.subcomponenteId === sub.id && !editables).map(([modulo, nivel]) => (
+                      <li key={modulo} className={`rounded-full px-3 py-1 text-xs font-semibold ${nivel === 'sin acceso' ? 'bg-slate-100 text-slate-600' : nivel === 'todas' ? 'bg-green-100 text-green-900' : 'bg-sky-100 text-sky-900'}`}>
+                        {modulo} · {nivel}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <div className="space-y-3">
-                {GRUPOS.map((g) => {
+                {GRUPOS.map((g, gi) => {
                   const visibles = g.permisos.filter(([id]) => ofrecidos.includes(id))
                   if (!visibles.length) return null
+                  const marcadas = visibles.filter(([id]) => persona.permisos.includes(id)).length
+                  const Caja = plantillas ? 'details' : 'fieldset'
                   return (
-                    <fieldset key={g.modulo} className="rounded-xl p-3 ring-1 ring-black/5">
-                      <legend className="px-1 text-sm font-semibold">{g.modulo}</legend>
+                    <Caja key={`${persona.id}-${g.modulo}`} {...(plantillas ? { open: gi === 0 } : {})} className="group rounded-xl p-3 ring-1 ring-black/5">
+                      {plantillas ? (
+                        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold">
+                          <ChevronRight aria-hidden className="size-4 transition-transform group-open:rotate-90" />
+                          {g.modulo}
+                          <span className="ml-auto text-xs font-normal text-slate-600">{marcadas} de {visibles.length}</span>
+                        </summary>
+                      ) : (
+                        <legend className="px-1 text-sm font-semibold">{g.modulo}</legend>
+                      )}
                       <div className="grid gap-x-6 sm:grid-cols-2">
                         {visibles.map(([id, nombre, ayuda]) => {
                           // la líder ya ve todo lo de su subcomponente principal
-                          const porLider = persona.lider && persona.subcomponenteId === sub.id && DE_TODOS.includes(id)
+                          const porLider = !editables && persona.lider && persona.subcomponenteId === sub.id && DE_TODOS.includes(id)
                           return (
                           <label key={id} className="flex min-h-12 items-start gap-3 py-2">
                             <input
@@ -213,7 +276,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
                           )
                         })}
                       </div>
-                    </fieldset>
+                    </Caja>
                   )
                 })}
               </div>

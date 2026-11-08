@@ -33,3 +33,5 @@ documents/
 .env*
 server/descargas/
 public/modelos/
+
+graphify-out/

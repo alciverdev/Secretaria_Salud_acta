@@ -20,7 +20,7 @@ export function pdfCapacitacion(acta, def, opciones = {}) {
     h.txt(def.titulo, 240, 89, 349, { size: 10, bold: true, align: 'center' })
     h.y = 134
   }
-  const h = new Hoja(doc, { L: 85, R: 539, FIN: 868, arriba: 134, encabezado })
+  const h = new Hoja(doc, { L: 85, R: 539, FIN: 868, arriba: 134, encabezado, corte: opciones.corte })
   encabezado(h)
   const { L, R, W } = h
   const F = 9.6 // el formato usa Verdana 8,9 (más ancha): Helvetica 9,6 ocupa casi lo mismo
@@ -74,6 +74,7 @@ export function pdfCapacitacion(acta, def, opciones = {}) {
   h.y += 16
 
   // intervinientes
+  h.ancla()
   titulo('INTERVINIENTES:')
   h.y += 9
   const cols = [['nombre', 'NOMBRE Y APELLIDO', L, 186], ['institucion', 'INSTITUCION O ENTIDAD', L + 186, 145], ['cargo', 'CARGO', L + 331, W - 331]]
@@ -95,6 +96,7 @@ export function pdfCapacitacion(acta, def, opciones = {}) {
   h.y += 16
 
   // objetivo, asistencia y total (un solo cuadro)
+  h.ancla()
   titulo('OBJETIVO:')
   h.y += 9
   const inicio = h.y
@@ -125,6 +127,7 @@ export function pdfCapacitacion(acta, def, opciones = {}) {
   h.y += 16
 
   // temas tratados y desarrollo (renglones con borde, como el cuadro del formato)
+  h.ancla()
   titulo('TEMAS TRATADOS:')
   h.y += 9
   const renglonConBorde = (t, { bold = false } = {}) => {
@@ -169,12 +172,14 @@ export function pdfCapacitacion(acta, def, opciones = {}) {
   if (!parrafos.length) h.y += 30
   cerrarCuadro()
   // intervenciones
+  h.ancla()
   renglonConBorde('INTERVENCIONES:', { bold: true })
   const intervenciones = lista(d.intervenciones)
   for (let i = 0; i < Math.max(continuo ? 1 : 4, intervenciones.length); i++) renglonConBorde(intervenciones[i]?.texto ?? '')
   h.y += 26
 
   // anexos y constancia
+  h.ancla()
   h.necesita(80)
   titulo('ANEXOS:')
   h.y += 9
@@ -192,6 +197,7 @@ export function pdfCapacitacion(acta, def, opciones = {}) {
   const nF = continuo ? Math.max(1, funcionarios.length) : Math.max(5, funcionarios.length)
   for (let i = 0; i < nF; i++) {
     const p = funcionarios[i] ?? {}
+    h.ancla('firmas')
     // el título nunca queda solo al final de la hoja: va con al menos su primer renglón
     if (h.y + 11 + ROW > h.FIN) h.pagina()
     titulo('FUNCIONARIO SECRETARIA SALUD DPTAL:')
@@ -209,5 +215,6 @@ export function pdfCapacitacion(acta, def, opciones = {}) {
     }
     h.y += 12
   }
+  h.cerrar()
   return terminar(doc)
 }

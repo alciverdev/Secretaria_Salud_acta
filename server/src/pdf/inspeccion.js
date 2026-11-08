@@ -16,7 +16,7 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   const cal = calificar(def, r)
   const ALTO_HOJA = def.alto ?? 936
   const doc = nuevoDoc([612, ALTO_HOJA])
-  const h = new Hoja(doc, { L: 28, R: 584, FIN: ALTO_HOJA - 31, arriba: 26 })
+  const h = new Hoja(doc, { L: 28, R: 584, FIN: ALTO_HOJA - 31, arriba: 26, corte: opciones.corte })
   // «Actas de Salud Ambiental»: la escala del formato (C / CP / NC y CR); por dentro se guarda A / AR / I
   const [eA, eAR, eI] = def.escala ?? ['A', 'AR', 'I']
   const eC = def.escala ? 'CR' : 'C'
@@ -377,6 +377,7 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   const conceptos = def.conceptos ?? ['FAVORABLE', 'FAVORABLE CON REQUERIMIENTOS', 'DESFAVORABLE']
   const niveles = def.niveles ?? NIVELES
   const altoC = conceptos.length * 20
+  h.ancla()
   necesita(altoC + 34)
   barra(def.conceptoTitulo ?? 'II. CONCEPTO SANITARIO', 15)
   celda(L, h.y, 100, 14)
@@ -401,6 +402,7 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   h.y += altoC + 2
 
   // ---- III. muestras ----
+  h.ancla()
   necesita(46)
   barra(def.muestrasTitulo ?? 'III. RELACIÓN DE LAS MUESTRAS TOMADAS EN EL ESTABLECIMIENTO', 15)
   for (const [et, k] of [[def.muestrasEtiqueta ?? 'NÚMERO TOTAL DE MUESTRAS TOMADAS', 'muestrasTotal'], ['NÚMERO DEL ACTA DE TOMA DE MUESTRAS', 'muestrasActa']]) {
@@ -416,8 +418,10 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   const req = [def.requerimientoFijo ?? REQUERIMIENTO_FIJO, limpio(d.requerimientos ?? '').trim()].filter(Boolean).join('\n')
   const hReq = h.alto(req, W - 8, { size: 8 }) + 8
   // el formato pasa aquí a una hoja nueva; sin espacios vacíos, sigue en la misma si cabe
-  if (continuo) necesita(15 + Math.min(hReq, 600))
-  else h.pagina()
+  if (continuo) {
+    h.ancla()
+    necesita(15 + Math.min(hReq, 600))
+  } else h.pagina()
   barra('IV. REQUERIMIENTOS SANITARIOS', 15)
   celda(L, h.y, W, hReq)
   txt(req, L + 4, h.y + 4, W - 8, { size: 8 })
@@ -428,10 +432,12 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   // tres renglones de 27 pt como en el formato (o más si el texto es largo); sin espacios vacíos, solo los que hacen falta
   const renglonesObs = (texto) => Math.max(continuo ? 1 : 3, Math.ceil((h.alto(limpio(texto ?? '').trim(), W - 10, { size: 8 }) + 10) / ALTO))
   const observaciones = (titulo) => {
+    h.ancla()
     if (continuo) necesita(15 + 14 + renglonesObs(d.observacionesAutoridad) * ALTO)
     barra(titulo, 15)
     const [obsAut, obsEst] = def.observaciones ?? ['Por parte de la autoridad sanitaria:', 'Por parte del establecimiento:']
     const obs = (titulo, texto) => {
+      h.ancla()
       const n = renglonesObs(texto)
       if (continuo) necesita(14 + n * ALTO)
       celda(L, h.y, W, 14, { fill: GRIS })
@@ -448,6 +454,7 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   if (def.observacionesPrimero) observaciones('V. OBSERVACIONES')
 
   // ---- V. medida sanitaria (VI en Salud Ambiental, con sus tipos) ----
+  h.ancla()
   if (continuo) necesita(31)
   barra(def.medidaTitulo ?? 'V. APLICACIÓN DE MEDIDA SANITARIA DE SEGURIDAD', 15)
   celda(L, h.y, 30, 16)
@@ -486,6 +493,7 @@ export function pdfInspeccion(acta, def, opciones = {}) {
 
   // ---- plazo para cumplir los hallazgos (actas de Salud Ambiental) ----
   if (def.plazoTitulo) {
+    h.ancla()
     necesita(15 + 3 * 13)
     barra(def.plazoTitulo, 15)
     for (const [et, valor] of [['DÍAS HÁBILES PLAZO', v('plazoDias')], ['FECHA INICIO PLAZO', fechaPartes(d.plazoInicio).corta], ['FECHA LÍMITE DE PLAZO', fechaPartes(d.plazoFin).corta]]) {
@@ -501,6 +509,7 @@ export function pdfInspeccion(acta, def, opciones = {}) {
 
   // ---- VII. notificación ----
   // la constancia y cada grupo de firmas no se parten; sin espacios vacíos ya no tienen que ir todos juntos en una hoja
+  h.ancla()
   necesita(continuo ? 105 : 330)
   barra(def.notificacionTitulo ?? 'VII. NOTIFICACION DEL ACTA', 15)
   const fn = fechaPartes(acta.finalizadoEn ?? d.fecha)
@@ -517,6 +526,7 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   h.y = yP + 9.6 + 9
   celda(L, inicio, W, h.y - inicio)
   const firmas = (titulo, personas, conInstitucion) => {
+    h.ancla('firmas')
     if (continuo) necesita(14 + 30 + 23 * (conInstitucion ? 4 : 3))
     celda(L, h.y, W, 14, { fill: GRIS })
     txt(titulo, L + 3, h.y + 3.5, W - 6, { size: 7.5, bold: true })
@@ -540,6 +550,7 @@ export function pdfInspeccion(acta, def, opciones = {}) {
   firmas('POR PARTE DE LOS FUNCIONARIOS QUE REALIZAN LA VISITA', d.firmas?.funcionarios ?? [], true)
   firmas(def.firmasEstablecimiento?.titulo ?? 'POR PARTE DEL ESTABLECIMIENTO', d.firmas?.establecimiento ?? [], Boolean(def.firmasEstablecimiento?.institucion))
 
+  h.cerrar()
   // número de página abajo a la derecha, como en el formato
   numerarPaginas(doc, R - 100, ALTO_HOJA - 20)
   return terminar(doc)

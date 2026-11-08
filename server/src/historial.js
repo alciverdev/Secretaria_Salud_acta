@@ -1,3 +1,5 @@
+import { novedadAprobada } from '../../shared/control.js'
+import { readContent } from './store.js'
 import { agregarHistorial, actaCualquiera, usuarioPorId, usuarioPorNombre } from './datos.js'
 
 // Historial: TODO lo que se hace en la app queda registrado (quién, cuándo, qué, sobre qué o quién, desde qué IP). Se registra
@@ -91,7 +93,7 @@ export function registrarMovimientos(req, res, next) {
         if (Date.now() - t < 600000) return
         ultimoGuardado.set(k, Date.now())
       }
-      void guardar(req, d, body, ok).catch((err) => console.error('historial', err?.message))
+      void guardar(req, p, d, body, ok).catch((err) => console.error('historial', err?.message))
     } catch (err) {
       console.error('historial', err?.message)
     }
@@ -99,27 +101,29 @@ export function registrarMovimientos(req, res, next) {
   next()
 }
 
-async function guardar(req, { id, quePaso }, body, ok) {
+async function guardar(req, rutaCapturada, { id, quePaso }, body, ok) {
+  // «Historial: quién lo hizo y a quién»: con la novedad, la ruta capturada al inicio (para saber sobre quién fue); sin ella, como antes
+  const ruta = novedadAprobada(await readContent(), 'historial-quien-a-quien') ? rutaCapturada : req.path
   const u = req.user ?? null
   const [modulo, accion] = quePaso
   // sobre quién o qué: la persona (usuarios, permisos, identidad, componente de la persona) o el acta
   let objetivo = null
   let objetivoComponente = null
-  if (id && /^\/(usuarios|permisos|identidad|componentes\/usuario)\//.test(req.path)) {
+  if (id && /^\/(usuarios|permisos|identidad|componentes\/usuario)\//.test(ruta)) {
     const o = await usuarioPorId(id)
     if (o) [objetivo, objetivoComponente] = [o.nombre, o.componenteId ?? null]
-  } else if (id && /^\/(actas|papelera\/actas)\//.test(req.path)) {
+  } else if (id && /^\/(actas|papelera\/actas)\//.test(ruta)) {
     const a = await actaCualquiera(id)
     if (a) [objetivo, objetivoComponente] = [a.numero ?? `Borrador #${a.id}`, a.componenteId ?? null]
   }
   // intento de entrada fallido: solo se nombra a la persona si ese usuario existe (si alguien escribió su clave en el campo del usuario, no se guarda)
   let quien = u
-  if (!ok && req.path === '/session') {
+  if (!ok && ruta === '/session') {
     const o = body.usuario ? await usuarioPorNombre(String(body.usuario).trim().toLowerCase()) : null
     if (o) [quien, objetivo, objetivoComponente] = [null, o.nombre, o.componenteId ?? null]
     else objetivo = 'Un usuario que no existe'
   }
-  if (req.path === '/usuarios' && req.method === 'POST') [objetivo, objetivoComponente] = [body.nombre ?? null, body.componenteId ?? body.adminComponentes?.[0] ?? u?.adminComponentes?.[0] ?? null]
+  if (ruta === '/usuarios' && req.method === 'POST') [objetivo, objetivoComponente] = [body.nombre ?? null, body.componenteId ?? body.adminComponentes?.[0] ?? u?.adminComponentes?.[0] ?? null]
   await agregarHistorial({
     userId: quien?.id ?? null,
     nombre: quien?.nombre ?? 'Sin sesión',
@@ -130,9 +134,9 @@ async function guardar(req, { id, quePaso }, body, ok) {
     modulo,
     accion,
     // en un intento de entrada fallido no se guarda lo que se escribió como usuario (pudo ser la contraseña)
-    detalle: { ...resumen(!ok && req.path === '/session' ? { ...body, usuario: undefined } : body), ...(ok ? {} : { fallido: true }) },
+    detalle: { ...resumen(!ok && ruta === '/session' ? { ...body, usuario: undefined } : body), ...(ok ? {} : { fallido: true }) },
     metodo: req.method,
-    ruta: req.path,
+    ruta,
     ip: String(req.ip ?? '').slice(0, 60),
   })
 }

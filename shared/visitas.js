@@ -52,11 +52,41 @@ export const esAdminComponente = (u) => u?.rol === ROL_ADMIN_COMPONENTE
 export const PERMISOS_ADMIN_COMPONENTE = ['usuarios.componente', ...PERMISOS.map((p) => p.id)]
 /** «Líderes por administrador de componente»: el administrador general le da a un administrador de componente el permiso de marcar líderes. */
 export const PERMISO_LIDERES = 'lideres.marcar'
-export const permisosDe = (u) =>
-  u?.rol === 'admin' ? PERMISOS_ADMIN : esAdminComponente(u) ? [...PERMISOS_ADMIN_COMPONENTE, ...((u.permisos ?? []).includes(PERMISO_LIDERES) ? [PERMISO_LIDERES] : [])] : (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p))
+/**
+ * «Permisos del administrador de componente»: lo que el administrador general le puede dar a un administrador de componente para manejar a su gente.
+ * `novedad`: solo se ofrece si está aprobada (si es una lista, todas deben estarlo).
+ */
+export const PERMISOS_GESTION = [
+  { id: 'usuarios.componente', label: 'Usuarios de su componente', desc: 'Ver a su gente, crear personas, ponerles contraseña nueva, activarlas o desactivarlas y borrar sus datos personales.', novedad: 'admin-componente' },
+  { id: 'identidad.componente', label: 'Revisar la identidad de su gente', desc: 'Ver la cédula y la foto de su gente y aprobar o rechazar su validación de identidad.', novedad: ['admin-componente', 'identidad-verificacion'] },
+  { id: 'permisos.componente', label: 'Permisos de su gente', desc: 'Entrar al módulo Permisos y decidir qué puede hacer cada persona de sus componentes.', novedad: ['admin-componente', 'permisos-modulo'] },
+  { id: PERMISO_LIDERES, label: 'Marcar líderes', desc: 'Poner o quitar el líder de un subcomponente entre la gente de sus componentes.', novedad: 'lideres-admin-componente' },
+  { id: 'historial.componente', label: 'Historial de sus componentes', desc: 'Ver el historial de lo que hizo su gente y de lo que se hizo sobre ella.', novedad: ['admin-componente', 'historial'] },
+  { id: 'papelera.componente', label: 'Papelera de sus componentes', desc: 'Ver y recuperar los borradores y las fotos que se borraron en sus componentes.', novedad: ['admin-componente', 'papelera'] },
+]
+/** Marca interna (el servidor la agrega cuando el administrador general guarda los permisos de un administrador de componente): nunca se muestra. */
+export const MARCA_CONFIG = '__config'
+// «Permisos del administrador de componente» (novedad admin-componente-permisos): la fija el servidor según el Centro. Apagada, todo igual que antes.
+let permisosPropios = false
+export const fijarPermisosAdminComponente = (v) => {
+  permisosPropios = Boolean(v)
+}
+export const permisosDe = (u) => {
+  if (u?.rol === 'admin') return PERMISOS_ADMIN
+  if (esAdminComponente(u)) {
+    const guardados = u.permisos ?? []
+    // con la novedad y con permisos guardados por el administrador general: solo esos
+    if (permisosPropios && guardados.includes(MARCA_CONFIG)) return guardados.filter((p) => PERMISOS.some((x) => x.id === p) || PERMISOS_GESTION.some((x) => x.id === p))
+    const todoGestion = permisosPropios ? PERMISOS_GESTION.map((p) => p.id).filter((p) => p !== PERMISO_LIDERES) : []
+    return [...new Set([...PERMISOS_ADMIN_COMPONENTE, ...todoGestion, ...(guardados.includes(PERMISO_LIDERES) ? [PERMISO_LIDERES] : [])])]
+  }
+  return (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p))
+}
 export const tiene = (u, perm) => permisosDe(u).includes(perm)
 /** ¿Se ofrece este permiso? (sus novedades están aprobadas) */
 export const permisoActivo = (content, p) => [].concat(p.novedad ?? []).every((n) => novedadAprobada(content, n))
+/** Los permisos de gestión que se ofrecen (sus novedades están aprobadas). */
+export const permisosGestionOfrecidos = (content) => PERMISOS_GESTION.filter((p) => permisoActivo(content, p))
 /** Los permisos que se ofrecen, con su nombre: con «Permisos con nombres claros», «Módulo: solo las suyas» o «Módulo: de todos». */
 export const permisosOfrecidos = (content) => {
   const claros = novedadAprobada(content, 'permisos-nombres-claros')

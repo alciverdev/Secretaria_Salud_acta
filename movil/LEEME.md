@@ -22,12 +22,13 @@ npm run build
 npx cap sync
 ```
 
-ID de la app: `co.gov.secretariasalud.actas`
+Nombre de la app: «Secretaría Salud» (ya no solo actas). El APK se llama `secretaria-salud-v<versión con guiones>.apk` (2.9 → `secretaria-salud-v2-9.apk`).
+ID de la app: `co.gov.secretariasalud.actas` (no se cambia: así las actualizaciones siguen funcionando)
 
 ## App para un cliente (sin depender de dónde esté su servidor)
 La dirección de la API se mete al construir la app, así funciona igual con Vercel, Hostinger, AWS o un VPS:
 
-    npm run apk -- --api https://actas.cliente.com --name "Actas Salud" --id co.gov.cliente.actas
+    npm run apk -- --api https://actas.cliente.com --name "Secretaría Salud" --id co.gov.cliente.actas
 
 Deja `server/descargas/<id>.apk`. Si la API de ese cliente tiene el archivo en su carpeta `server/descargas`, se baja por internet desde
 `https://actas.cliente.com/descargas/<id>.apk` (enlace que puedes mandar o poner en su página). Ese APK se instala directo en el celular.

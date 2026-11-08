@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { LogOut, Smartphone, UserRound, type LucideIcon } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronRight, Ellipsis, LogOut, Smartphone, UserRound, X, type LucideIcon } from 'lucide-react'
 import { AvisoNovedades, BotonGuia } from '../lib/guia.tsx'
 import { useMiFoto } from '../lib/miFoto.ts'
 import { useNovedad } from '../lib/novedad.ts'
@@ -14,7 +14,8 @@ import type { ItemMenu } from './Layout.tsx'
 // Escritorio: barra lateral verde con el escudo. Celular: barra superior con el escudo y la cuenta, y abajo solo las tareas del día.
 
 export interface ItemEscudo extends ItemMenu {
-  grupo: 'inicio' | 'campo' | 'documentos' | 'admin'
+  // «configuraciones»: grupo preparado para las secciones nuevas de cada configuración; no se muestra mientras esté vacío
+  grupo: 'inicio' | 'campo' | 'documentos' | 'configuraciones' | 'admin'
   /** Ícono de línea (Lucide): toma el color del texto, así combina con el verde y el amarillo del escudo. */
   Icono: LucideIcon
 }
@@ -23,6 +24,7 @@ const GRUPOS: { id: ItemEscudo['grupo']; titulo: string }[] = [
   { id: 'inicio', titulo: '' },
   { id: 'campo', titulo: 'Trabajo de campo' },
   { id: 'documentos', titulo: 'Documentos' },
+  { id: 'configuraciones', titulo: 'Configuraciones' },
   { id: 'admin', titulo: 'Administración' },
 ]
 
@@ -79,7 +81,7 @@ function Cuenta({ oscuro }: { oscuro?: boolean }) {
 }
 
 /** Menú de la cuenta en el celular: se abre desde la barra superior. */
-function MenuCelular({ items, ruta }: { items: ItemEscudo[]; ruta: string }) {
+function MenuCelular({ items, ruta, sinSecciones }: { items: ItemEscudo[]; ruta: string; sinSecciones?: boolean }) {
   const { usuario, salir } = useSesion()
   const lineas = useNovedad('diseno-ajustes')
   const foto = useMiFoto()
@@ -97,7 +99,7 @@ function MenuCelular({ items, ruta }: { items: ItemEscudo[]; ruta: string }) {
     }
   }, [abierto])
   // lo que no cabe abajo (administración y ajustes) va en este menú
-  const extra = items.filter((i) => i.grupo === 'admin')
+  const extra = sinSecciones ? [] : items.filter((i) => i.grupo === 'admin')
   return (
     <div ref={caja} className="relative">
       <button
@@ -118,7 +120,7 @@ function MenuCelular({ items, ruta }: { items: ItemEscudo[]; ruta: string }) {
               <span className="text-slate-500">{usuario.rol === 'admin' ? 'Administrador' : usuario.usuario}</span>
             </p>
           )}
-          <nav className="grid gap-1 border-t border-slate-100 pt-2">
+          <nav className={`grid gap-1 border-slate-100 ${sinSecciones && !extra.length ? '' : 'border-t pt-2'}`}>
             {extra.map((i) => (
               <a key={i.ruta} href={`#${i.ruta}`} onClick={() => setAbierto(false)} aria-current={ruta === i.ruta ? 'page' : undefined} className="flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-sky-50 aria-[current=page]:bg-sky-100 aria-[current=page]:font-semibold">
                 <IconoItem i={i} className="size-5 text-escudo-verde-oscuro" />
@@ -139,8 +141,93 @@ function MenuCelular({ items, ruta }: { items: ItemEscudo[]; ruta: string }) {
   )
 }
 
+/** Las secciones que van siempre en la barra de abajo del celular (el resto entra por «Más»). */
+const PRINCIPALES = ['/inicio', '/nueva', '/actas', '/visitas']
+
+const enlaceLateral = 'group relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-white/85 hover:bg-white/10 hover:text-white aria-[current=page]:bg-escudo-amarillo aria-[current=page]:font-semibold aria-[current=page]:text-escudo-noche'
+
+/** Grupo plegable del menú lateral («menu-crece»): el de la página actual queda abierto. */
+function GrupoPlegable({ id, titulo, items, ruta, accesible, abierto, alternar }: { id: string; titulo: string; items: ItemEscudo[]; ruta: string; accesible: boolean; abierto: boolean; alternar: () => void }) {
+  return (
+    <div>
+      <button type="button" aria-expanded={abierto} aria-controls={`grupo-${id}`} onClick={alternar} className={`mb-1 flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-[0.7rem] font-semibold uppercase tracking-[0.16em] hover:bg-white/10 ${accesible ? 'text-white/80' : 'text-white/60'}`}>
+        <ChevronRight aria-hidden className={`size-4 shrink-0 ${abierto ? 'rotate-90' : ''}`} />
+        {titulo}
+      </button>
+      {abierto && (
+        <div id={`grupo-${id}`}>
+          {items.map((i) => (
+            <a key={i.ruta} href={`#${i.ruta}`} aria-current={ruta === i.ruta ? 'page' : undefined} className={enlaceLateral}>
+              <IconoItem i={i} className="size-5 shrink-0" />
+              {i.label}
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Hoja de «Más» en el celular: el resto de las secciones, por grupo. */
+function HojaMas({ items, ruta, alCerrar }: { items: ItemEscudo[]; ruta: string; alCerrar: () => void }) {
+  const cerrar = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    cerrar.current?.focus()
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && alCerrar()
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [alCerrar])
+  return (
+    <div className="fixed inset-0 z-[1150] md:hidden">
+      <div aria-hidden onClick={alCerrar} className="absolute inset-0 bg-black/40" />
+      <div role="dialog" aria-modal="true" aria-label="Más secciones" className="pb-safe absolute inset-x-0 bottom-0 max-h-[80dvh] overflow-y-auto rounded-t-3xl bg-white p-4 shadow-2xl">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-lg font-bold text-escudo-verde-oscuro">Más secciones</h2>
+          <button ref={cerrar} type="button" onClick={alCerrar} aria-label="Cerrar" className="grid size-11 place-items-center rounded-full hover:bg-slate-100">
+            <X aria-hidden className="size-5" />
+          </button>
+        </div>
+        {GRUPOS.map((g) => {
+          const del = items.filter((i) => i.grupo === g.id)
+          if (!del.length) return null
+          return (
+            <div key={g.id} className="mb-3">
+              {g.titulo && <p className="mb-1 px-2 text-xs font-semibold uppercase tracking-wider text-slate-600">{g.titulo}</p>}
+              <ul className="grid gap-1">
+                {del.map((i) => (
+                  <li key={i.ruta}>
+                    <a href={`#${i.ruta}`} onClick={alCerrar} aria-current={ruta === i.ruta ? 'page' : undefined} className="flex min-h-12 items-center gap-3 rounded-xl px-3 hover:bg-sky-50 aria-[current=page]:bg-sky-100 aria-[current=page]:font-semibold">
+                      <IconoItem i={i} className="size-5 text-escudo-verde-oscuro" />
+                      {i.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export default function LayoutEscudo({ items, ruta, children }: { items: ItemEscudo[]; ruta: string; children: ReactNode }) {
-  const abajo = items.filter((i) => i.grupo !== 'admin')
+  // «El menú crece» (menu-crece): grupos plegables, título «Servicios de salud» y en el celular solo lo principal + «Más»
+  const crece = useNovedad('menu-crece')
+  const grupoActual = items.find((i) => i.ruta === ruta || ruta.startsWith(i.ruta + '/'))?.grupo
+  const [abiertos, setAbiertos] = useState<string[]>(grupoActual ? [grupoActual] : [])
+  useEffect(() => {
+    if (grupoActual) setAbiertos((a) => (a.includes(grupoActual) ? a : [...a, grupoActual]))
+  }, [grupoActual])
+  const [mas, setMas] = useState(false)
+  const botonMas = useRef<HTMLButtonElement>(null)
+  const cierraMas = useCallback(() => {
+    setMas(false)
+    botonMas.current?.focus()
+  }, [])
+  const principales = crece ? items.filter((i) => PRINCIPALES.includes(i.ruta)) : []
+  const resto = crece ? items.filter((i) => !PRINCIPALES.includes(i.ruta)) : []
+  const abajo = crece ? principales : items.filter((i) => i.grupo !== 'admin')
   const lineas = useNovedad('diseno-ajustes')
   // «App accesible»: los títulos del menú con contraste suficiente (WCAG AA)
   const accesible = useNovedad('app-accesible')
@@ -157,16 +244,17 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
             <div className="leading-tight">
               <p className="text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-escudo-amarillo">Secretaría de</p>
               <p className="text-xl font-extrabold">Salud</p>
-              <p className="text-xs text-white/70">Actas y visitas</p>
+              <p className="text-xs text-white/70">{crece ? 'Servicios de salud' : 'Actas y visitas'}</p>
             </div>
             <BotonGuia className="ml-auto border-escudo-amarillo/70 text-escudo-amarillo hover:bg-escudo-amarillo/15" />
           </div>
         </div>
         <div className={`franja-escudo h-1.5 ${fijo ? 'shrink-0' : ''}`} />
-        <nav className={`flex-1 space-y-5 px-3 py-5 ${fijo ? 'min-h-0 overflow-y-auto' : ''}`}>
+        <nav data-guia="menu-secciones" className={`flex-1 space-y-5 px-3 py-5 ${fijo ? 'min-h-0 overflow-y-auto' : ''}`}>
           {GRUPOS.map((g) => {
             const del = items.filter((i) => i.grupo === g.id)
             if (!del.length) return null
+            if (crece && g.titulo) return <GrupoPlegable key={g.id} id={g.id} titulo={g.titulo} items={del} ruta={ruta} accesible={accesible} abierto={abiertos.includes(g.id)} alternar={() => setAbiertos((a) => (a.includes(g.id) ? a.filter((x) => x !== g.id) : [...a, g.id]))} />
             return (
               <div key={g.id}>
                 {g.titulo && <p className={`mb-1 px-3 text-[0.7rem] font-semibold uppercase tracking-[0.16em] ${accesible ? 'text-white/80' : 'text-white/50'}`}>{g.titulo}</p>}
@@ -202,7 +290,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
             </div>
             <Campana className="text-escudo-amarillo" />
             <BotonGuia className="border-escudo-amarillo/70 text-escudo-amarillo" />
-            <MenuCelular items={items} ruta={ruta} />
+            <MenuCelular items={items} ruta={ruta} sinSecciones={crece} />
           </div>
           <div className="franja-escudo h-1" />
         </header>
@@ -222,7 +310,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
 
       {/* Celular: abajo solo las tareas del día */}
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-[1000] border-t border-black/5 bg-white/95 backdrop-blur md:hidden">
-        <ul className="grid px-2 pt-1.5" style={{ gridTemplateColumns: `repeat(${abajo.length}, minmax(0, 1fr))` }}>
+        <ul className="grid px-2 pt-1.5" style={{ gridTemplateColumns: `repeat(${abajo.length + (resto.length ? 1 : 0)}, minmax(0, 1fr))` }}>
           {abajo.map((i) => (
             <li key={i.ruta}>
               <a href={`#${i.ruta}`} aria-current={ruta === i.ruta ? 'page' : undefined} className="group flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs text-slate-600 aria-[current=page]:font-semibold aria-[current=page]:text-escudo-verde-oscuro">
@@ -233,8 +321,33 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
               </a>
             </li>
           ))}
+          {resto.length > 0 && (
+            <li>
+              <button
+                ref={botonMas}
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={mas}
+                aria-current={resto.some((i) => i.ruta === ruta || ruta.startsWith(i.ruta + '/')) ? 'page' : undefined}
+                onClick={() => setMas(true)}
+                className="group flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-xs text-slate-600 aria-[current=page]:font-semibold aria-[current=page]:text-escudo-verde-oscuro"
+              >
+                <span aria-hidden className="grid h-8 w-14 place-items-center rounded-full group-aria-[current=page]:bg-escudo-amarillo">
+                  <Ellipsis className="size-5" strokeWidth={2.2} />
+                </span>
+                Más
+              </button>
+            </li>
+          )}
         </ul>
       </nav>
+      {mas && (
+        <HojaMas
+          items={resto}
+          ruta={ruta}
+          alCerrar={cierraMas}
+        />
+      )}
     </div>
   )
 }

@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { novedadAprobada } from '../../shared/control.js'
+import { fijarPermisosAdminComponente } from '../../shared/visitas.js'
 
 // Dónde vive el «contenido» de la app (la misma idea que brand_settings.content en JOYERIAS): un solo documento JSON con lo que el
 // desarrollador decide (devModules, devSettings, devNovedades, devService, devLimits…). El usuario de la app no puede editarlo.
@@ -45,7 +47,10 @@ export async function readState() {
 }
 
 export async function readContent() {
-  return (await readState()).content ?? {}
+  const content = (await readState()).content ?? {}
+  // «Permisos del administrador de componente»: cada vez que se lee lo aprobado se avisa si esa novedad está activa
+  fijarPermisosAdminComponente(novedadAprobada(content, 'admin-componente-permisos'))
+  return content
 }
 
 export async function writeContent(content) {

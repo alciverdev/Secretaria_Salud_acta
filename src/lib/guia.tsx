@@ -88,6 +88,8 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     let t = 0
     const buscar = () => {
       el = paso.objetivo ? document.querySelector(`[data-guia="${paso.objetivo}"]`) : null
+      // «Pestañas»: si lo que señala el paso está en otra pestaña, se abre esa pestaña
+      if (!el && paso.objetivo) document.querySelector<HTMLElement>(`[data-pestana-guias~="${paso.objetivo}"]`)?.click()
       if (el || !paso.objetivo) {
         el?.classList.add('guia-foco')
         el?.scrollIntoView({ behavior: 'smooth', block: 'center' })

@@ -6,6 +6,10 @@ export const TIPOS_VISITA: Opcion[]
 export const ESTABLECIMIENTOS: Opcion[]
 export const PERMISOS: Permiso[]
 export const PERMISOS_ADMIN: string[]
+export const PERMISOS_GESTION: Permiso[]
+export const MARCA_CONFIG: string
+export function fijarPermisosAdminComponente(v: boolean): void
+export function permisosGestionOfrecidos(content: unknown): Permiso[]
 export function permisosDe(u: UsuarioBasico | null | undefined): string[]
 export function tiene(u: UsuarioBasico | null | undefined, perm: string): boolean
 export function permisoActivo(content: unknown, p: Permiso): boolean
