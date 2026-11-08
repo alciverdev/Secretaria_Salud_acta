@@ -103,7 +103,7 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
     )
 
   return (
-    <div className="space-y-4">
+    <div data-guia="elegir-formato" className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-lg font-bold">¿Qué documento vas a llenar?</h3>
         {alCerrar && <button type="button" onClick={alCerrar} className="min-h-11 px-2 text-sm underline">Cerrar</button>}

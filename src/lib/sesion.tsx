@@ -19,6 +19,8 @@ export interface Usuario {
   borradoHecho?: string | null
   /** «Administradores de componente»: los componentes que administra */
   adminComponentes?: number[]
+  /** Cuándo entró la vez anterior (null = es la primera vez, o sea una persona nueva). Solo viene al entrar y al preguntar quién soy. */
+  anterior?: string | null
 }
 
 interface Sesion {
@@ -73,7 +75,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   }
   const renovar = (token: string, u: Usuario) => {
     guardarToken(token)
-    setUsuario(u)
+    setUsuario((antes) => ({ ...u, anterior: u.anterior !== undefined ? u.anterior : antes?.anterior }))
   }
 
   const refrescar = useCallback(async () => {

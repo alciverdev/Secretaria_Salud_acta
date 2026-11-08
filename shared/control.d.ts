@@ -4,6 +4,8 @@ export interface Novedad {
   id: string
   modulo: string
   titulo: string
+  /** Frase muy corta (≤8 palabras) para el aviso «Novedades». */
+  corto?: string
   desc: string
   requiere?: string[]
   funcional?: boolean

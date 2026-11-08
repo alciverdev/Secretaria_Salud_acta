@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { after, before, test } from 'node:test'
 import { formulario } from '../shared/formularios/index.js'
 
@@ -676,4 +677,94 @@ test('«Permisos del administrador de componente en Permisos»: novedad nueva co
   assert.ok(fs.readFileSync(new URL('../src/components/PermisosEquipo.tsx', import.meta.url), 'utf8').includes('data-guia="admin-permisos"'))
   // aprobarla sola (sin sus requisitos) no la activa
   assert.equal(novedadAprobada({ devNovedades: { [n.id]: true } }, n.id), false)
+})
+
+test('«Guía por módulo»: novedad nueva, todas las novedades visibles traen su frase corta y la guía solo señala pantallas que existen', async () => {
+  const { NOVEDADES, novedadAprobada } = await import('../shared/control.js')
+  const { GUIA } = await import('../shared/guia.js')
+  const n = NOVEDADES.find((x) => x.id === 'guia-por-modulo')
+  assert.ok(n, 'está registrada')
+  assert.equal(n.modulo, 'Guía')
+  assert.deepEqual(n.requiere, ['diseno-ajustes'])
+  assert.equal(n.pasos.length, 1)
+  assert.equal(n.pasos[0].objetivo, 'boton-guia')
+  assert.equal(novedadAprobada({}, n.id), false)
+  // aviso corto: toda novedad no interna trae su frase de 8 palabras o menos
+  for (const x of NOVEDADES.filter((y) => !y.interna)) {
+    assert.ok(typeof x.corto === 'string' && x.corto.trim(), `${x.id}: falta corto`)
+    assert.ok(x.corto.trim().split(/\s+/).length <= 8, `${x.id}: corto muy largo`)
+  }
+  // los data-guia que existen en las pantallas
+  const existentes = new Set()
+  const leer = (d) => {
+    for (const f of fs.readdirSync(d, { withFileTypes: true })) {
+      const ruta = path.join(d, f.name)
+      if (f.isDirectory()) leer(ruta)
+      else if (/\.tsx$/.test(f.name)) for (const m of fs.readFileSync(ruta, 'utf8').matchAll(/data-guia="([^"]+)"/g)) existentes.add(m[1])
+    }
+  }
+  leer(fileURLToPath(new URL('../src', import.meta.url)))
+  assert.deepEqual(GUIA.map((m) => m.modulo), ['inicio', 'actas', 'visitas', 'evidencias', 'usuarios', 'componentes', 'permisos', 'historial', 'ajustes'])
+  for (const m of GUIA) {
+    assert.ok(m.pasos.length >= 3 && m.pasos.length <= 6, `${m.modulo}: de 3 a 6 pasos`)
+    for (const p of m.pasos) {
+      assert.ok(p.titulo.split(/\s+/).length <= 4, `${m.modulo}/${p.titulo}: título largo`)
+      assert.ok(p.texto.split(/\s+/).length <= 14, `${m.modulo}/${p.titulo}: texto largo`)
+      if (p.novedad) assert.ok(NOVEDADES.some((x) => x.id === p.novedad), `${p.novedad} no existe`)
+      for (const o of [p.objetivo].flat().filter(Boolean)) assert.ok(existentes.has(o), `${m.modulo}: el data-guia «${o}» no existe en src`)
+    }
+  }
+  for (const x of NOVEDADES.filter((y) => !y.interna)) for (const p of x.pasos) if (p.objetivo && x.id === 'guia-por-modulo') assert.ok(existentes.has(p.objetivo))
+})
+
+test('«Guía por módulo»: cada quien ve los módulos y pasos que tiene, sin repetir', async () => {
+  const { GUIA, guiaCompleta, pasosDeModulo } = await import('../shared/guia.js')
+  const todo = { aprobada: () => true, permitido: () => true, ruta: () => true }
+  const completa = guiaCompleta(todo)
+  assert.ok(completa.length >= 25 && completa.length < 91)
+  assert.equal(new Set(completa.map((p) => `${p.ruta}|${p.titulo}|${p.texto}`)).size, completa.length, 'sin pasos repetidos')
+  // sin acceso a Permisos ni Componentes, esos módulos no salen; sin permiso, el paso del administrador tampoco
+  const sinAdmin = { aprobada: () => true, permitido: (p) => p !== 'usuarios.admin', ruta: (r) => !['/permisos', '/componentes'].includes(r) }
+  assert.ok(!guiaCompleta(sinAdmin).some((p) => p.ruta === '/permisos' || p.ruta === '/componentes'))
+  assert.equal(guiaCompleta(sinAdmin, 'permisos').length, 0)
+  // sin la función aprobada, su paso no sale
+  const sinAnio = { ...todo, aprobada: (id) => id !== 'evidencias-por-anio' }
+  const ev = GUIA.find((m) => m.modulo === 'evidencias')
+  assert.equal(pasosDeModulo(ev, sinAnio).length, pasosDeModulo(ev, todo).length - 1)
+  // la guía de un solo módulo
+  assert.ok(guiaCompleta(todo, 'visitas').every((p) => p.ruta === '/visitas'))
+})
+
+test('«Guía por módulo»: el servidor guarda la sesión anterior; la primera vez es null y la segunda trae la fecha', async () => {
+  await (await import('../server/src/security.js')).reiniciarLimites() // las pruebas anteriores ya entraron muchas veces
+  await aprobar({ 'usuarios-acceso': true })
+  const nuevo = await call('POST', '/usuarios', { token: admin, body: { usuario: 'zoe-sesion', nombre: 'Zoe Sesión', clave: 'zoe-sesion-123' } })
+  assert.equal(nuevo.status, 201)
+  const a = await call('POST', '/session', { body: { usuario: 'zoe-sesion', clave: 'zoe-sesion-123' } })
+  assert.equal(a.status, 200)
+  assert.equal(a.data.usuario.anterior, null, 'primera vez')
+  assert.equal((await call('GET', '/session', { token: a.data.token })).data.usuario.anterior, null, 'sigue siendo nueva al recargar')
+  const b = await call('POST', '/session', { body: { usuario: 'zoe-sesion', clave: 'zoe-sesion-123' } })
+  assert.ok(Number.isFinite(Date.parse(b.data.usuario.anterior)), 'la segunda trae la fecha de la primera')
+  assert.equal((await call('GET', '/session', { token: b.data.token })).data.usuario.anterior, b.data.usuario.anterior)
+  const c = await call('POST', '/session', { body: { usuario: 'zoe-sesion', clave: 'zoe-sesion-123' } })
+  assert.ok(Date.parse(c.data.usuario.anterior) >= Date.parse(b.data.usuario.anterior))
+})
+
+test('«Novedades»: la persona nueva no ve el aviso y la antigua solo ve lo aprobado después de su última sesión', async () => {
+  const { NOVEDADES } = await import('../shared/control.js')
+  const { novedadesParaAviso, pasosDeAviso } = await import('../shared/guia.js')
+  const content = { devNovedades: { 'evidencias-por-anio': '2026-11-05T10:00:00.000Z', 'historial-quien-a-quien': '2026-10-01T10:00:00.000Z', 'guia-por-modulo': '2026-11-06T10:00:00.000Z', 'admin-desde-variables': '2026-11-06T10:00:00.000Z' } }
+  const base = { novedades: NOVEDADES, content, descartadas: [], aprobada: (id) => Boolean(content.devNovedades[id]), permitida: () => true, rutaOk: () => true }
+  assert.deepEqual(novedadesParaAviso({ ...base, anterior: null }), [], 'nueva: nada')
+  assert.deepEqual(novedadesParaAviso({ ...base, anterior: undefined }), [], 'sin dato: nada')
+  const antigua = novedadesParaAviso({ ...base, anterior: '2026-11-01T00:00:00.000Z' }).map((n) => n.id)
+  assert.deepEqual(antigua, ['evidencias-por-anio', 'guia-por-modulo'], 'solo lo reciente y no interno')
+  assert.deepEqual(novedadesParaAviso({ ...base, anterior: '2026-11-01T00:00:00.000Z', descartadas: ['guia-por-modulo'] }).map((n) => n.id), ['evidencias-por-anio'])
+  assert.deepEqual(novedadesParaAviso({ ...base, anterior: '2026-11-01T00:00:00.000Z', rutaOk: (r) => r !== '/evidencias' }).map((n) => n.id), ['guia-por-modulo'], 'sin acceso a la pantalla, no')
+  // «Ver»: un paso corto por novedad, en la pantalla de su primer paso
+  const pasos = pasosDeAviso(novedadesParaAviso({ ...base, anterior: '2026-11-01T00:00:00.000Z' }), () => true)
+  assert.equal(pasos.length, 2)
+  assert.equal(pasos[0].ruta, '/evidencias')
+  assert.equal(pasos[0].texto, 'Evidencias por año')
 })

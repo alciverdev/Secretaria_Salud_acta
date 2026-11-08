@@ -1,0 +1,145 @@
+// Guía de uso por módulo (novedad «guia-por-modulo») y aviso corto «Novedades». Solo funciones puras, sin dependencias.
+// Cada módulo explica cómo se usa, una sola vez: pasos cortos (título ≤4 palabras, texto ≤14) que señalan un data-guia de la pantalla.
+//   novedad  el paso solo sale si esa función está aprobada
+//   perm     el paso solo sale a quien tiene ese permiso (o alguno, si es una lista)
+//   objetivo un data-guia, o una lista de alternativas (se señala el primero que exista); sin objetivo, el paso es solo un texto
+//   ruta     opcional en el paso: otra pantalla del mismo módulo
+
+export const GUIA = [
+  {
+    modulo: 'inicio',
+    ruta: '/inicio',
+    titulo: 'Inicio',
+    pasos: [
+      { objetivo: 'inicio-acciones', titulo: 'Accesos rápidos', texto: 'Desde aquí vas directo a lo que más usas.' },
+      { objetivo: 'inicio-resumen', novedad: 'inicio-dashboard', titulo: 'Tu resumen', texto: 'Tus actas y visitas de un vistazo.' },
+      { objetivo: 'menu-cuenta', titulo: 'Tu cuenta', texto: 'Aquí ves con qué usuario estás y cierras la sesión.' },
+    ],
+  },
+  {
+    modulo: 'actas',
+    ruta: '/actas',
+    titulo: 'Actas',
+    pasos: [
+      { ruta: '/nueva', objetivo: 'elegir-formato', titulo: 'Elige el formato', texto: 'Escoge qué documento vas a llenar.' },
+      { objetivo: 'actas-nueva', titulo: 'Nueva acta', texto: 'Toca aquí, elige el formato y marca la visita y el municipio.' },
+      { titulo: 'Llena y firma', texto: 'Completa los datos, haz que firmen y toca «Finalizar».' },
+      { titulo: 'PDF y envío', texto: 'Con el acta finalizada, descarga el PDF o envíala por correo.' },
+      { objetivo: 'actas-lista', titulo: 'Tus actas', texto: 'Toca una acta para abrirla. Los borradores se siguen llenando.' },
+    ],
+  },
+  {
+    modulo: 'visitas',
+    ruta: '/visitas',
+    titulo: 'Visitas',
+    pasos: [
+      { objetivo: 'visitas-mapa', titulo: 'El mapa', texto: 'Tu ubicación se ve en tiempo real. Toca el mapa para marcar un punto.' },
+      { objetivo: 'visitas-tipo', titulo: 'Registra la visita', texto: 'Elige el tipo y guarda: queda tu nombre, fecha y hora.' },
+      { objetivo: 'visitas-lista', titulo: 'Consulta', texto: 'Aquí ves las visitas registradas, también en el mapa.' },
+      { objetivo: 'visitas-filtro', novedad: 'visitas-ver-equipo', perm: 'visitas.ver', titulo: 'Visitas del equipo', texto: 'Filtra para ver las visitas de tu equipo.' },
+    ],
+  },
+  {
+    modulo: 'evidencias',
+    ruta: '/evidencias',
+    titulo: 'Evidencias',
+    pasos: [
+      { objetivo: 'evidencias-filtro', titulo: 'Carpetas', texto: 'Entra por componente y tipo de acta hasta llegar a las fotos.' },
+      { objetivo: 'evidencias-filtro', novedad: 'evidencias-por-anio', titulo: 'Por año', texto: 'Dentro de cada componente, las actas se ordenan por año.' },
+      { objetivo: 'evidencias-filtro', titulo: 'Buscar', texto: 'Busca por número de acta, establecimiento o NIT.' },
+      { novedad: 'evidencias-descargar', titulo: 'Fotos', texto: 'Abre una foto para verla completa y descargarla.' },
+    ],
+  },
+  {
+    modulo: 'usuarios',
+    ruta: '/usuarios',
+    titulo: 'Usuarios',
+    pasos: [
+      { objetivo: ['usuarios-crear', 'usuarios-nuevo'], titulo: 'Crear una persona', texto: 'Escribe su nombre y usuario, y una contraseña para empezar.' },
+      { objetivo: 'usuarios-lista', titulo: 'Cada persona', texto: 'En su tarjeta: contraseña nueva, activar o desactivar.' },
+      { objetivo: 'usuarios-lista', novedad: 'identidad-verificacion', titulo: 'Revisar identidad', texto: 'Cuando alguien envía su cédula y foto, la revisas aquí.' },
+    ],
+  },
+  {
+    modulo: 'componentes',
+    ruta: '/componentes',
+    titulo: 'Componentes',
+    pasos: [
+      { objetivo: 'componentes-nuevo', titulo: 'Crear componente', texto: 'Ponle nombre y sigla: la sigla va en el número del acta.' },
+      { objetivo: 'subcomponentes', novedad: 'equipo-subcomponentes', titulo: 'Subcomponentes', texto: 'Cada componente se divide en subcomponentes.' },
+      { objetivo: 'componente-formatos', novedad: 'formatos-por-componente', titulo: 'Formatos', texto: 'Elige qué formatos de acta usa cada uno.' },
+      { objetivo: 'componentes-personas', titulo: 'Personas', texto: 'Asigna cada persona a su componente.' },
+    ],
+  },
+  {
+    modulo: 'permisos',
+    ruta: '/permisos',
+    titulo: 'Permisos',
+    pasos: [
+      { objetivo: 'permisos-tabla', titulo: 'Permisos de cada quien', texto: 'Marca las casillas; se guarda al instante.' },
+      { objetivo: 'permisos-tabla', novedad: 'permisos-plantillas', perm: ['usuarios.admin', 'permisos.componente'], titulo: 'Plantillas', texto: 'Aplica una plantilla para dar varios permisos de una vez.' },
+      { objetivo: 'permisos-tabla', novedad: 'equipo-subcomponentes', perm: ['usuarios.admin', 'permisos.componente'], titulo: 'Líder', texto: 'Una líder ve las actas de su subcomponente.' },
+      { objetivo: 'admin-permisos', novedad: 'admin-permisos-en-permisos', perm: 'usuarios.admin', titulo: 'Administradores de componente', texto: 'Elige a la persona y marca lo que puede hacer.' },
+    ],
+  },
+  {
+    modulo: 'historial',
+    ruta: '/historial',
+    titulo: 'Historial',
+    pasos: [
+      { objetivo: 'historial-filtros', titulo: 'Filtros', texto: 'Filtra por persona, movimiento o fecha.' },
+      { objetivo: 'historial-lista', titulo: 'Cada movimiento', texto: 'Qué se hizo, cuándo y desde qué IP.' },
+      { objetivo: 'historial-lista', novedad: 'historial-quien-a-quien', titulo: 'Quién y a quién', texto: 'Dice quién lo hizo y sobre quién.' },
+    ],
+  },
+  {
+    modulo: 'ajustes',
+    ruta: '/ajustes',
+    titulo: 'Ajustes',
+    pasos: [
+      { objetivo: 'cuenta-clave', titulo: 'Mi cuenta', texto: 'Aquí cambias tu contraseña.' },
+      { objetivo: 'mi-firma', novedad: 'firma-usuario', titulo: 'Tu firma', texto: 'Dibuja tu firma una vez; se usa en tus actas.' },
+      { objetivo: 'foto-perfil', novedad: 'perfil-completo', titulo: 'Tu foto', texto: 'Sube tu foto de perfil.' },
+    ],
+  },
+]
+
+const lista = (x) => (Array.isArray(x) ? x : x ? [x] : [])
+
+/**
+ * Los pasos de un módulo que esta persona sí ve: cada uno con su ruta.
+ * ctx = { aprobada(id), permitido(perm), ruta(ruta) }: lo aprobado en el Centro, los permisos de la persona y las pantallas a las que entra.
+ */
+export function pasosDeModulo(m, ctx) {
+  return m.pasos
+    .map((p) => ({ ...p, ruta: p.ruta ?? m.ruta }))
+    .filter((p) => (!p.novedad || ctx.aprobada(p.novedad)) && (!p.perm || lista(p.perm).some((x) => ctx.permitido(x))) && ctx.ruta(p.ruta))
+}
+
+/** La guía completa (o la de un módulo) en el orden del menú: solo los módulos a los que la persona entra y sin pasos vacíos. */
+export function guiaCompleta(ctx, solo) {
+  return GUIA.filter((m) => (!solo || m.modulo === solo) && ctx.ruta(m.ruta)).flatMap((m) => pasosDeModulo(m, ctx))
+}
+
+/**
+ * «Novedades»: solo para quien ya había entrado antes (anterior = su sesión previa; null = es nueva y no ve nada).
+ * Son las novedades no internas, que esa persona puede usar, aprobadas DESPUÉS de su sesión anterior y que no descartó.
+ */
+export function novedadesParaAviso({ novedades, content, anterior, descartadas = [], permitida, rutaOk, aprobada }) {
+  const desde = anterior ? Date.parse(anterior) : NaN
+  if (!Number.isFinite(desde)) return []
+  return novedades.filter((n) => {
+    if (n.interna || !n.corto || descartadas.includes(n.id) || !aprobada(n.id)) return false
+    const cuando = Date.parse(String(content?.devNovedades?.[n.id] ?? ''))
+    if (!Number.isFinite(cuando) || cuando <= desde) return false
+    return permitida(n) && (n.pasos ?? []).some((p) => rutaOk(p.ruta))
+  })
+}
+
+/** Un paso corto por novedad: la ruta y el objetivo de su primer paso visible, y su frase corta como texto. */
+export function pasosDeAviso(nuevas, rutaOk) {
+  return nuevas.flatMap((n) => {
+    const p = (n.pasos ?? []).find((x) => rutaOk(x.ruta))
+    return p ? [{ ruta: p.ruta, objetivo: p.objetivo, titulo: 'Novedad', texto: n.corto }] : []
+  })
+}

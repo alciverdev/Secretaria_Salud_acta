@@ -70,6 +70,9 @@ export function ensureDatosReady() {
     await db.query('ALTER TABLE app_subcomponentes ADD COLUMN IF NOT EXISTS formatos jsonb')
     // administradores de componente: los componentes que administra cada uno (solo se agrega)
     await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS admin_componentes jsonb NOT NULL DEFAULT '[]'")
+    // la guía y el aviso «Novedades»: cuándo entró por última vez cada persona y la vez anterior (solo se agrega)
+    await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS ultima_sesion timestamptz')
+    await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS sesion_previa timestamptz')
     // formatos de cada componente (los que el administrador le migró; null = sin elegir todavía)
     await db.query('ALTER TABLE app_componentes ADD COLUMN IF NOT EXISTS formatos jsonb')
     // borrado lógico: lo que se borra queda guardado con la fecha y quién lo borró (solo se agrega)
@@ -120,6 +123,8 @@ const fila = (r) =>
     borrado: r.borrado && typeof r.borrado === 'object' ? r.borrado : {},
     apoyo: Array.isArray(r.apoyo) ? r.apoyo.map(Number).filter(Number.isInteger) : [],
     lider: r.lider === true,
+    ultimaSesion: r.ultima_sesion ? new Date(r.ultima_sesion).toISOString() : null,
+    sesionPrevia: r.sesion_previa ? new Date(r.sesion_previa).toISOString() : null,
     adminComponentes: Array.isArray(r.admin_componentes) ? r.admin_componentes.map(Number).filter(Number.isInteger) : [],
   }
 const visita = (r) => r && { id: r.id, userId: r.user_id, nombre: r.nombre, tipo: r.tipo, establecimiento: r.establecimiento || null, nota: r.nota || '', lat: Number(r.lat), lng: Number(r.lng), precision: r.precision == null ? null : Number(r.precision), municipio: r.municipio || null, at: new Date(r.at).toISOString() }
@@ -172,7 +177,7 @@ export async function actualizarUsuario(id, patch) {
   // identidadInfo se guarda en la columna identidad_info
   const campos = Object.entries(patch)
     .map(([k, v]) => [k === 'identidadInfo' ? 'identidad_info' : k === 'componenteId' ? 'componente_id' : k === 'subcomponenteId' ? 'subcomponente_id' : k === 'adminComponentes' ? 'admin_componentes' : k, v])
-    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil', 'borrado', 'apoyo', 'lider', 'admin_componentes'].includes(k) && v !== undefined)
+    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil', 'borrado', 'apoyo', 'lider', 'admin_componentes', 'ultima_sesion', 'sesion_previa'].includes(k) && v !== undefined)
   if (!campos.length) return usuarioPorId(id)
   if (db) {
     const sets = campos.map(([k], i) => `${k} = $${i + 2}`)
@@ -193,6 +198,16 @@ export async function actualizarUsuario(id, patch) {
   Object.assign(u, nuevo)
   escribir(d)
   return fila(u)
+}
+
+/**
+ * Al entrar: la sesión nueva queda como «última» y la que era última pasa a ser la «previa» (null si es la primera vez de la persona).
+ * Devuelve a la persona ya actualizada; su sesionPrevia es lo que la guía usa para saber si es nueva o antigua.
+ */
+export async function registrarSesion(id) {
+  const u = await usuarioPorId(id)
+  if (!u) return null
+  return actualizarUsuario(id, { sesion_previa: u.ultimaSesion, ultima_sesion: new Date().toISOString() })
 }
 
 /** Para el Centro: cuántas actas hay (borradores y finalizadas). */

@@ -37,7 +37,7 @@ export default function Ajustes() {
     }
   }
   const salirAqui = !ajustes
-  const { disponibles, iniciar } = useGuia()
+  const { disponibles, iniciar, porModulo, modulos, iniciarGuia } = useGuia()
   const [actual, setActual] = useState('')
   const [nueva, setNueva] = useState('')
   const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null)
@@ -82,7 +82,24 @@ export default function Ajustes() {
         </form>
       </section>
     )
-    const guia = (
+    // «Guía por módulo»: la guía completa o la de un solo módulo
+    const guiaModulos = (
+      <section data-guia="guia-completa" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+        <h3 className="font-semibold">Guía</h3>
+        <p className="text-sm text-slate-600">Elige un módulo o recórrelos todos.</p>
+        <button type="button" onClick={() => iniciarGuia()} className="min-h-11 rounded-lg bg-sky-700 px-4 font-medium text-white">Ver la guía completa</button>
+        <ul className="space-y-1">
+          {modulos.map((m) => (
+            <li key={m.modulo}>
+              <button type="button" onClick={() => iniciarGuia(m.modulo)} className="min-h-11 text-left text-sky-800 underline">
+                {m.titulo}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+    const guia = porModulo ? guiaModulos : (
       <section data-guia="guia-completa" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
         <h3 className="font-semibold">Guía</h3>
         <p className="text-sm text-slate-600">Te acompaño paso a paso por lo que tienes disponible.</p>
@@ -114,7 +131,7 @@ export default function Ajustes() {
           </>
         ),
       },
-      ...(disponibles.length > 0 ? [{ id: 'guia', titulo: 'Guía', guias: ['guia-completa'], contenido: guia }] : []),
+      ...((porModulo ? modulos.length : disponibles.length) > 0 ? [{ id: 'guia', titulo: 'Guía', guias: ['guia-completa'], contenido: guia }] : []),
     ]
     return (
       <div className="space-y-5">

@@ -1,12 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { NOVEDADES, esBase, novedadAprobada, type Content, type Novedad, type Paso } from '../../shared/control.js'
+import { NOVEDADES, esBase, novedadAprobada, type Content, type Novedad } from '../../shared/control.js'
+import { GUIA, guiaCompleta, novedadesParaAviso, pasosDeAviso, pasosDeModulo, type CtxGuia, type ModuloGuia, type PasoVisto } from '../../shared/guia.js'
 import { rutaPermitida } from './acceso-rutas.ts'
 import { useControl } from './control.tsx'
-import { navegar } from './ruta.ts'
+import { navegar, useRuta } from './ruta.ts'
 import { puede, useSesion, type Usuario } from './sesion.tsx'
 
 // Guía de pasos («Acompáñame a verlo»): sale de las novedades aprobadas en el Centro de control. Cada novedad trae sus pasos
 // (shared/control.js). Al aprobar una, a quien tiene su permiso le aparece «Hay algo nuevo» una vez; la guía completa queda en Ajustes.
+// Con la novedad «guia-por-modulo» aprobada todo cambia: la guía explica cada módulo (shared/guia.js), sin repetir, y «Novedades» es un aviso corto
+// solo para quien ya había entrado antes; sin ella, todo sigue como se describe arriba.
+
+// un paso puede traer varios data-guia como alternativas (la guía por módulo): se señala el primero que exista
+const objetivos = (p: { objetivo?: string | string[] }) => (Array.isArray(p.objetivo) ? p.objetivo : p.objetivo ? [p.objetivo] : [])
 
 const permitida = (n: Novedad, u: Usuario | null) => {
   const perms = Array.isArray(n.perm) ? n.perm : n.perm ? [n.perm] : []
@@ -28,6 +34,8 @@ const leerVistas = (u: Usuario): string[] => {
   }
 }
 
+const CLAVE_INVITADA = (u: Usuario) => `guia-invitada-${u.id}`
+
 interface Guia {
   /** Novedades que esta persona puede usar (para «Ver la guía» en Ajustes). */
   disponibles: Novedad[]
@@ -35,18 +43,37 @@ interface Guia {
   nuevas: Novedad[]
   iniciar: (novedades: Novedad[]) => void
   descartar: () => void
+  /** «Guía por módulo» aprobada: la guía explica cada módulo y el aviso es «Novedades». */
+  porModulo: boolean
+  /** Los módulos con guía para esta persona (los que ve en el menú). */
+  modulos: ModuloGuia[]
+  /** Abre la guía; con un módulo, solo la de ese módulo; sin él, completa y empezando por el módulo de la pantalla actual. */
+  iniciarGuia: (modulo?: string) => void
+  /** Novedades del aviso corto (solo para quien ya había entrado antes). */
+  avisadas: Novedad[]
+  verAviso: () => void
+  descartarAviso: () => void
+  /** Persona nueva: se le invita una sola vez a ver la guía. */
+  invitar: boolean
+  responderInvitacion: (ver: boolean) => void
 }
-const Ctx = createContext<Guia>({ disponibles: [], nuevas: [], iniciar: () => {}, descartar: () => {} })
+const Ctx = createContext<Guia>({
+  disponibles: [], nuevas: [], iniciar: () => {}, descartar: () => {},
+  porModulo: false, modulos: [], iniciarGuia: () => {}, avisadas: [], verAviso: () => {}, descartarAviso: () => {}, invitar: false, responderInvitacion: () => {},
+})
 
 export function GuiaProvider({ children }: { children: ReactNode }) {
   const { content } = useControl()
   const { usuario } = useSesion()
   // las vistas de esta persona: lo guardado en el navegador + lo marcado en esta sesión (por si no hay almacenamiento)
   const [extra, setExtra] = useState<string[]>([])
-  const [pasos, setPasos] = useState<Paso[]>([])
+  const [pasos, setPasos] = useState<PasoVisto[]>([])
   const [i, setI] = useState(0)
+  const ruta = useRuta()
 
-  const segunAcceso = novedadAprobada(content, 'guia-segun-acceso')
+  const porModulo = novedadAprobada(content, 'guia-por-modulo')
+  // con la guía por módulo, un paso cuya pantalla o cuyo objetivo la persona no tiene siempre se salta
+  const segunAcceso = novedadAprobada(content, 'guia-segun-acceso') || porModulo
   const disponibles = useMemo(
     () => NOVEDADES.filter((n) => !n.interna && novedadAprobada(content, n.id) && permitida(n, usuario) && (!segunAcceso || pasosDe(n, content, usuario, true).length > 0)),
     [content, usuario, segunAcceso],
@@ -69,6 +96,73 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     [usuario],
   )
 
+  // ---- guía por módulo ----
+  const ctx: CtxGuia = useMemo(
+    () => ({ aprobada: (id) => novedadAprobada(content, id), permitido: (p) => puede(usuario, p), ruta: (r) => rutaPermitida(content, usuario, r) }),
+    [content, usuario],
+  )
+  const modulos = useMemo(() => (porModulo ? GUIA.filter((m) => pasosDeModulo(m, ctx).length > 0) : []), [porModulo, ctx])
+  const [invitadaYa, setInvitadaYa] = useState(false)
+  const yaInvitada = useMemo(() => {
+    if (!usuario) return true
+    try {
+      return invitadaYa || localStorage.getItem(CLAVE_INVITADA(usuario)) === '1'
+    } catch {
+      return invitadaYa
+    }
+  }, [usuario, invitadaYa])
+  // persona nueva = su sesión anterior es null (el servidor lo dice al entrar); sin dato (undefined) no se le invita
+  const invitar = porModulo && Boolean(usuario) && usuario?.anterior === null && modulos.length > 0 && !yaInvitada
+  const iniciarGuia = (modulo?: string) => {
+    const todos = guiaCompleta(ctx, modulo)
+    if (!todos.length) return
+    // sin un módulo elegido, empieza por el módulo de la pantalla en que está (si tiene guía)
+    const base = '/' + (ruta.split('/')[1] ?? '')
+    const actual = modulo ? undefined : modulos.find((m) => m.ruta === base)
+    const desde = actual ? pasosDeModulo(actual, ctx)[0] : undefined
+    setPasos(todos)
+    setI(desde ? Math.max(0, todos.findIndex((p) => p.titulo === desde.titulo && p.ruta === desde.ruta)) : 0)
+    setAtras(false)
+  }
+  const responderInvitacion = (ver: boolean) => {
+    if (usuario) {
+      try {
+        localStorage.setItem(CLAVE_INVITADA(usuario), '1')
+      } catch {
+        /* sin almacenamiento */
+      }
+    }
+    setInvitadaYa(true)
+    if (ver) {
+      setPasos(guiaCompleta(ctx))
+      setI(0)
+      setAtras(false)
+    }
+  }
+  // «Novedades»: solo lo aprobado DESPUÉS de la sesión anterior, para quien ya había entrado antes
+  const avisadas = useMemo(
+    () =>
+      porModulo && usuario
+        ? novedadesParaAviso({
+            novedades: NOVEDADES,
+            content,
+            anterior: usuario.anterior,
+            descartadas: vistas,
+            aprobada: ctx.aprobada,
+            permitida: (n) => permitida(n, usuario),
+            rutaOk: ctx.ruta,
+          })
+        : [],
+    [porModulo, usuario, content, vistas, ctx],
+  )
+  const verAviso = () => {
+    marcarVistas(avisadas.map((n) => n.id))
+    setPasos(pasosDeAviso(avisadas, ctx.ruta))
+    setI(0)
+    setAtras(false)
+  }
+  const descartarAviso = () => marcarVistas(avisadas.map((n) => n.id))
+
   const iniciar = (novedades: Novedad[]) => {
     marcarVistas(novedades.map((n) => n.id))
     setPasos(novedades.flatMap((n) => pasosDe(n, content, usuario, segunAcceso)))
@@ -87,10 +181,22 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     let intentos = 0
     let t = 0
     const buscar = () => {
-      el = paso.objetivo ? document.querySelector(`[data-guia="${paso.objetivo}"]`) : null
+      const objs = objetivos(paso)
+      for (const o of objs) {
+        el = document.querySelector(`[data-guia="${o}"]`)
+        if (el) break
+      }
       // «Pestañas»: si lo que señala el paso está en otra pestaña, se abre esa pestaña
-      if (!el && paso.objetivo) document.querySelector<HTMLElement>(`[data-pestana-guias~="${paso.objetivo}"]`)?.click()
-      if (el || !paso.objetivo) {
+      if (!el) {
+        for (const o of objs) {
+          const pestana = document.querySelector<HTMLElement>(`[data-pestana-guias~="${o}"]`)
+          if (pestana) {
+            pestana.click()
+            break
+          }
+        }
+      }
+      if (el || !objs.length) {
         el?.classList.add('guia-foco')
         el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
         return
@@ -98,9 +204,13 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
       // la pantalla aún carga: se espera un poco; si no aparece, esta persona no tiene eso y el paso se salta
       if (++intentos < 8) t = window.setTimeout(buscar, 250)
       else if (segunAcceso) {
-        const sig = atras ? i - 1 : i + 1
-        if (sig >= 0 && sig < pasos.length) setI(sig)
-        else setPasos([])
+        // el paso saltado se quita de la lista: el contador («Paso i de N») cuenta solo lo que sí se ve
+        const resto = pasos.filter((_, k) => k !== i)
+        const sig = atras ? i - 1 : i
+        if (sig >= 0 && sig < resto.length) {
+          setPasos(resto)
+          setI(sig)
+        } else setPasos([])
       }
     }
     t = window.setTimeout(buscar, 250)
@@ -112,7 +222,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
   }, [paso])
 
   return (
-    <Ctx.Provider value={{ disponibles, nuevas, iniciar, descartar }}>
+    <Ctx.Provider value={{ disponibles, nuevas, iniciar, descartar, porModulo, modulos, iniciarGuia, avisadas, verAviso, descartarAviso, invitar, responderInvitacion }}>
       {children}
       {paso && (
         <div role="dialog" aria-label="Guía" className="fixed inset-x-3 bottom-20 z-[1200] mx-auto max-w-md rounded-xl border border-sky-200 bg-white p-4 shadow-xl md:bottom-6">
@@ -147,13 +257,13 @@ export const useGuia = () => useContext(Ctx)
 
 /** Botón «?» que abre la guía completa de lo que la persona tiene (igual que en las tiendas). No sale si no hay guía. */
 export function BotonGuia({ className = '' }: { className?: string }) {
-  const { disponibles, iniciar } = useGuia()
+  const { disponibles, iniciar, porModulo, modulos, iniciarGuia } = useGuia()
   const { content } = useControl()
-  if (!disponibles.length || !novedadAprobada(content, 'diseno-ajustes')) return null
+  if (!(porModulo ? modulos.length : disponibles.length) || !novedadAprobada(content, 'diseno-ajustes')) return null
   return (
     <button
       type="button"
-      onClick={() => iniciar(disponibles)}
+      onClick={() => (porModulo ? iniciarGuia() : iniciar(disponibles))}
       data-guia="boton-guia"
       aria-label="Ver la guía de uso"
       title="Ver la guía de uso"
@@ -166,7 +276,43 @@ export function BotonGuia({ className = '' }: { className?: string }) {
 
 /** Aviso «Hay algo nuevo — Acompáñame a verlo» (una vez por persona y novedad). */
 export function AvisoNovedades() {
-  const { nuevas, iniciar, descartar } = useGuia()
+  const { nuevas, iniciar, descartar, porModulo, avisadas, verAviso, descartarAviso, invitar, responderInvitacion } = useGuia()
+  if (porModulo) {
+    if (invitar) {
+      return (
+        <div role="region" aria-label="Guía" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-sky-200 bg-sky-50 p-4">
+          <p className="min-w-0 basis-full font-semibold text-sky-900 sm:basis-auto sm:flex-1">¿Te muestro cómo funciona?</p>
+          <button type="button" onClick={() => responderInvitacion(true)} className="min-h-11 rounded-lg bg-sky-700 px-4 font-medium text-white">
+            Ver guía
+          </button>
+          <button type="button" onClick={() => responderInvitacion(false)} className="min-h-11 px-2 text-sm text-sky-900 underline">
+            Ahora no
+          </button>
+        </div>
+      )
+    }
+    if (!avisadas.length) return null
+    const MAX = 6
+    return (
+      <div role="region" aria-label="Novedades" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-sky-200 bg-sky-50 p-4">
+        <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
+          <p className="font-semibold text-sky-900">Novedades</p>
+          <ul className="mt-1 list-disc pl-5 text-sm text-sky-900/80">
+            {avisadas.slice(0, MAX).map((n) => (
+              <li key={n.id}>{n.corto}</li>
+            ))}
+            {avisadas.length > MAX && <li>y {avisadas.length - MAX} más</li>}
+          </ul>
+        </div>
+        <button type="button" onClick={verAviso} className="min-h-11 rounded-lg bg-sky-700 px-4 font-medium text-white">
+          Ver
+        </button>
+        <button type="button" onClick={descartarAviso} className="min-h-11 px-2 text-sm text-sky-900 underline">
+          Ahora no
+        </button>
+      </div>
+    )
+  }
   if (!nuevas.length) return null
   return (
     <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-sky-200 bg-sky-50 p-4">
