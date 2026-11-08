@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronRight, Crown, Lock, UsersRound } from 'lucide-react'
 import { api } from '../lib/api.ts'
+import PanelAdminComponente from './PanelAdminComponente.tsx'
 import { useNovedad } from '../lib/novedad.ts'
 import { puede, useSesion, type Usuario } from '../lib/sesion.tsx'
 
@@ -78,18 +79,49 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
   const [subId, setSubId] = useState<number | null>(subcomponentes[0]?.id ?? null)
   const [personaId, setPersonaId] = useState<number | null>(null)
   const [error, setError] = useState('')
-  const sub = subcomponentes.find((s) => s.id === subId) ?? null
+  // «Permisos del administrador de componente en Permisos»: solo el administrador general ve la entrada «Administradores de componente»
+  const { usuario: yo } = useSesion()
+  const enPermisos = useNovedad('admin-permisos-en-permisos') && puede(yo, 'usuarios.admin')
+  const admins = useMemo(() => usuarios.filter((u) => u.rol === 'admin-componente').sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')), [usuarios])
+  const idDeLaRuta = () => Number(new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('persona')) || null
+  const [verAdmins, setVerAdmins] = useState(() => enPermisos && admins.some((u) => u.id === idDeLaRuta()))
+  const [adminId, setAdminId] = useState<number | null>(() => (admins.some((u) => u.id === idDeLaRuta()) ? idDeLaRuta() : null))
+  useEffect(() => {
+    // el enlace «Permisos de esta persona» de Usuarios deja a la persona en la dirección
+    const leer = () => {
+      const id = idDeLaRuta()
+      if (enPermisos && id && admins.some((u) => u.id === id)) {
+        setVerAdmins(true)
+        setAdminId(id)
+      }
+    }
+    window.addEventListener('hashchange', leer)
+    return () => window.removeEventListener('hashchange', leer)
+  }, [enPermisos, admins])
+  const admin = admins.find((u) => u.id === adminId) ?? admins[0] ?? null
+  const guardarAdmin = async (u: PersonaEquipo, permisos: string[]) => {
+    setError('')
+    // la casilla cambia al instante; si el servidor no lo acepta, vuelve a como estaba
+    cambiarUsuario({ ...u, permisos })
+    try {
+      const { usuario } = await api<{ usuario: Usuario }>(`/usuarios/${u.id}`, { method: 'PUT', body: { permisos } })
+      cambiarUsuario({ ...u, ...usuario })
+    } catch (e) {
+      cambiarUsuario(u)
+      setError((e as Error).message)
+    }
+  }
+  const sub = !verAdmins ? subcomponentes.find((s) => s.id === subId) ?? null : null
   const miembros = useMemo(
     () => usuarios.filter((u) => u.rol !== 'admin' && u.rol !== 'admin-componente' && (u.subcomponenteId === subId || u.apoyo.includes(subId ?? -1))).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
     [usuarios, subId],
   )
   const persona = miembros.find((u) => u.id === personaId) ?? miembros[0] ?? null
-  useEffect(() => setError(''), [subId, personaId])
+  useEffect(() => setError(''), [subId, personaId, verAdmins, adminId])
   const cuenta = (id: number) => usuarios.filter((u) => u.rol !== 'admin' && u.rol !== 'admin-componente' && (u.subcomponenteId === id || u.apoyo.includes(id))).length
   const principalDe = (u: PersonaEquipo) => subcomponentes.find((s) => s.id === u.subcomponenteId)
 
   // «Líderes por administrador de componente»: la administradora de componente solo marca líderes si el administrador general se lo dio
-  const { usuario: yo } = useSesion()
   const sinLider = yo?.rol === 'admin-componente' && !puede(yo, 'lideres.marcar')
   const marcarLider = async (u: PersonaEquipo, lider: boolean) => {
     setError('')
@@ -111,6 +143,17 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
           <Lock aria-hidden className="size-4 shrink-0 text-escudo-verde-oscuro" />
           <span><span className="font-semibold text-slate-900">Administrador</span> · siempre puede todo</span>
         </p>
+        {enPermisos && admins.length > 0 && (
+          <button
+            type="button"
+            aria-current={verAdmins ? 'true' : undefined}
+            onClick={() => setVerAdmins(true)}
+            className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl bg-white px-3 text-left ring-1 ring-black/5 transition-colors hover:bg-sky-50 aria-[current]:bg-sky-50 aria-[current]:ring-2 aria-[current]:ring-sky-700"
+          >
+            <span className="font-medium">Administradores de componente</span>
+            <span className="text-xs tabular-nums text-slate-500">{admins.length} persona{admins.length === 1 ? '' : 's'}</span>
+          </button>
+        )}
         {componentes.map((c) => {
           const suyos = subcomponentes.filter((s) => s.componenteId === c.id)
           if (!suyos.length) return null
@@ -122,8 +165,9 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
                   <li key={s.id}>
                     <button
                       type="button"
-                      aria-current={s.id === subId ? 'true' : undefined}
+                      aria-current={!verAdmins && s.id === subId ? 'true' : undefined}
                       onClick={() => {
+                        setVerAdmins(false)
                         setSubId(s.id)
                         setPersonaId(null)
                       }}
@@ -140,6 +184,29 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
         })}
         {!subcomponentes.length && <p className="text-sm text-slate-600">Todavía no hay subcomponentes. Créalos en <a href="#/componentes" className="text-sky-800 underline">Componentes</a>.</p>}
       </nav>
+
+      {verAdmins && enPermisos && admin && (
+        <section aria-labelledby="admins-titulo" className="min-w-0 space-y-4 rounded-2xl bg-white p-4 ring-1 ring-black/5 sm:p-5">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="mr-auto">
+              <h3 id="admins-titulo" className="text-lg font-bold">Administradores de componente</h3>
+              <p className="text-sm text-slate-600">Lo que cada uno puede hacer en sus componentes. Se guarda al instante.</p>
+            </div>
+            <label className="block w-full sm:w-72">
+              <span className="text-sm font-medium">Persona</span>
+              <select value={admin.id} onChange={(e) => setAdminId(Number(e.target.value))} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3">
+                {admins.map((u) => (
+                  <option key={u.id} value={u.id}>{u.nombre}{u.activo ? '' : ' · desactivado'}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+          <div data-guia="admin-permisos">
+            <PanelAdminComponente key={admin.id} permisos={admin.permisos} deshabilitado={!admin.activo} alCambiar={(nuevos) => guardarAdmin(admin, nuevos)} />
+          </div>
+        </section>
+      )}
 
       {sub && (
         <section aria-labelledby="sub-titulo" className="min-w-0 space-y-4 rounded-2xl bg-white p-4 ring-1 ring-black/5 sm:p-5">

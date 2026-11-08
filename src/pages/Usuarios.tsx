@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { novedadAprobada } from '../../shared/control.js'
-import { permisosGestionOfrecidos, permisosOfrecidos } from '../../shared/visitas.js'
+import { permisosOfrecidos } from '../../shared/visitas.js'
 import { api } from '../lib/api.ts'
 import { useControl } from '../lib/control.tsx'
 import { puede, useSesion, type Usuario } from '../lib/sesion.tsx'
 import RevisionIdentidad, { EstadoIdentidad } from '../components/RevisionIdentidad.tsx'
+import PanelAdminComponente from '../components/PanelAdminComponente.tsx'
 import Paginado from '../components/Paginado.tsx'
 import { Plus, Search } from 'lucide-react'
 import { useNovedad } from '../lib/novedad.ts'
@@ -12,9 +13,6 @@ import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
 import { fechaCO } from '../../shared/visitas.js'
 
 const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
-
-// «Permisos del administrador de componente»: lo que el general le deja ver de todo lo de sus componentes
-const VER_TODO: Record<string, string> = { 'actas.todas': 'Ver todas las actas de sus componentes', 'evidencias.todas': 'Ver todas las evidencias de sus componentes', 'visitas.ver': 'Ver todas las visitas de sus componentes' }
 
 /** Panel del administrador: crear usuarios, permisos, desactivar y poner contraseña nueva. */
 export default function Usuarios() {
@@ -116,9 +114,8 @@ export default function Usuarios() {
   const { usuario: yo } = useSesion()
   // el botón de revisar identidad: el general siempre; el de componente, con «Revisar la identidad de su gente» si el general se los fue dando
   const puedeRevisar = general || !adminPermisos || puede(yo, 'identidad.componente')
-  const gestion = permisosGestionOfrecidos(content)
-  const trabajo = aprobados.filter((p) => !VER_TODO[p.id])
-  const verTodo = aprobados.filter((p) => VER_TODO[p.id])
+  // «Permisos del administrador de componente en Permisos»: el panel «Qué puede hacer» se mueve al módulo Permisos
+  const enPermisos = useNovedad('admin-permisos-en-permisos')
   const [creando, setCreando] = useState(false)
   const [buscar, setBuscar] = useState('')
   const [filtro, setFiltro] = useState<'todas' | 'activas' | 'desactivadas' | 'revision' | 'borrar'>('todas')
@@ -290,25 +287,11 @@ export default function Usuarios() {
                     </fieldset>
                   )}
                   {general && u.rol === 'admin-componente' && adminPermisos && (
-                    <div data-guia="admin-permisos" className="mt-2 space-y-3 sm:pl-14">
-                      <p className="text-sm font-semibold">Qué puede hacer</p>
-                      {([['Administrar a su gente', gestion], ['Su propio trabajo', trabajo], ['Ver todo lo de sus componentes', verTodo.map((p) => ({ ...p, label: VER_TODO[p.id]! }))]] as const).map(([titulo, lista]) =>
-                        lista.length > 0 && (
-                          <fieldset key={titulo} className="rounded-xl p-3 ring-1 ring-black/5">
-                            <legend className="px-1 text-sm font-medium">{titulo}</legend>
-                            <div className="grid gap-x-6 sm:grid-cols-2">
-                              {lista.map((p) => (
-                                <label key={p.id} className="flex min-h-11 items-start gap-2 py-1.5 text-sm" title={p.desc}>
-                                  <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={u.permisos.includes(p.id)} onChange={(e) => cambiar(u, { permisos: e.target.checked ? [...u.permisos, p.id] : u.permisos.filter((x) => x !== p.id) })} />
-                                  <span>
-                                    <span className="block font-medium">{p.label}</span>
-                                    <span className="block text-xs text-slate-500">{p.desc}</span>
-                                  </span>
-                                </label>
-                              ))}
-                            </div>
-                          </fieldset>
-                        ),
+                    <div data-guia={enPermisos ? undefined : 'admin-permisos'} className="mt-2 sm:pl-14">
+                      {enPermisos ? (
+                        <a href={`#/permisos?persona=${u.id}`} className="inline-flex min-h-11 items-center text-sm font-medium text-sky-800 underline">Permisos de esta persona → Permisos</a>
+                      ) : (
+                        <PanelAdminComponente permisos={u.permisos} alCambiar={(nuevos) => cambiar(u, { permisos: nuevos })} />
                       )}
                     </div>
                   )}

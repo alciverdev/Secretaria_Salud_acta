@@ -679,6 +679,15 @@ export const NOVEDADES = [
     pasos: [{ ruta: '/actas', objetivo: 'actas-nueva', titulo: 'Toma de muestras de alimentos', texto: 'Al crear un acta aparece el grupo «Toma de muestras» con el acta del Laboratorio de Salud Pública, en el subcomponente de Alimentos.' }],
   },
   {
+    id: 'admin-permisos-en-permisos',
+    modulo: 'Permisos',
+    titulo: 'Los permisos del administrador de componente se dan en Permisos',
+    desc: 'El panel «Qué puede hacer» del administrador de componente deja de estar en su tarjeta de Usuarios y pasa al módulo Permisos, donde se dan todos los permisos. En Permisos, el administrador general ve arriba de los subcomponentes la entrada «Administradores de componente»: elige a la persona y marca lo que puede hacer (administrar a su gente, su propio trabajo y ver todo lo de sus componentes), con guardado al instante. En Usuarios, la tarjeta conserva los componentes que administra y un enlace «Permisos de esta persona» que lleva a Permisos con esa persona elegida. El administrador de componente no ve esa entrada ni puede cambiar los permisos de otros administradores. Si Permisos se ve por niveles o en su forma clásica, el panel se queda en Usuarios.',
+    requiere: ['admin-componente-permisos', 'permisos-modulo', 'equipo-subcomponentes'],
+    perm: 'usuarios.admin',
+    pasos: [{ ruta: '/permisos', objetivo: 'admin-permisos', titulo: 'Permisos de los administradores de componente', texto: 'Elige «Administradores de componente», escoge a la persona y marca lo que puede hacer. Se guarda al instante.' }],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

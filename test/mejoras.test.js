@@ -661,3 +661,19 @@ test('«Toma de muestras de alimentos»: los textos largos de la tabla se ajusta
   assert.ok(!texto.includes('…') && !texto.includes('...'), 'no hay texto truncado con puntos suspensivos')
   await aprobar({ 'acta-toma-muestras-alimentos': false })
 })
+
+test('«Permisos del administrador de componente en Permisos»: novedad nueva con su guía, sin aprobar no cambia nada y exige sus tres requisitos', async () => {
+  const { NOVEDADES, novedadAprobada } = await import('../shared/control.js')
+  const n = NOVEDADES.find((x) => x.id === 'admin-permisos-en-permisos')
+  assert.ok(n, 'está registrada')
+  assert.equal(n.modulo, 'Permisos')
+  assert.equal(n.perm, 'usuarios.admin')
+  assert.deepEqual([...n.requiere].sort(), ['admin-componente-permisos', 'equipo-subcomponentes', 'permisos-modulo'])
+  assert.equal(n.pasos[0].ruta, '/permisos')
+  assert.equal(n.pasos[0].objetivo, 'admin-permisos')
+  assert.equal(novedadAprobada({}, n.id), false)
+  // el panel de Permisos lleva la marca de la guía
+  assert.ok(fs.readFileSync(new URL('../src/components/PermisosEquipo.tsx', import.meta.url), 'utf8').includes('data-guia="admin-permisos"'))
+  // aprobarla sola (sin sus requisitos) no la activa
+  assert.equal(novedadAprobada({ devNovedades: { [n.id]: true } }, n.id), false)
+})
