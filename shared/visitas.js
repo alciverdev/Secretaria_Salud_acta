@@ -50,8 +50,10 @@ export const PERMISOS_ADMIN = ['usuarios.admin', ...PERMISOS.map((p) => p.id)]
 export const ROL_ADMIN_COMPONENTE = 'admin-componente'
 export const esAdminComponente = (u) => u?.rol === ROL_ADMIN_COMPONENTE
 export const PERMISOS_ADMIN_COMPONENTE = ['usuarios.componente', ...PERMISOS.map((p) => p.id)]
+/** «Líderes por administrador de componente»: el administrador general le da a un administrador de componente el permiso de marcar líderes. */
+export const PERMISO_LIDERES = 'lideres.marcar'
 export const permisosDe = (u) =>
-  u?.rol === 'admin' ? PERMISOS_ADMIN : esAdminComponente(u) ? PERMISOS_ADMIN_COMPONENTE : (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p))
+  u?.rol === 'admin' ? PERMISOS_ADMIN : esAdminComponente(u) ? [...PERMISOS_ADMIN_COMPONENTE, ...((u.permisos ?? []).includes(PERMISO_LIDERES) ? [PERMISO_LIDERES] : [])] : (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p))
 export const tiene = (u, perm) => permisosDe(u).includes(perm)
 /** ¿Se ofrece este permiso? (sus novedades están aprobadas) */
 export const permisoActivo = (content, p) => [].concat(p.novedad ?? []).every((n) => novedadAprobada(content, n))

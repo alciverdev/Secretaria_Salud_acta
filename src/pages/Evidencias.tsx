@@ -3,6 +3,7 @@ import { ChevronRight, Search } from 'lucide-react'
 import { DatosFoto, Miniatura, VisorFoto } from '../components/Fotos.tsx'
 import Paginado from '../components/Paginado.tsx'
 import { api } from '../lib/api.ts'
+import { useNovedad } from '../lib/novedad.ts'
 import { fechaCorta, type Evidencia } from '../lib/evidencias.ts'
 
 // Módulo «Evidencias» (novedad «evidencias»): componente › subcomponente › persona › municipio › tipo de acta › actas con sus fotos.
@@ -37,6 +38,11 @@ const NIVELES: Nivel[] = [
   { titulo: 'Municipio', plural: 'Municipios', clave: (a) => a.municipio, nombre: (a) => a.municipio },
   { titulo: 'Tipo de acta', plural: 'Tipos de acta', clave: (a) => a.tipo, nombre: (a) => a.formulario },
 ]
+
+// «Evidencias por año»: entre el componente y el subcomponente va la carpeta del año (en que se finalizó el acta); la búsqueda de
+// arriba solo mira dentro de la carpeta donde estás (todo, un componente, un año, un subcomponente…).
+const anioDe = (a: ActaEvidencias) => (a.finalizadoEn ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric' }).format(new Date(a.finalizadoEn)) : 'Sin año')
+const NIVELES_ANIO: Nivel[] = [NIVELES[0], { titulo: 'Año', plural: 'Años', clave: anioDe, nombre: anioDe }, ...NIVELES.slice(1)]
 
 const normal = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 const digitos = (s: string) => s.replace(/\D/g, '')
@@ -108,6 +114,8 @@ export default function Evidencias() {
   const [error, setError] = useState('')
   const [camino, setCamino] = useState<string[]>([])
   const [buscar, setBuscar] = useState('')
+  const porAnio = useNovedad('evidencias-por-anio')
+  const NIVELES_USO = porAnio ? NIVELES_ANIO : NIVELES
 
   useEffect(() => {
     api<{ actas: ActaEvidencias[] }>('/evidencias')
@@ -116,8 +124,8 @@ export default function Evidencias() {
   }, [])
 
   // las actas del nivel donde se está (lo elegido en cada nivel anterior)
-  const enCamino = useMemo(() => (actas ?? []).filter((a) => camino.every((k, i) => NIVELES[i].clave(a) === k)), [actas, camino])
-  const nivel = camino.length < NIVELES.length ? NIVELES[camino.length] : null
+  const enCamino = useMemo(() => (actas ?? []).filter((a) => camino.every((k, i) => NIVELES_USO[i].clave(a) === k)), [actas, camino])
+  const nivel = camino.length < NIVELES_USO.length ? NIVELES_USO[camino.length] : null
   const opciones = useMemo(() => {
     if (!nivel) return []
     const m = new Map<string, { clave: string; nombre: string; actas: ActaEvidencias[] }>()
@@ -127,12 +135,12 @@ export default function Evidencias() {
       o.actas.push(a)
       m.set(k, o)
     }
-    return [...m.values()].sort((x, y) => orden(x.nombre, y.nombre))
+    return [...m.values()].sort((x, y) => (nivel.titulo === 'Año' ? orden(y.nombre, x.nombre) : orden(x.nombre, y.nombre)))
   }, [enCamino, nivel])
   const resultados = useMemo(() => (buscar.trim() || !nivel ? enCamino.filter((a) => coincide(a, buscar)).sort((x, y) => String(y.finalizadoEn).localeCompare(String(x.finalizadoEn))) : []), [enCamino, buscar, nivel])
   const nombreDe = (i: number) => {
-    const a = (actas ?? []).find((x) => camino.slice(0, i + 1).every((k, j) => NIVELES[j].clave(x) === k))
-    return a ? NIVELES[i].nombre(a) : camino[i]
+    const a = (actas ?? []).find((x) => camino.slice(0, i + 1).every((k, j) => NIVELES_USO[j].clave(x) === k))
+    return a ? NIVELES_USO[i].nombre(a) : camino[i]
   }
   const viendoActas = Boolean(buscar.trim()) || !nivel
 
@@ -140,7 +148,7 @@ export default function Evidencias() {
     <div className="space-y-5">
       <div>
         <h2 className="text-xl font-bold sm:text-2xl">Evidencias</h2>
-        <p className="text-sm text-slate-600">Las actas finalizadas con sus fotos. Entra por componente hasta el tipo de acta, o busca directo.</p>
+        <p className="text-sm text-slate-600">Las actas finalizadas con sus fotos. Entra por componente hasta el tipo de acta, o busca directo{porAnio ? ': la búsqueda solo mira dentro de la carpeta donde estás' : ''}.</p>
       </div>
 
       <div data-guia="evidencias-filtro" className="space-y-3">
@@ -157,7 +165,7 @@ export default function Evidencias() {
             <span key={i} className="flex items-center gap-1">
               <ChevronRight aria-hidden className="size-4 text-slate-400" />
               <button type="button" onClick={() => setCamino(camino.slice(0, i + 1))} className={`min-h-11 rounded-lg px-2 text-left ${i < camino.length - 1 ? 'text-sky-800 underline' : 'font-semibold'}`} aria-current={i === camino.length - 1 ? 'page' : undefined}>
-                <span className="block text-[0.7rem] font-normal text-slate-500">{NIVELES[i].titulo}</span>
+                <span className="block text-[0.7rem] font-normal text-slate-500">{NIVELES_USO[i].titulo}</span>
                 {nombreDe(i)}
               </button>
             </span>

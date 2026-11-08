@@ -72,7 +72,7 @@ export default function Usuarios() {
     }
   }
 
-  const cambiar = async (u: Usuario, patch: Partial<{ permisos: string[]; activo: boolean; clave: string; adminComponentes: number[] }>) => {
+  const cambiar = async (u: Usuario, patch: Partial<{ permisos: string[]; activo: boolean; clave: string; adminComponentes: number[]; puedeLideres: boolean }>) => {
     setError('')
     setAviso('')
     // la casilla cambia al instante; si el servidor no lo acepta, vuelve a como estaba
@@ -108,6 +108,7 @@ export default function Usuarios() {
 
   // «Buscadores y nueva pantalla de Usuarios»
   const nueva = useNovedad('buscadores-usuarios')
+  const lideresAdmin = useNovedad('lideres-admin-componente')
   const [creando, setCreando] = useState(false)
   const [buscar, setBuscar] = useState('')
   const [filtro, setFiltro] = useState<'todas' | 'activas' | 'desactivadas' | 'revision' | 'borrar'>('todas')
@@ -255,6 +256,12 @@ export default function Usuarios() {
                       </div>
                     )}
                   </div>
+                  {general && u.rol === 'admin-componente' && lideresAdmin && (
+                    <label data-guia="puede-lideres" className="mt-2 flex min-h-11 items-center gap-2 text-sm sm:pl-14">
+                      <input type="checkbox" className="size-5" checked={u.permisos.includes('lideres.marcar')} onChange={(e) => cambiar(u, { puedeLideres: e.target.checked })} />
+                      Puede marcar líderes en sus componentes
+                    </label>
+                  )}
                   {general && u.rol === 'admin-componente' && comps.length > 0 && (
                     <fieldset className="mt-2 sm:pl-14">
                       <legend className="text-sm font-medium">Componentes que administra</legend>

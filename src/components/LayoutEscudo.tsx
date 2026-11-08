@@ -144,12 +144,14 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
   const lineas = useNovedad('diseno-ajustes')
   // «App accesible»: los títulos del menú con contraste suficiente (WCAG AA)
   const accesible = useNovedad('app-accesible')
+  // «Menú lateral que no se corta»: el encabezado y el pie quedan fijos y solo se desplaza la lista de opciones
+  const fijo = useNovedad('menu-lateral-fijo')
   return (
     <div className="min-h-dvh text-slate-900 md:flex">
       <SaltarAlContenido />
       {/* Escritorio y tableta: barra lateral verde con el escudo */}
-      <aside className="sticky top-0 hidden h-dvh w-72 shrink-0 flex-col overflow-y-auto bg-escudo-verde-oscuro text-white md:flex pl-safe">
-        <div className="rayos relative overflow-hidden px-5 pb-5 pt-6">
+      <aside className={`sticky top-0 hidden h-dvh w-72 shrink-0 flex-col ${fijo ? 'overflow-hidden' : 'overflow-y-auto'} bg-escudo-verde-oscuro text-white md:flex pl-safe`}>
+        <div className={`rayos relative overflow-hidden px-5 pb-5 pt-6 ${fijo ? 'shrink-0' : ''}`}>
           <div className="flex items-center gap-3">
             <Escudo className="w-14 drop-shadow-[0_4px_10px_rgba(0,0,0,0.35)]" />
             <div className="leading-tight">
@@ -160,8 +162,8 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
             <BotonGuia className="ml-auto border-escudo-amarillo/70 text-escudo-amarillo hover:bg-escudo-amarillo/15" />
           </div>
         </div>
-        <div className="franja-escudo h-1.5" />
-        <nav className="flex-1 space-y-5 px-3 py-5">
+        <div className={`franja-escudo h-1.5 ${fijo ? 'shrink-0' : ''}`} />
+        <nav className={`flex-1 space-y-5 px-3 py-5 ${fijo ? 'min-h-0 overflow-y-auto' : ''}`}>
           {GRUPOS.map((g) => {
             const del = items.filter((i) => i.grupo === g.id)
             if (!del.length) return null
@@ -183,7 +185,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
             )
           })}
         </nav>
-        <div className="space-y-3 p-3">
+        <div className={`space-y-3 p-3 ${fijo ? 'shrink-0' : ''}`}>
           <DescargarApk icono={lineas ? <Smartphone aria-hidden className="size-5" /> : undefined} />
           <Cuenta oscuro />
         </div>

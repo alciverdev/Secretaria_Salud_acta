@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Crown, Lock, UsersRound } from 'lucide-react'
 import { api } from '../lib/api.ts'
-import type { Usuario } from '../lib/sesion.tsx'
+import { puede, useSesion, type Usuario } from '../lib/sesion.tsx'
 
 // «Equipo por subcomponente»: Permisos se ve por subcomponente. A la izquierda los subcomponentes de cada componente; a la derecha
 // la persona (en una lista), si es la líder de su subcomponente principal y sus permisos agrupados por módulo.
@@ -65,6 +65,9 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
   const cuenta = (id: number) => usuarios.filter((u) => u.rol !== 'admin' && u.rol !== 'admin-componente' && (u.subcomponenteId === id || u.apoyo.includes(id))).length
   const principalDe = (u: PersonaEquipo) => subcomponentes.find((s) => s.id === u.subcomponenteId)
 
+  // «Líderes por administrador de componente»: la administradora de componente solo marca líderes si el administrador general se lo dio
+  const { usuario: yo } = useSesion()
+  const sinLider = yo?.rol === 'admin-componente' && !puede(yo, 'lideres.marcar')
   const marcarLider = async (u: PersonaEquipo, lider: boolean) => {
     setError('')
     try {
@@ -162,7 +165,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
                           type="button"
                           role="radio"
                           aria-checked={persona.lider === v}
-                          disabled={!persona.activo}
+                          disabled={!persona.activo || sinLider}
                           onClick={() => persona.lider !== v && marcarLider(persona, v as boolean)}
                           className="min-h-10 min-w-16 rounded-lg px-4 text-sm font-semibold text-slate-700 aria-checked:bg-sky-700 aria-checked:text-white disabled:opacity-50"
                         >
@@ -170,6 +173,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
                         </button>
                       ))}
                     </div>
+                    {sinLider && <p className="basis-full text-xs text-slate-600">Marcar líderes lo da el administrador general. Pídeselo si lo necesitas.</p>}
                     <p className="basis-full text-xs text-slate-600">{persona.lider ? 'Como líder ve todas las actas, evidencias y visitas del subcomponente.' : 'Permisos normales: ve lo suyo, salvo lo que marques abajo.'}</p>
                   </div>
                 ) : (

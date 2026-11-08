@@ -410,3 +410,31 @@ test('seguridad: la información de una visita solo dentro del alcance (componen
   assert.equal((await call('GET', `/visitas/${id}/info`, { token: await entrar('carla', 'carla-12345') })).status, 200)
   void otto
 })
+
+test('Líder por administradora de componente (con permiso del general) y Evidencias por año', async () => {
+  const lista = (await call('GET', '/usuarios', { token: admin })).data.usuarios
+  const carlaId = lista.find((u) => u.usuario === 'carla').id
+  const pedroId = lista.find((u) => u.usuario === 'pedro').id
+  const veId = lista.find((u) => u.usuario === 'vero').id
+  const carla = await entrar('carla', 'carla-12345')
+  // sin aprobar la novedad: no puede (como antes)
+  assert.equal((await call('PUT', `/componentes/usuario/${pedroId}`, { token: carla, body: { lider: true } })).status, 403)
+  await aprobar({ 'lideres-admin-componente': true })
+  // aprobada pero sin el permiso del general: tampoco
+  assert.equal((await call('PUT', `/componentes/usuario/${pedroId}`, { token: carla, body: { lider: true } })).status, 403)
+  // solo el general da el permiso, y solo a un administrador de componente
+  assert.equal((await call('PUT', `/usuarios/${pedroId}`, { token: admin, body: { puedeLideres: true } })).status, 400)
+  assert.equal((await call('PUT', `/usuarios/${carlaId}`, { token: carla, body: { puedeLideres: true } })).status, 404, 'ella no se lo da a sí misma')
+  assert.equal((await call('PUT', `/usuarios/${carlaId}`, { token: admin, body: { puedeLideres: true } })).status, 200)
+  const carla2 = await entrar('carla', 'carla-12345')
+  assert.ok((await call('GET', '/session', { token: carla2 })).data.usuario.permisos.includes('lideres.marcar'))
+  // con el permiso: marca líder a su gente (solo `lider`), no a la de otro componente
+  assert.equal((await call('PUT', `/componentes/usuario/${pedroId}`, { token: carla2, body: { lider: true } })).status, 200)
+  assert.equal((await call('PUT', `/componentes/usuario/${pedroId}`, { token: carla2, body: { lider: false, subcomponenteId: null } })).status, 404, 'solo puede cambiar el líder')
+  assert.equal((await call('PUT', `/componentes/usuario/${veId}`, { token: carla2, body: { lider: true } })).status, 404, 'otro componente')
+  assert.equal((await call('PUT', `/componentes/usuario/${pedroId}`, { token: carla2, body: { lider: false } })).status, 200)
+  // quitárselo
+  await call('PUT', `/usuarios/${carlaId}`, { token: admin, body: { puedeLideres: false } })
+  const carla3 = await entrar('carla', 'carla-12345')
+  assert.equal((await call('PUT', `/componentes/usuario/${pedroId}`, { token: carla3, body: { lider: true } })).status, 403)
+})

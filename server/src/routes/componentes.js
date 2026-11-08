@@ -1,9 +1,11 @@
 import { Router } from 'express'
 import { SIGLA_OK } from '../../../shared/formularios/index.js'
-import { requireAuth, requirePerm } from '../auth.js'
+import { requireAuth, requireIdentidad, requirePerm } from '../auth.js'
 import { novedadAprobada } from '../../../shared/control.js'
 import { actualizarComponente, actualizarSubcomponente, actualizarUsuario, componentePorId, crearComponente, crearSubcomponente, listarComponentes, listarSubcomponentes, listarUsuarios, subcomponentePorId, usuarioPorId } from '../datos.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
+import { gestion, gestiona, liderAdminActivo } from '../gestion.js'
+import { PERMISO_LIDERES, tiene } from '../../../shared/visitas.js'
 import { HttpError, hasDevKey } from '../security.js'
 import { readContent } from '../store.js'
 import { formatosDeSub, formatosDelComponente, formatosValidos } from '../../../shared/subcomponentes.js'
@@ -12,6 +14,15 @@ import { formatosDeSub, formatosDelComponente, formatosValidos } from '../../../
 // y asigna a qué componente pertenece cada persona. El consecutivo de las actas es de cada componente.
 const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
+// «Líderes por administrador de componente»: la administradora con ese permiso marca líderes entre la gente de sus componentes (solo `lider`)
+router.put('/usuario/:id', requireNovedad('componentes'), requireModulo('componentes'), requireAuth, requireIdentidad, (req, res, next) => Promise.resolve((async () => {
+  if (tiene(req.user, 'usuarios.admin') || !tiene(req.user, PERMISO_LIDERES) || !(await liderAdminActivo(req)) || !(await conEquipo(req))) return next()
+  const g = await gestion(req)
+  const u = await usuarioPorId(Number(req.params.id))
+  if (!g || !gestiona(g, u) || Object.keys(req.body ?? {}).some((k) => k !== 'lider') || typeof req.body?.lider !== 'boolean') throw new HttpError(404, 'Esa persona no existe.')
+  const n = await actualizarUsuario(u.id, { lider: req.body.lider })
+  res.json({ usuario: { id: n.id, componenteId: n.componenteId, subcomponenteId: n.subcomponenteId, apoyo: n.apoyo, lider: n.lider } })
+})()).catch(next))
 router.use(requireNovedad('componentes'), requireModulo('componentes'), requireAuth, requirePerm('usuarios.admin'))
 
 const nombreOk = (v) => {

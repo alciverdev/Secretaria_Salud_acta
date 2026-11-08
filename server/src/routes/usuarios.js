@@ -1,9 +1,9 @@
 import crypto from 'node:crypto'
 import { Router } from 'express'
-import { PERMISOS, ROL_ADMIN_COMPONENTE } from '../../../shared/visitas.js'
+import { PERMISOS, PERMISO_LIDERES, ROL_ADMIN_COMPONENTE } from '../../../shared/visitas.js'
 import { hashClave, publico, requireAuth, requireIdentidad, USUARIO_OK, validarClave } from '../auth.js'
 import { actualizarUsuario, borrarArchivo, borrarAvisos, crearUsuario, listarComponentes, listarUsuarios, usuarioPorId } from '../datos.js'
-import { adminComponenteActivo, exigirGestiona, gestiona, requireGestion } from '../gestion.js'
+import { adminComponenteActivo, exigirGestiona, gestiona, liderAdminActivo, requireGestion } from '../gestion.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError } from '../security.js'
 import { assertLimit } from '../service.js'
@@ -102,6 +102,12 @@ router.put('/:id', h(async (req, res) => {
   exigirGestiona(req.gestion, u)
   const b = req.body ?? {}
   const patch = {}
+  // «Líderes por administrador de componente»: solo el administrador general, y solo a un administrador de componente
+  if (b.puedeLideres !== undefined) {
+    if (typeof b.puedeLideres !== 'boolean' || u.rol !== ROL_ADMIN_COMPONENTE || !req.gestion.todo || !(await liderAdminActivo(req))) throw new HttpError(400, 'Ese permiso no se puede cambiar así.')
+    const otros = (u.permisos ?? []).filter((p) => p !== PERMISO_LIDERES)
+    patch.permisos = b.puedeLideres ? [...otros, PERMISO_LIDERES] : otros
+  }
   if (b.adminComponentes !== undefined) {
     if (u.rol !== ROL_ADMIN_COMPONENTE || !(await adminComponenteActivo(req))) throw new HttpError(400, 'Esa persona no es administradora de componente.')
     patch.adminComponentes = await componentesOk(b.adminComponentes, req.gestion)

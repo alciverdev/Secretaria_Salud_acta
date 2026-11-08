@@ -10,6 +10,9 @@ import { readContent } from './store.js'
 
 export const adminComponenteActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'admin-componente')
 
+// «Líderes por administrador de componente»
+export const liderAdminActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'lideres-admin-componente')
+
 /** { todo: true } el administrador general; { todo: false, comps } un administrador de componente; null si no controla a nadie. */
 export async function gestion(req) {
   if (tiene(req.user, 'usuarios.admin')) return { todo: true, comps: new Set() }
