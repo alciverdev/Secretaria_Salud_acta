@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NOVEDADES, esBase, novedadAprobada, type Content, type Novedad } from '../../shared/control.js'
-import { GUIA, guiaCompleta, novedadesParaAviso, pasosDeAviso, pasosDeModulo, type CtxGuia, type ModuloGuia, type PasoVisto } from '../../shared/guia.js'
+import { GUIA, guiaCompleta, novedadesParaAviso, pasosDeAviso, pasosDeModulo, type CtxGuia, type EjemploGuia as EjemploGuiaTipo, type ModuloGuia, type PasoVisto } from '../../shared/guia.js'
 import { rutaPermitida } from './acceso-rutas.ts'
 import { useControl } from './control.tsx'
 import { navegar, useRuta } from './ruta.ts'
@@ -174,14 +174,18 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
 
   const paso = pasos[i]
   const [atras, setAtras] = useState(false)
+  // «guia-con-ejemplos»: si lo que explica el paso no existe, se queda en la pantalla y muestra su ejemplo (sin resaltar nada)
+  const conEjemplos = novedadAprobada(content, 'guia-con-ejemplos')
+  const [sinEl, setSinEl] = useState(false)
   useEffect(() => {
+    setSinEl(false)
     if (!paso) return
     navegar(paso.ruta)
     let el: Element | null = null
     let intentos = 0
     let t = 0
     const buscar = () => {
-      const objs = objetivos(paso)
+      const objs = objetivos(!paso.objetivo && conEjemplos && paso.objetivoConEjemplos ? { objetivo: paso.objetivoConEjemplos } : paso)
       for (const o of objs) {
         el = document.querySelector(`[data-guia="${o}"]`)
         if (el) break
@@ -197,12 +201,15 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
         }
       }
       if (el || !objs.length) {
+        // «guia-con-ejemplos»: el elemento existe pero sin datos (data-vacio): se muestra el ejemplo y se resalta el real
+        if (el && conEjemplos && paso.ejemplo && (el.hasAttribute('data-vacio') || el.querySelector('[data-vacio]') || el.closest('[data-vacio]'))) setSinEl(true)
         el?.classList.add('guia-foco')
         el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
         return
       }
       // la pantalla aún carga: se espera un poco; si no aparece, esta persona no tiene eso y el paso se salta
       if (++intentos < 8) t = window.setTimeout(buscar, 250)
+      else if (conEjemplos && paso.ejemplo) setSinEl(true)
       else if (segunAcceso) {
         // el paso saltado se quita de la lista: el contador («Paso i de N») cuenta solo lo que sí se ve
         const resto = pasos.filter((_, k) => k !== i)
@@ -225,12 +232,13 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{ disponibles, nuevas, iniciar, descartar, porModulo, modulos, iniciarGuia, avisadas, verAviso, descartarAviso, invitar, responderInvitacion }}>
       {children}
       {paso && (
-        <div role="dialog" aria-label="Guía" className="fixed inset-x-3 bottom-20 z-[1200] mx-auto max-w-md rounded-xl border border-sky-200 bg-white p-4 shadow-xl md:bottom-6">
+        <div role="dialog" aria-label="Guía" className={`fixed inset-x-3 bottom-20 z-[1200] mx-auto max-w-md rounded-xl border border-sky-200 bg-white p-4 shadow-xl md:bottom-6 ${conEjemplos ? 'max-h-[80vh] overflow-y-auto' : ''}`}>
           <p className="text-xs font-medium text-sky-700">
             Paso {i + 1} de {pasos.length}
           </p>
           <h3 className="mt-1 font-semibold">{paso.titulo}</h3>
           <p className="mt-1 text-sm text-slate-700">{paso.texto}</p>
+          {conEjemplos && paso.ejemplo && sinEl && <EjemploGuia ejemplo={paso.ejemplo} />}
           <div className="mt-3 flex items-center justify-between gap-2">
             <button type="button" onClick={cerrar} className="min-h-11 px-2 text-sm text-slate-600 underline">
               Cerrar
@@ -249,6 +257,25 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
         </div>
       )}
     </Ctx.Provider>
+  )
+}
+
+/** Mini-maqueta ilustrativa: datos inventados, en el estilo de las listas de la app. */
+function EjemploGuia({ ejemplo }: { ejemplo: EjemploGuiaTipo }) {
+  return (
+    <div role="group" aria-label="Ejemplo ilustrativo, no son datos reales" className="mt-2 rounded-lg border border-dashed border-slate-300 p-2">
+      <p className="text-xs font-medium text-slate-600">Ejemplo: así se verá cuando tengas datos</p>
+      {ejemplo.etiqueta && <p className="mt-0.5 text-xs text-slate-500">{ejemplo.etiqueta}</p>}
+      <ul className="mt-1 divide-y divide-slate-100 rounded-md bg-white ring-1 ring-black/5">
+        {ejemplo.filas.map((f, k) => (
+          <li key={`${k}-${f.principal}`} className="flex flex-wrap items-center justify-between gap-x-2 px-2 py-1.5 text-xs">
+            <span className="min-w-0 break-words font-medium text-slate-800">{f.principal}</span>
+            {f.marca && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">{f.marca}</span>}
+            {f.secundario && <span className="basis-full break-words text-slate-500">{f.secundario}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

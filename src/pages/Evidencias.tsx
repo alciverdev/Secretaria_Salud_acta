@@ -151,7 +151,7 @@ export default function Evidencias() {
         <p className="text-sm text-slate-600">Las actas finalizadas con sus fotos. Entra por componente hasta el tipo de acta, o busca directo{porAnio ? ': la búsqueda solo mira dentro de la carpeta donde estás' : ''}.</p>
       </div>
 
-      <div data-guia="evidencias-filtro" className="space-y-3">
+      <div data-guia="evidencias-filtro" data-vacio={actas !== null && !actas.length ? '' : undefined} className="space-y-3">
         <label className="relative block">
           <span className="sr-only">Buscar por número de acta, establecimiento o NIT/CC</span>
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-slate-400" />

@@ -31,7 +31,7 @@ export default function PermisosPorNivel({ personas, ofrecidos, guardar }: { per
     guardar(u, p)
   }
   return (
-    <div data-guia="permisos-tabla" className="space-y-3">
+    <div data-guia="permisos-tabla" data-vacio={!personas.length ? '' : undefined} className="space-y-3">
       <Paginado items={personas} etiqueta="personas">
         {(pagina) => (
           <ul className="space-y-3">

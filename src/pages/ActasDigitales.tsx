@@ -239,7 +239,7 @@ export default function ActasDigitales() {
           </select>
         )}
       </div>
-      <div data-guia="actas-lista">
+      <div data-guia="actas-lista" data-vacio={!actas.length ? '' : undefined}>
         <Paginado items={visibles} reinicio={`${filtro}|${persona}|${qa}`} etiqueta="actas">
           {(pagina) => (
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">

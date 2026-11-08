@@ -263,7 +263,7 @@ export default function Visitas() {
         </form>
       )}
 
-      <section data-guia="visitas-lista" className="space-y-3">
+      <section data-guia="visitas-lista" data-vacio={!visitas.length && !errorLista ? '' : undefined} className="space-y-3">
         <div data-guia="visitas-filtro" className="flex flex-wrap items-end gap-3">
           <h3 className="mr-auto basis-full font-semibold sm:basis-auto">{todos ? 'Visitas del equipo' : 'Mis visitas'}</h3>
           {puedeTodos && (

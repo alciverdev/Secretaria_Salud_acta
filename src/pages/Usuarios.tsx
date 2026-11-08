@@ -233,7 +233,7 @@ export default function Usuarios() {
         {!filtradas.length && <p className="rounded-xl bg-white p-4 text-slate-600 ring-1 ring-black/5">{q ? `Nadie coincide con «${buscar}».` : 'No hay personas con ese filtro.'}</p>}
         <Paginado items={filtradas} etiqueta="personas" reinicio={`${q}|${filtro}`} siempre>
           {(pagina) => (
-            <ul data-guia="usuarios-lista" className="divide-y divide-slate-100 rounded-2xl bg-white ring-1 ring-black/5">
+            <ul data-guia="usuarios-lista" data-vacio={!lista.some((x) => x.rol !== 'admin') ? '' : undefined} className="divide-y divide-slate-100 rounded-2xl bg-white ring-1 ring-black/5">
               {pagina.map((u) => (
                 <li key={u.id} className="p-4">
                   <div className="flex flex-wrap items-start gap-3">
@@ -383,7 +383,7 @@ export default function Usuarios() {
 
       <Paginado items={lista} etiqueta="personas">
         {(pagina) => (
-      <ul data-guia="usuarios-lista" className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+      <ul data-guia="usuarios-lista" data-vacio={!lista.some((x) => x.rol !== 'admin') ? '' : undefined} className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
         {pagina.map((u) => (
           <li key={u.id} className={`flex flex-wrap items-center gap-x-6 gap-y-2 p-3 ${u.activo ? '' : 'opacity-60'}`}>
             <div className="min-w-48 flex-1">

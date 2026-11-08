@@ -1,7 +1,9 @@
 import type { Content, Novedad } from './control.js'
-export interface PasoGuia { ruta?: string; objetivo?: string | string[]; titulo: string; texto: string; novedad?: string; perm?: string | string[] }
+export interface FilaEjemplo { principal: string; secundario?: string; marca?: string }
+export interface EjemploGuia { etiqueta?: string; filas: FilaEjemplo[] }
+export interface PasoGuia { ejemplo?: EjemploGuia; fijo?: boolean; objetivoConEjemplos?: string; ruta?: string; objetivo?: string | string[]; titulo: string; texto: string; novedad?: string; perm?: string | string[] }
 export interface ModuloGuia { modulo: string; ruta: string; titulo: string; pasos: PasoGuia[] }
-export interface PasoVisto { ruta: string; objetivo?: string | string[]; titulo: string; texto: string }
+export interface PasoVisto { ejemplo?: EjemploGuia; objetivoConEjemplos?: string; ruta: string; objetivo?: string | string[]; titulo: string; texto: string }
 export interface CtxGuia { aprobada: (id: string) => boolean; permitido: (perm: string) => boolean; ruta: (ruta: string) => boolean }
 export const GUIA: ModuloGuia[]
 export function pasosDeModulo(m: ModuloGuia, ctx: CtxGuia): (PasoGuia & { ruta: string })[]

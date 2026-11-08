@@ -768,3 +768,49 @@ test('«Novedades»: la persona nueva no ve el aviso y la antigua solo ve lo apr
   assert.equal(pasos[0].ruta, '/evidencias')
   assert.equal(pasos[0].texto, 'Evidencias por año')
 })
+
+test('«guia-con-ejemplos»: novedad que depende de la guía por módulo y todo paso de lista trae un ejemplo corto', async () => {
+  const { NOVEDADES } = await import('../shared/control.js')
+  const { GUIA } = await import('../shared/guia.js')
+  const n = NOVEDADES.find((x) => x.id === 'guia-con-ejemplos')
+  assert.ok(n && !n.interna)
+  assert.deepEqual(n.requiere, ['guia-por-modulo'])
+  assert.ok(n.corto.split(' ').length <= 8)
+  assert.equal(n.pasos.length, 1)
+  assert.equal(n.pasos[0].objetivo, 'boton-guia')
+  let conEjemplo = 0
+  for (const m of GUIA) {
+    for (const p of m.pasos) {
+      if (p.objetivo) assert.ok(p.ejemplo || p.fijo, `${m.modulo}: «${p.titulo}» necesita ejemplo o fijo`)
+      if (!p.ejemplo) continue
+      conEjemplo++
+      assert.ok(p.ejemplo.filas.length >= 1 && p.ejemplo.filas.length <= 3)
+      for (const f of p.ejemplo.filas) {
+        assert.ok(f.principal.length <= 70 && (f.secundario ?? '').length <= 70 && (f.marca ?? '').length <= 70, f.principal)
+      }
+    }
+  }
+  assert.ok(conEjemplo >= 10)
+})
+
+test('«guia-con-ejemplos»: cada objetivo con ejemplo está marcado con data-vacio en su pantalla', async () => {
+  const { GUIA } = await import('../shared/guia.js')
+  const { readFileSync, readdirSync, statSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const archivos = []
+  const recorre = (d) => readdirSync(d).forEach((n) => { const p = join(d, n); if (statSync(p).isDirectory()) recorre(p); else if (/\.tsx$/.test(n)) archivos.push(readFileSync(p, 'utf8')) })
+  recorre('src')
+  // este elemento solo existe cuando hay datos (la guía lo busca y, si falta, muestra el ejemplo)
+  const SOLO_CON_DATOS = ['admin-permisos']
+  for (const m of GUIA) {
+    for (const p of m.pasos) {
+      if (!p.ejemplo) continue
+      assert.ok(p.objetivo || p.objetivoConEjemplos, `«${p.titulo}»: un ejemplo necesita objetivo`)
+      for (const o of [].concat(p.objetivo ?? p.objetivoConEjemplos)) {
+        if (SOLO_CON_DATOS.includes(o)) continue
+        const ok = archivos.some((t) => new RegExp(`data-guia=(?:"${o}"|\{[^}]*'${o}'[^}]*\})[^>]*data-vacio=\{`).test(t))
+        assert.ok(ok, `${o}: falta data-vacio en su pantalla`)
+      }
+    }
+  }
+})

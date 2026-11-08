@@ -145,7 +145,7 @@ function MigrarFormatos({ c, ambiental, guardar }: { c: Componente; ambiental: b
     }
   }
   return (
-    <div className="basis-full rounded-lg bg-white ring-1 ring-black/5" data-guia="componente-formatos">
+    <div className="basis-full rounded-lg bg-white ring-1 ring-black/5" data-guia="componente-formatos" data-vacio={!tiene.length ? '' : undefined}>
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <span className="flex-1 text-sm">Formatos del componente · <span className="font-medium">{tiene.length ? `${tiene.length} de ${lista.length}` : 'ninguno'}</span></span>
         <button type="button" aria-expanded={abierto} onClick={() => { setMarcados(tiene); setAbierto(!abierto) }} className="min-h-11 rounded-lg border border-sky-700 px-4 text-sm font-semibold text-sky-800">Migrar formatos</button>
@@ -367,7 +367,7 @@ export default function Componentes() {
       </form>
   )
   const lista = (
-      <div data-guia={!pest && subs ? 'subcomponentes' : undefined}>
+      <div data-guia={!pest && subs ? 'subcomponentes' : undefined} data-vacio={!subs?.length ? '' : undefined}>
         <Paginado items={componentes} etiqueta="componentes">
           {(pagina) => (
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
@@ -401,7 +401,7 @@ export default function Componentes() {
       </div>
   )
   const secSubs = (
-    <div data-guia="subcomponentes" className="space-y-3">
+    <div data-guia="subcomponentes" data-vacio={!subs?.length ? '' : undefined} className="space-y-3">
       {!componentes.length && <p className="text-slate-600">Todavía no hay componentes. Créalos en la pestaña «Componentes».</p>}
       {subs &&
         componentes.map((c, i) => (
@@ -416,7 +416,7 @@ export default function Componentes() {
     </div>
   )
   const secPersonas = (
-      <section data-guia="componentes-personas" className="space-y-2">
+      <section data-guia="componentes-personas" data-vacio={!personas.length ? '' : undefined} className="space-y-2">
         <h3 className="font-semibold">{equipo ? 'Subcomponente principal y de apoyo de cada persona' : subs ? 'A qué componente y subcomponente pertenece cada persona' : 'A qué componente pertenece cada persona'}</h3>
         {comodos && (
           <label className="relative block">

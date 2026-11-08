@@ -100,7 +100,7 @@ export default function ActasDigitales() {
           </button>
         ))}
       </div>
-      <ul data-guia="actas-lista" className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+      <ul data-guia="actas-lista" data-vacio={!actas.length ? '' : undefined} className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
         {!visibles.length && <li className="p-4 text-slate-600">{actas.length ? 'No hay actas con ese filtro.' : 'Todavía no hay actas. Toca «+ Nueva acta» para empezar.'}</li>}
         {visibles.map((a) => (
           <li key={a.id}>

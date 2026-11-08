@@ -96,7 +96,7 @@ export default function Historial() {
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {d && !d.movimientos.length && !cargando && <p className="rounded-xl bg-white p-4 text-slate-600 ring-1 ring-black/5">{hayFiltros ? 'No hay movimientos con esos filtros.' : 'Todavía no hay movimientos.'}</p>}
 
-      <ol data-guia="historial-lista" aria-busy={cargando} className={`divide-y divide-slate-100 rounded-2xl bg-white ring-1 ring-black/5 ${cargando ? 'opacity-60' : ''}`}>
+      <ol data-guia="historial-lista" data-vacio={d !== null && !d.movimientos.length && !cargando ? '' : undefined} aria-busy={cargando} className={`divide-y divide-slate-100 rounded-2xl bg-white ring-1 ring-black/5 ${cargando ? 'opacity-60' : ''}`}>
         {d?.movimientos.map((m) => (
           <li key={m.id} className="space-y-1 p-4">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">

@@ -3,6 +3,9 @@
 //   novedad  el paso solo sale si esa función está aprobada
 //   perm     el paso solo sale a quien tiene ese permiso (o alguno, si es una lista)
 //   objetivo un data-guia, o una lista de alternativas (se señala el primero que exista); sin objetivo, el paso es solo un texto
+//   ejemplo  { etiqueta?, filas:[{ principal, secundario?, marca? }] }: datos inventados que la guía muestra (novedad «guia-con-ejemplos») si lo que explica aún no existe
+//   objetivoConEjemplos  objetivo que solo se usa con la novedad «guia-con-ejemplos» (sin ella, el paso sigue siendo solo texto)
+//   fijo     el objetivo es un control que siempre existe (no es de una lista de datos)
 //   ruta     opcional en el paso: otra pantalla del mismo módulo
 
 export const GUIA = [
@@ -11,9 +14,9 @@ export const GUIA = [
     ruta: '/inicio',
     titulo: 'Inicio',
     pasos: [
-      { objetivo: 'inicio-acciones', titulo: 'Accesos rápidos', texto: 'Desde aquí vas directo a lo que más usas.' },
-      { objetivo: 'inicio-resumen', novedad: 'inicio-dashboard', titulo: 'Tu resumen', texto: 'Tus actas y visitas de un vistazo.' },
-      { objetivo: 'menu-cuenta', titulo: 'Tu cuenta', texto: 'Aquí ves con qué usuario estás y cierras la sesión.' },
+      { fijo: true, objetivo: 'inicio-acciones', titulo: 'Accesos rápidos', texto: 'Desde aquí vas directo a lo que más usas.' },
+      { objetivo: 'inicio-resumen', novedad: 'inicio-dashboard', titulo: 'Tu resumen', texto: 'Tus actas y visitas de un vistazo.', ejemplo: { filas: [{ principal: 'Actas este mes: 12', secundario: 'Finalizadas 9 · Borradores 3' }, { principal: 'Visitas este mes: 7', secundario: 'Última: Valledupar, 05/11/2026' }] } },
+      { fijo: true, objetivo: 'menu-cuenta', titulo: 'Tu cuenta', texto: 'Aquí ves con qué usuario estás y cierras la sesión.' },
     ],
   },
   {
@@ -21,11 +24,11 @@ export const GUIA = [
     ruta: '/actas',
     titulo: 'Actas',
     pasos: [
-      { ruta: '/nueva', objetivo: 'elegir-formato', titulo: 'Elige el formato', texto: 'Escoge qué documento vas a llenar.' },
-      { objetivo: 'actas-nueva', titulo: 'Nueva acta', texto: 'Toca aquí, elige el formato y marca la visita y el municipio.' },
+      { ruta: '/nueva', fijo: true, objetivo: 'elegir-formato', titulo: 'Elige el formato', texto: 'Escoge qué documento vas a llenar.' },
+      { fijo: true, objetivo: 'actas-nueva', titulo: 'Nueva acta', texto: 'Toca aquí, elige el formato y marca la visita y el municipio.' },
       { titulo: 'Llena y firma', texto: 'Completa los datos, haz que firmen y toca «Finalizar».' },
       { titulo: 'PDF y envío', texto: 'Con el acta finalizada, descarga el PDF o envíala por correo.' },
-      { objetivo: 'actas-lista', titulo: 'Tus actas', texto: 'Toca una acta para abrirla. Los borradores se siguen llenando.' },
+      { objetivo: 'actas-lista', titulo: 'Tus actas', texto: 'Toca una acta para abrirla. Los borradores se siguen llenando.', ejemplo: { filas: [{ principal: 'SSD-SA-2026-014 · Restaurante El Fogón', secundario: 'Valledupar, 05/11/2026', marca: 'Finalizada' }, { principal: 'SSD-SA-2026-015 · Tienda La Esperanza', secundario: 'Aguachica, 06/11/2026', marca: 'Borrador' }] } },
     ],
   },
   {
@@ -33,10 +36,10 @@ export const GUIA = [
     ruta: '/visitas',
     titulo: 'Visitas',
     pasos: [
-      { objetivo: 'visitas-mapa', titulo: 'El mapa', texto: 'Tu ubicación se ve en tiempo real. Toca el mapa para marcar un punto.' },
-      { objetivo: 'visitas-tipo', titulo: 'Registra la visita', texto: 'Elige el tipo y guarda: queda tu nombre, fecha y hora.' },
-      { objetivo: 'visitas-lista', titulo: 'Consulta', texto: 'Aquí ves las visitas registradas, también en el mapa.' },
-      { objetivo: 'visitas-filtro', novedad: 'visitas-ver-equipo', perm: 'visitas.ver', titulo: 'Visitas del equipo', texto: 'Filtra para ver las visitas de tu equipo.' },
+      { fijo: true, objetivo: 'visitas-mapa', titulo: 'El mapa', texto: 'Tu ubicación se ve en tiempo real. Toca el mapa para marcar un punto.' },
+      { fijo: true, objetivo: 'visitas-tipo', titulo: 'Registra la visita', texto: 'Elige el tipo y guarda: queda tu nombre, fecha y hora.' },
+      { objetivo: 'visitas-lista', titulo: 'Consulta', texto: 'Aquí ves las visitas registradas, también en el mapa.', ejemplo: { filas: [{ principal: 'Inspección sanitaria', secundario: 'Luis Gutiérrez · Valledupar, 05/11/2026 9:30 a. m.' }, { principal: 'Seguimiento', secundario: 'Marta Peña · Pueblo Bello, 04/11/2026 2:10 p. m.' }] } },
+      { fijo: true, objetivo: 'visitas-filtro', novedad: 'visitas-ver-equipo', perm: 'visitas.ver', titulo: 'Visitas del equipo', texto: 'Filtra para ver las visitas de tu equipo.' },
     ],
   },
   {
@@ -44,10 +47,10 @@ export const GUIA = [
     ruta: '/evidencias',
     titulo: 'Evidencias',
     pasos: [
-      { objetivo: 'evidencias-filtro', titulo: 'Carpetas', texto: 'Entra por componente y tipo de acta hasta llegar a las fotos.' },
-      { objetivo: 'evidencias-filtro', novedad: 'evidencias-por-anio', titulo: 'Por año', texto: 'Dentro de cada componente, las actas se ordenan por año.' },
-      { objetivo: 'evidencias-filtro', titulo: 'Buscar', texto: 'Busca por número de acta, establecimiento o NIT.' },
-      { novedad: 'evidencias-descargar', titulo: 'Fotos', texto: 'Abre una foto para verla completa y descargarla.' },
+      { objetivo: 'evidencias-filtro', titulo: 'Carpetas', texto: 'Entra por componente y tipo de acta hasta llegar a las fotos.', ejemplo: { filas: [{ principal: 'Salud Ambiental (SA)', secundario: 'Acta de inspección · 2026 · 14 fotos' }, { principal: 'SSD-SA-2026-014 · Restaurante El Fogón', secundario: 'Valledupar · NIT 900.000.000-0' }] } },
+      { objetivo: 'evidencias-filtro', novedad: 'evidencias-por-anio', titulo: 'Por año', texto: 'Dentro de cada componente, las actas se ordenan por año.', ejemplo: { filas: [{ principal: '2026', secundario: '38 actas' }, { principal: '2025', secundario: '121 actas' }] } },
+      { objetivo: 'evidencias-filtro', titulo: 'Buscar', texto: 'Busca por número de acta, establecimiento o NIT.', ejemplo: { etiqueta: 'Buscas «Fogón»', filas: [{ principal: 'SSD-SA-2026-014 · Restaurante El Fogón', secundario: 'Valledupar · NIT 900.000.000-0' }] } },
+      { objetivoConEjemplos: 'evidencias-filtro', novedad: 'evidencias-descargar', titulo: 'Fotos', texto: 'Abre una foto para verla completa y descargarla.', ejemplo: { filas: [{ principal: 'Foto 1 · Cocina y nevera', secundario: 'Tomada el 05/11/2026 · Descargar' }, { principal: 'Foto 2 · Área de lavado', secundario: 'Tomada el 05/11/2026 · Descargar' }] } },
     ],
   },
   {
@@ -55,9 +58,9 @@ export const GUIA = [
     ruta: '/usuarios',
     titulo: 'Usuarios',
     pasos: [
-      { objetivo: ['usuarios-crear', 'usuarios-nuevo'], titulo: 'Crear una persona', texto: 'Escribe su nombre y usuario, y una contraseña para empezar.' },
-      { objetivo: 'usuarios-lista', titulo: 'Cada persona', texto: 'En su tarjeta: contraseña nueva, activar o desactivar.' },
-      { objetivo: 'usuarios-lista', novedad: 'identidad-verificacion', titulo: 'Revisar identidad', texto: 'Cuando alguien envía su cédula y foto, la revisas aquí.' },
+      { fijo: true, objetivo: ['usuarios-crear', 'usuarios-nuevo'], titulo: 'Crear una persona', texto: 'Escribe su nombre y usuario, y una contraseña para empezar.' },
+      { objetivo: 'usuarios-lista', titulo: 'Cada persona', texto: 'En su tarjeta: contraseña nueva, activar o desactivar.', ejemplo: { filas: [{ principal: 'Luis Gutiérrez — Líder de Alimentos', secundario: 'luis.gutierrez · Activo', marca: 'Contraseña nueva' }, { principal: 'Marta Peña — Inspectora', secundario: 'marta.pena · Desactivada' }] } },
+      { objetivo: 'usuarios-lista', novedad: 'identidad-verificacion', titulo: 'Revisar identidad', texto: 'Cuando alguien envía su cédula y foto, la revisas aquí.', ejemplo: { filas: [{ principal: 'Marta Peña — Inspectora', secundario: 'Cédula y foto enviadas el 05/11/2026', marca: 'Por revisar' }] } },
     ],
   },
   {
@@ -65,10 +68,10 @@ export const GUIA = [
     ruta: '/componentes',
     titulo: 'Componentes',
     pasos: [
-      { objetivo: 'componentes-nuevo', titulo: 'Crear componente', texto: 'Ponle nombre y sigla: la sigla va en el número del acta.' },
-      { objetivo: 'subcomponentes', novedad: 'equipo-subcomponentes', titulo: 'Subcomponentes', texto: 'Cada componente se divide en subcomponentes.' },
-      { objetivo: 'componente-formatos', novedad: 'formatos-por-componente', titulo: 'Formatos', texto: 'Elige qué formatos de acta usa cada uno.' },
-      { objetivo: 'componentes-personas', titulo: 'Personas', texto: 'Asigna cada persona a su componente.' },
+      { fijo: true, objetivo: 'componentes-nuevo', titulo: 'Crear componente', texto: 'Ponle nombre y sigla: la sigla va en el número del acta.' },
+      { objetivo: 'subcomponentes', novedad: 'equipo-subcomponentes', titulo: 'Subcomponentes', texto: 'Cada componente se divide en subcomponentes.', ejemplo: { filas: [{ principal: 'Salud Ambiental (SA) — 3 subcomponentes', secundario: 'Alimentos, Agua, Residuos' }, { principal: 'Salud Pública (SP) — 2 subcomponentes', secundario: 'Vacunación, Vigilancia' }] } },
+      { objetivo: 'componente-formatos', novedad: 'formatos-por-componente', titulo: 'Formatos', texto: 'Elige qué formatos de acta usa cada uno.', ejemplo: { filas: [{ principal: 'Alimentos', secundario: 'Acta de inspección · Acta de toma de muestras' }] } },
+      { objetivo: 'componentes-personas', titulo: 'Personas', texto: 'Asigna cada persona a su componente.', ejemplo: { filas: [{ principal: 'Luis Gutiérrez — Líder de Alimentos', secundario: 'Salud Ambiental (SA)' }, { principal: 'Marta Peña — Inspectora', secundario: 'Salud Ambiental (SA)' }] } },
     ],
   },
   {
@@ -76,10 +79,10 @@ export const GUIA = [
     ruta: '/permisos',
     titulo: 'Permisos',
     pasos: [
-      { objetivo: 'permisos-tabla', titulo: 'Permisos de cada quien', texto: 'Marca las casillas; se guarda al instante.' },
-      { objetivo: 'permisos-tabla', novedad: 'permisos-plantillas', perm: ['usuarios.admin', 'permisos.componente'], titulo: 'Plantillas', texto: 'Aplica una plantilla para dar varios permisos de una vez.' },
-      { objetivo: 'permisos-tabla', novedad: 'equipo-subcomponentes', perm: ['usuarios.admin', 'permisos.componente'], titulo: 'Líder', texto: 'Una líder ve las actas de su subcomponente.' },
-      { objetivo: 'admin-permisos', novedad: 'admin-permisos-en-permisos', perm: 'usuarios.admin', titulo: 'Administradores de componente', texto: 'Elige a la persona y marca lo que puede hacer.' },
+      { objetivo: 'permisos-tabla', titulo: 'Permisos de cada quien', texto: 'Marca las casillas; se guarda al instante.', ejemplo: { filas: [{ principal: 'Luis Gutiérrez — Líder de Alimentos', secundario: 'Ver actas ✓ · Crear actas ✓ · Usuarios ✗' }] } },
+      { objetivo: 'permisos-tabla', novedad: 'permisos-plantillas', fijo: true, perm: ['usuarios.admin', 'permisos.componente'], titulo: 'Plantillas', texto: 'Aplica una plantilla para dar varios permisos de una vez.' },
+      { objetivo: 'permisos-tabla', novedad: 'equipo-subcomponentes', fijo: true, perm: ['usuarios.admin', 'permisos.componente'], titulo: 'Líder', texto: 'Una líder ve las actas de su subcomponente.' },
+      { objetivo: 'admin-permisos', novedad: 'admin-permisos-en-permisos', perm: 'usuarios.admin', titulo: 'Administradores de componente', texto: 'Elige a la persona y marca lo que puede hacer.', ejemplo: { filas: [{ principal: 'Luis Gutiérrez — Administrador de Salud Ambiental', secundario: 'Crear personas ✓ · Ver historial ✗' }] } },
     ],
   },
   {
@@ -87,9 +90,9 @@ export const GUIA = [
     ruta: '/historial',
     titulo: 'Historial',
     pasos: [
-      { objetivo: 'historial-filtros', titulo: 'Filtros', texto: 'Filtra por persona, movimiento o fecha.' },
-      { objetivo: 'historial-lista', titulo: 'Cada movimiento', texto: 'Qué se hizo, cuándo y desde qué IP.' },
-      { objetivo: 'historial-lista', novedad: 'historial-quien-a-quien', titulo: 'Quién y a quién', texto: 'Dice quién lo hizo y sobre quién.' },
+      { fijo: true, objetivo: 'historial-filtros', titulo: 'Filtros', texto: 'Filtra por persona, movimiento o fecha.' },
+      { objetivo: 'historial-lista', titulo: 'Cada movimiento', texto: 'Qué se hizo, cuándo y desde qué IP.', ejemplo: { filas: [{ principal: 'Acta finalizada · 05/11/2026 9:42 a. m.', secundario: 'IP 203.0.113.24' }, { principal: 'Ingreso al sistema · 05/11/2026 8:01 a. m.', secundario: 'IP 203.0.113.24' }] } },
+      { objetivo: 'historial-lista', novedad: 'historial-quien-a-quien', titulo: 'Quién y a quién', texto: 'Dice quién lo hizo y sobre quién.', ejemplo: { filas: [{ principal: 'Luis Gutiérrez desactivó a Marta Peña', secundario: '04/11/2026 3:15 p. m.' }] } },
     ],
   },
   {
@@ -97,9 +100,9 @@ export const GUIA = [
     ruta: '/ajustes',
     titulo: 'Ajustes',
     pasos: [
-      { objetivo: 'cuenta-clave', titulo: 'Mi cuenta', texto: 'Aquí cambias tu contraseña.' },
-      { objetivo: 'mi-firma', novedad: 'firma-usuario', titulo: 'Tu firma', texto: 'Dibuja tu firma una vez; se usa en tus actas.' },
-      { objetivo: 'foto-perfil', novedad: 'perfil-completo', titulo: 'Tu foto', texto: 'Sube tu foto de perfil.' },
+      { fijo: true, objetivo: 'cuenta-clave', titulo: 'Mi cuenta', texto: 'Aquí cambias tu contraseña.' },
+      { fijo: true, objetivo: 'mi-firma', novedad: 'firma-usuario', titulo: 'Tu firma', texto: 'Dibuja tu firma una vez; se usa en tus actas.' },
+      { fijo: true, objetivo: 'foto-perfil', novedad: 'perfil-completo', titulo: 'Tu foto', texto: 'Sube tu foto de perfil.' },
     ],
   },
 ]

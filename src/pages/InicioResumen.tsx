@@ -98,7 +98,7 @@ export default function InicioResumen({ tieneNueva, tieneActas }: { tieneNueva: 
       </section>
 
       {(verActas || verVisitas) && (
-        <section data-guia="inicio-resumen" aria-labelledby="resumen-titulo" className="space-y-4">
+        <section data-guia="inicio-resumen" data-vacio={verActas && actas && !ultimas.length ? '' : undefined} aria-labelledby="resumen-titulo" className="space-y-4">
           <h3 id="resumen-titulo" className="text-lg font-bold text-escudo-verde-oscuro">Tu resumen</h3>
           {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

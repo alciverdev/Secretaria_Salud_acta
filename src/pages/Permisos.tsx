@@ -101,7 +101,7 @@ export default function Permisos() {
 
       {!personas.length && <p className="text-slate-600">Todavía no hay personas. Créalas en Usuarios.</p>}
 
-      <div data-guia="permisos-tabla">
+      <div data-guia="permisos-tabla" data-vacio={!personas.length ? '' : undefined}>
         <Paginado items={personas} etiqueta="personas">
           {(pagina) => (
             <>

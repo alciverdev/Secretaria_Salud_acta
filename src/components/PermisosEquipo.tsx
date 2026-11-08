@@ -137,7 +137,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
   }
 
   return (
-    <div data-guia="permisos-tabla" className="grid gap-5 md:grid-cols-[16rem_minmax(0,1fr)] md:items-start">
+    <div data-guia="permisos-tabla" data-vacio={!usuarios.length ? '' : undefined} className="grid gap-5 md:grid-cols-[16rem_minmax(0,1fr)] md:items-start">
       <nav aria-label="Subcomponentes" className="space-y-4">
         <p className="flex items-center gap-2 rounded-xl bg-white px-3 py-2.5 text-sm text-slate-600 ring-1 ring-black/5">
           <Lock aria-hidden className="size-4 shrink-0 text-escudo-verde-oscuro" />

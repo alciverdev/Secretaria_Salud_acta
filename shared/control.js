@@ -763,6 +763,15 @@ export const NOVEDADES = [
     pasos: [{ ruta: '/inicio', objetivo: 'boton-guia', titulo: 'Guía por módulo', texto: 'Aquí abres la guía: te explica cada módulo, uno por uno.' }],
   },
   {
+    id: 'guia-con-ejemplos',
+    modulo: 'Guía',
+    titulo: 'La guía muestra un ejemplo cuando aún no tienes datos',
+    corto: 'Guía con ejemplos',
+    desc: 'Si lo que explica un paso todavía no existe (actas, visitas, personas…), la guía muestra un ejemplo para que veas cómo funciona, en vez de saltarse el paso.',
+    requiere: ['guia-por-modulo'],
+    pasos: [{ ruta: '/inicio', objetivo: 'boton-guia', titulo: 'Guía con ejemplos', texto: 'Si aún no tienes datos, la guía te muestra un ejemplo.' }],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',
