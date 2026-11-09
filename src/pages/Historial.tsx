@@ -14,6 +14,9 @@ const ROL: Record<string, string> = { admin: 'Administrador', 'admin-componente'
 export default function Historial() {
   // «Historial: quién lo hizo y a quién»: cada movimiento en dos líneas claras
   const quienAQuien = useNovedad('historial-quien-a-quien')
+  // «Historial por páginas de 10»: botones con nombre claro, avisos de página y paso de guía (sin aprobarla, todo como antes)
+  // (el objetivo de la guía es data-guia="historial-paginas", en la barra de páginas; solo se pone con la novedad)
+  const paginado = useNovedad('historial-paginado')
   const [f, setF] = useState({ usuario: '', modulo: '', desde: '', hasta: '', q: '' })
   const [q, setQ] = useState('')
   const [pagina, setPagina] = useState(1)
@@ -36,13 +39,18 @@ export default function Historial() {
     let vivo = true
     const qs = new URLSearchParams({ pagina: String(pagina), ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)) })
     api<Respuesta>(`/historial?${qs}`)
-      .then((r) => vivo && (setD(r), setError('')))
+      .then((r) => {
+        if (!vivo) return
+        setD(r)
+        setError('')
+        if (paginado && r.pagina !== pagina) setPagina(r.pagina) // la página se ajusta al total (solo con la novedad)
+      })
       .catch((e) => vivo && setError(e.message))
       .finally(() => vivo && setListo(JSON.stringify([f, pagina])))
     return () => {
       vivo = false
     }
-  }, [f, pagina])
+  }, [f, pagina, paginado])
 
   const paginas = d ? Math.max(1, Math.ceil(d.total / d.porPagina)) : 1
   const poner = (k: keyof typeof f, v: string) => {
@@ -129,10 +137,10 @@ export default function Historial() {
       </ol>
 
       {d && d.total > d.porPagina && (
-        <nav aria-label="Páginas del historial" className="flex items-center justify-between gap-3">
-          <button type="button" disabled={pagina <= 1 || cargando} onClick={() => setPagina(pagina - 1)} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 disabled:opacity-50">Anterior</button>
-          <span className="text-sm text-slate-600 tabular-nums">Página {pagina} de {paginas}</span>
-          <button type="button" disabled={pagina >= paginas || cargando} onClick={() => setPagina(pagina + 1)} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 disabled:opacity-50">Siguiente</button>
+        <nav data-guia={paginado ? 'historial-paginas' : undefined} aria-label="Páginas del historial" className={`flex items-center justify-between ${paginado ? 'gap-2' : 'gap-3'}`}>
+          <button type="button" aria-label={paginado ? 'Página anterior del historial' : undefined} disabled={pagina <= 1 || cargando} onClick={() => setPagina(pagina - 1)} className={`rounded-lg border border-slate-300 bg-white ${paginado ? 'min-h-[44px] min-w-[44px] px-3' : 'min-h-11 px-4'} disabled:opacity-50`}>Anterior</button>
+          <span aria-live={paginado ? 'polite' : undefined} className={`text-sm text-slate-600 tabular-nums ${paginado ? 'text-center' : ''}`}>Página {pagina} de {paginas}</span>
+          <button type="button" aria-label={paginado ? 'Página siguiente del historial' : undefined} disabled={pagina >= paginas || cargando} onClick={() => setPagina(pagina + 1)} className={`rounded-lg border border-slate-300 bg-white ${paginado ? 'min-h-[44px] min-w-[44px] px-3' : 'min-h-11 px-4'} disabled:opacity-50`}>Siguiente</button>
         </nav>
       )}
     </div>

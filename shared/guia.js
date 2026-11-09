@@ -93,6 +93,7 @@ export const GUIA = [
       { fijo: true, objetivo: 'historial-filtros', titulo: 'Filtros', texto: 'Filtra por persona, movimiento o fecha.' },
       { objetivo: 'historial-lista', titulo: 'Cada movimiento', texto: 'Qué se hizo, cuándo y desde qué IP.', ejemplo: { filas: [{ principal: 'Acta finalizada · 05/11/2026 9:42 a. m.', secundario: 'IP 203.0.113.24' }, { principal: 'Ingreso al sistema · 05/11/2026 8:01 a. m.', secundario: 'IP 203.0.113.24' }] } },
       { objetivo: 'historial-lista', novedad: 'historial-quien-a-quien', titulo: 'Quién y a quién', texto: 'Dice quién lo hizo y sobre quién.', ejemplo: { filas: [{ principal: 'Luis Gutiérrez desactivó a Marta Peña', secundario: '04/11/2026 3:15 p. m.' }] } },
+      { objetivo: 'historial-paginas', novedad: 'historial-paginado', titulo: 'Pasa de página', texto: 'Usa «Anterior» y «Siguiente» para ver los movimientos de 10 en 10.', fijo: true },
     ],
   },
   {

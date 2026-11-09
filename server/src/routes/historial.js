@@ -3,6 +3,8 @@ import { requireAuth, requireIdentidad } from '../auth.js'
 import { listarHistorial, listarUsuarios } from '../datos.js'
 import { gestiona, requireGestion } from '../gestion.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
+import { novedadAprobada } from '../../../shared/control.js'
+import { readContent } from '../store.js'
 
 // Historial (novedad «historial»): todos los movimientos, en una sola lista paginada con filtros. El administrador general ve los
 // de todos; el administrador de componente, los de sus componentes (lo que hizo su gente y lo que se hizo sobre su gente).
@@ -17,23 +19,30 @@ const fecha = (v) => (v && !Number.isNaN(Date.parse(String(v))) ? new Date(Strin
 // ?pagina=1&usuario=<id>&modulo=<módulo>&desde=<fecha>&hasta=<fecha>&q=<texto>
 router.get('/', h(async (req, res) => {
   const g = req.gestion
-  const pagina = Math.max(1, Number.parseInt(String(req.query.pagina ?? '1'), 10) || 1)
+  // novedad «historial-paginado»: ?por_pagina= (10 por defecto, 100 como máximo) y la página se ajusta al total; sin aprobarla, todo igual que antes
+  const paginado = novedadAprobada(await readContent(), 'historial-paginado')
+  const porPagina = paginado ? Math.min(100, Math.max(1, Number.parseInt(String(req.query.por_pagina ?? ''), 10) || 10)) : POR_PAGINA
+  let pagina = Math.max(1, Number.parseInt(String(req.query.pagina ?? '1'), 10) || 1)
   const usuario = Number(req.query.usuario)
   const modulo = MODULOS_HISTORIAL.includes(String(req.query.modulo)) ? String(req.query.modulo) : undefined
   // «hasta» incluye todo ese día
   const hasta = fecha(req.query.hasta) ? new Date(Date.parse(fecha(req.query.hasta)) + 86400000).toISOString() : undefined
-  const r = await listarHistorial({
+  const filtros = {
     comps: g.todo ? null : [...g.comps],
     userId: Number.isInteger(usuario) && usuario > 0 ? usuario : undefined,
     modulo,
     desde: fecha(req.query.desde),
     hasta,
     q: String(req.query.q ?? '').trim().slice(0, 80) || undefined,
-    limite: POR_PAGINA,
-    saltar: (pagina - 1) * POR_PAGINA,
-  })
+  }
+  let r = await listarHistorial({ ...filtros, limite: porPagina, saltar: (pagina - 1) * porPagina })
+  const paginas = Math.max(1, Math.ceil(r.total / porPagina))
+  if (paginado && pagina > paginas) {
+    pagina = paginas
+    r = await listarHistorial({ ...filtros, limite: porPagina, saltar: (pagina - 1) * porPagina })
+  }
   const personas = (await listarUsuarios()).filter((u) => g.todo || gestiona(g, u) || u.id === req.user.id).map((u) => ({ id: u.id, nombre: u.nombre }))
-  res.json({ ...r, pagina, porPagina: POR_PAGINA, personas, modulos: MODULOS_HISTORIAL })
+  res.json({ ...r, pagina, porPagina, ...(paginado ? { paginas } : {}), personas, modulos: MODULOS_HISTORIAL })
 }))
 
 export default router

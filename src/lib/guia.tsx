@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NOVEDADES, esBase, novedadAprobada, type Content, type Novedad } from '../../shared/control.js'
 import { GUIA, guiaCompleta, novedadesParaAviso, pasosDeAviso, pasosDeModulo, type CtxGuia, type EjemploGuia as EjemploGuiaTipo, type ModuloGuia, type PasoVisto } from '../../shared/guia.js'
+import { planificar } from '../../shared/guia-posicion.js'
 import { rutaPermitida } from './acceso-rutas.ts'
 import { useControl } from './control.tsx'
 import { navegar, useRuta } from './ruta.ts'
@@ -177,8 +178,15 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
   // «guia-con-ejemplos»: si lo que explica el paso no existe, se queda en la pantalla y muestra su ejemplo (sin resaltar nada)
   const conEjemplos = novedadAprobada(content, 'guia-con-ejemplos')
   const [sinEl, setSinEl] = useState(false)
+  // «guia-no-tapa»: el cuadro va arriba o abajo según dónde está lo señalado, y si aun así se solapan, la pantalla se desplaza
+  const noTapa = novedadAprobada(content, 'guia-no-tapa')
+  const [zona, setZona] = useState<{ lado: 'arriba' | 'abajo'; arriba: number; abajo: number } | null>(null)
+  const elGuia = useRef<Element | null>(null)
+  const cuadro = useRef<HTMLDivElement | null>(null)
+  const sinMovimiento = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   useEffect(() => {
     setSinEl(false)
+    setZona(null)
     if (!paso) return
     navegar(paso.ruta)
     let el: Element | null = null
@@ -204,7 +212,8 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
         // «guia-con-ejemplos»: el elemento existe pero sin datos (data-vacio): se muestra el ejemplo y se resalta el real
         if (el && conEjemplos && paso.ejemplo && (el.hasAttribute('data-vacio') || el.querySelector('[data-vacio]') || el.closest('[data-vacio]'))) setSinEl(true)
         el?.classList.add('guia-foco')
-        el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        elGuia.current = el
+        el?.scrollIntoView({ behavior: noTapa && sinMovimiento() ? 'auto' : 'smooth', block: 'center' })
         return
       }
       // la pantalla aún carga: se espera un poco; si no aparece, esta persona no tiene eso y el paso se salta
@@ -224,21 +233,66 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     return () => {
       window.clearTimeout(t)
       el?.classList.remove('guia-foco')
+      elGuia.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paso])
 
+  useEffect(() => {
+    if (!noTapa || !paso) return
+    // espacio al final de la página mientras la guía está abierta: así lo que está al fondo se puede subir por encima del cuadro
+    const cuerpo = document.body
+    const antes = cuerpo.style.paddingBottom
+    cuerpo.style.paddingBottom = `calc(${getComputedStyle(cuerpo).paddingBottom} + 45vh)`
+    let ultima = Number.NaN
+    let hecho = ''
+    // se mide cuando lo señalado deja de moverse (terminó el desplazamiento suave) y se vuelve a decidir si algo cambia (giro, tamaño, contenido)
+    const t = window.setInterval(() => {
+      const el = elGuia.current
+      const caja = cuadro.current
+      if (!el || !caja) return
+      const r = el.getBoundingClientRect()
+      const quieto = Math.abs(r.top - ultima) < 0.5
+      ultima = r.top
+      if (!quieto) return
+      const pantalla = window.innerHeight
+      const alto = caja.offsetHeight
+      // zona libre: sin el encabezado fijo de arriba ni la barra de abajo (celular)
+      const encabezado = document.querySelector('header')?.getBoundingClientRect()
+      const barra = document.querySelector('nav.fixed')?.getBoundingClientRect()
+      const zonaArriba = encabezado && encabezado.height > 0 ? Math.max(0, encabezado.bottom) : 0
+      const zonaAbajo = barra && barra.height > 0 ? Math.min(pantalla, barra.top) : pantalla
+      const raiz = document.documentElement
+      const maximo = Math.max(0, raiz.scrollHeight - pantalla)
+      const plan = planificar({ elArriba: r.top, elAbajo: r.bottom, alto, zonaArriba, zonaAbajo, dyMin: -window.scrollY, dyMax: maximo - window.scrollY })
+      const clave = `${plan.lado}|${Math.round(r.top)}|${pantalla}|${window.innerWidth}|${alto}|${zonaArriba}|${zonaAbajo}`
+      if (clave === hecho) return
+      hecho = clave
+      setZona({ lado: plan.lado, arriba: zonaArriba, abajo: zonaAbajo })
+      if (Math.abs(plan.dy) > 1) window.scrollBy({ top: plan.dy, behavior: sinMovimiento() ? 'auto' : 'smooth' })
+    }, 120)
+    return () => {
+      window.clearInterval(t)
+      cuerpo.style.paddingBottom = antes
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noTapa, paso, sinEl])
+
   return (
     <Ctx.Provider value={{ disponibles, nuevas, iniciar, descartar, porModulo, modulos, iniciarGuia, avisadas, verAviso, descartarAviso, invitar, responderInvitacion }}>
       {children}
-      {paso && (
-        <div role="dialog" aria-label="Guía" className={`fixed inset-x-3 bottom-20 z-[1200] mx-auto max-w-md rounded-xl border border-sky-200 bg-white p-4 shadow-xl md:bottom-6 ${conEjemplos ? 'max-h-[80vh] overflow-y-auto' : ''}`}>
-          <p className="text-xs font-medium text-sky-700">
-            Paso {i + 1} de {pasos.length}
-          </p>
-          <h3 className="mt-1 font-semibold">{paso.titulo}</h3>
-          <p className="mt-1 text-sm text-slate-700">{paso.texto}</p>
-          {conEjemplos && paso.ejemplo && sinEl && <EjemploGuia ejemplo={paso.ejemplo} />}
+      {paso && (() => {
+        const cuerpo = (
+          <>
+            <p className="text-xs font-medium text-sky-700">
+              Paso {i + 1} de {pasos.length}
+            </p>
+            <h3 className="mt-1 font-semibold">{paso.titulo}</h3>
+            <p className="mt-1 text-sm text-slate-700">{paso.texto}</p>
+            {conEjemplos && paso.ejemplo && sinEl && <EjemploGuia ejemplo={paso.ejemplo} />}
+          </>
+        )
+        const botones = (
           <div className="mt-3 flex items-center justify-between gap-2">
             <button type="button" onClick={cerrar} className="min-h-11 px-2 text-sm text-slate-600 underline">
               Cerrar
@@ -254,8 +308,22 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )
+        // «guia-no-tapa»: arriba o abajo según lo señalado; el texto largo se desplaza dentro y los botones quedan siempre a la vista
+        if (noTapa)
+          return (
+            <div ref={cuadro} role="dialog" aria-label="Guía" className={`fixed inset-x-3 z-[1200] mx-auto flex max-h-[45vh] max-w-md flex-col rounded-xl border border-sky-200 bg-white p-4 shadow-xl ${zona ? '' : 'bottom-20 md:bottom-6'}`} style={zona ? (zona.lado === 'arriba' ? { top: zona.arriba + 12 } : { bottom: window.innerHeight - zona.abajo + 12 }) : undefined}>
+              <div className="min-h-0 overflow-y-auto">{cuerpo}</div>
+              <div className="shrink-0">{botones}</div>
+            </div>
+          )
+        return (
+          <div role="dialog" aria-label="Guía" className={`fixed inset-x-3 bottom-20 z-[1200] mx-auto max-w-md rounded-xl border border-sky-200 bg-white p-4 shadow-xl md:bottom-6 ${conEjemplos ? 'max-h-[80vh] overflow-y-auto' : ''}`}>
+            {cuerpo}
+            {botones}
+          </div>
+        )
+      })()}
     </Ctx.Provider>
   )
 }
