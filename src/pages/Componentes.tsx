@@ -148,7 +148,7 @@ function MigrarFormatos({ c, ambiental, guardar }: { c: Componente; ambiental: b
     <div className="basis-full rounded-lg bg-white ring-1 ring-black/5" data-guia="componente-formatos" data-vacio={!tiene.length ? '' : undefined}>
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <span className="flex-1 text-sm">Formatos del componente · <span className="font-medium">{tiene.length ? `${tiene.length} de ${lista.length}` : 'ninguno'}</span></span>
-        <button type="button" aria-expanded={abierto} onClick={() => { setMarcados(tiene); setAbierto(!abierto) }} className="min-h-11 rounded-lg border border-sky-700 px-4 text-sm font-semibold text-sky-800">Migrar formatos</button>
+        <button type="button" data-guia="formatos-elegir" aria-expanded={abierto} onClick={() => { setMarcados(tiene); setAbierto(!abierto) }} className="min-h-11 rounded-lg border border-sky-700 px-4 text-sm font-semibold text-sky-800">Migrar formatos</button>
       </div>
       {abierto && (
         <div className="space-y-3 border-t border-slate-100 p-3">
@@ -405,7 +405,7 @@ export default function Componentes() {
       {!componentes.length && <p className="text-slate-600">Todavía no hay componentes. Créalos en la pestaña «Componentes».</p>}
       {subs &&
         componentes.map((c, i) => (
-          <section key={c.id} className={`space-y-2 rounded-xl border border-slate-200 bg-white p-3 ${c.activo ? '' : 'opacity-60'}`}>
+          <section key={c.id} data-guia={i === 0 ? 'subcomponentes-primero' : undefined} className={`space-y-2 rounded-xl border border-slate-200 bg-white p-3 ${c.activo ? '' : 'opacity-60'}`}>
             <h3 className="flex items-center gap-2 font-semibold">
               <span className="rounded-lg bg-sky-100 px-2 py-0.5 text-sm font-bold text-sky-900">{c.sigla}</span>
               {c.nombre}
@@ -433,7 +433,7 @@ export default function Componentes() {
                 const deSuComponente = (subs ?? []).filter((s) => s.componenteId === p.componenteId && (s.activo || s.id === p.subcomponenteId))
                 const deApoyo = (subs ?? []).filter((s) => s.activo && s.id !== p.subcomponenteId)
                 return (
-                  <li key={p.id} className="flex flex-wrap items-center gap-3 p-3">
+                  <li key={p.id} data-guia="componentes-persona" className="flex flex-wrap items-center gap-3 p-3">
                     <div className="min-w-40 flex-1">
                       <p className="font-medium">{p.nombre}{equipo && p.lider ? <span className="ml-2 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">Líder</span> : null}</p>
                       <p className="text-sm text-slate-600">{p.usuario}{p.rol === 'admin' ? ' · Administrador' : ''}</p>
@@ -492,9 +492,9 @@ export default function Componentes() {
           etiqueta="Secciones de Componentes"
           guia="componentes-pestanas"
           pestanas={[
-            { id: 'componentes', titulo: 'Componentes', guias: ['componentes-nuevo', 'componente-nombre', 'componente-formatos'], contenido: (<>{nuevo}{lista}</>) },
-            ...(subs ? [{ id: 'subs', titulo: 'Subcomponentes y formatos', guias: ['subcomponentes'], contenido: secSubs }] : []),
-            { id: 'personas', titulo: 'Personas', guias: ['componentes-personas'], contenido: secPersonas },
+            { id: 'componentes', titulo: 'Componentes', guias: ['componentes-nuevo', 'componente-nombre', 'componente-formatos', 'formatos-elegir'], contenido: (<>{nuevo}{lista}</>) },
+            ...(subs ? [{ id: 'subs', titulo: 'Subcomponentes y formatos', guias: ['subcomponentes', 'subcomponentes-primero'], contenido: secSubs }] : []),
+            { id: 'personas', titulo: 'Personas', guias: ['componentes-personas', 'componentes-persona'], contenido: secPersonas },
           ]}
         />
       </div>

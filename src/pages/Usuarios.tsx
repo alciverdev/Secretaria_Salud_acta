@@ -223,7 +223,7 @@ export default function Usuarios() {
           </label>
           <div role="group" aria-label="Filtrar personas" className="flex flex-wrap gap-2">
             {FILTROS.map(([k, t, f]) => (
-              <button key={k} type="button" aria-pressed={filtro === k} onClick={() => setFiltro(k)} className="min-h-10 rounded-full border border-slate-300 bg-white px-4 text-sm aria-pressed:border-sky-700 aria-pressed:bg-sky-700 aria-pressed:text-white">
+              <button key={k} type="button" data-guia={k === 'revision' ? 'usuarios-filtro-identidad' : undefined} aria-pressed={filtro === k} onClick={() => setFiltro(k)} className="min-h-10 rounded-full border border-slate-300 bg-white px-4 text-sm aria-pressed:border-sky-700 aria-pressed:bg-sky-700 aria-pressed:text-white">
                 {t} <span className="tabular-nums opacity-80">{lista.filter(f).length}</span>
               </button>
             ))}
@@ -235,7 +235,7 @@ export default function Usuarios() {
           {(pagina) => (
             <ul data-guia="usuarios-lista" data-vacio={!lista.some((x) => x.rol !== 'admin') ? '' : undefined} className="divide-y divide-slate-100 rounded-2xl bg-white ring-1 ring-black/5">
               {pagina.map((u) => (
-                <li key={u.id} className="p-4">
+                <li key={u.id} data-guia={u.rol !== 'admin' ? 'usuarios-persona' : undefined} className="p-4">
                   <div className="flex flex-wrap items-start gap-3">
                     <span aria-hidden className={`grid size-11 shrink-0 place-items-center rounded-full font-bold ${u.activo ? 'bg-sky-100 text-sky-900' : 'bg-slate-100 text-slate-500'}`}>{iniciales(u.nombre)}</span>
                     <div className="min-w-0 flex-1">
@@ -253,7 +253,7 @@ export default function Usuarios() {
                     {u.rol !== 'admin' && (
                       <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end">
                         {conIdentidad && puedeRevisar && ['en_revision', 'verificada', 'rechazada'].includes(u.identidad ?? '') && (
-                          <button type="button" onClick={() => setRevisar(u.id)} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${u.identidad === 'en_revision' ? 'bg-amber-400 text-black' : 'border border-slate-300'}`}>Revisar identidad</button>
+                          <button type="button" data-guia="usuarios-revisar" onClick={() => setRevisar(u.id)} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${u.identidad === 'en_revision' ? 'bg-amber-400 text-black' : 'border border-slate-300'}`}>Revisar identidad</button>
                         )}
                         {conBorrado && u.borradoPedido && !u.borradoHecho && (
                           <button type="button" onClick={() => setBorrar({ u, paso: 1 })} className="min-h-11 rounded-lg border border-red-300 px-3 text-sm font-medium text-red-800">Borrar datos</button>
@@ -402,7 +402,7 @@ export default function Usuarios() {
                   </label>
                 ))}
                 {conIdentidad && ['en_revision', 'verificada', 'rechazada'].includes(u.identidad ?? '') && (
-                  <button type="button" onClick={() => setRevisar(u.id)} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${u.identidad === 'en_revision' ? 'bg-amber-500 text-black' : 'border border-slate-300'}`}>
+                  <button type="button" data-guia="usuarios-revisar" onClick={() => setRevisar(u.id)} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${u.identidad === 'en_revision' ? 'bg-amber-500 text-black' : 'border border-slate-300'}`}>
                     Revisar identidad
                   </button>
                 )}

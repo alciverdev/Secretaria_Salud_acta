@@ -1,2 +1,4 @@
 export const MARGEN_GUIA: number
 export function planificar(m: { elArriba: number; elAbajo: number; alto: number; zonaArriba: number; zonaAbajo: number; dyMin: number; dyMax: number }): { lado: 'arriba' | 'abajo'; dy: number; tapa: number }
+export const ANCHO_CUADRO: number
+export function planificarBaja(m: { elArriba: number; elAbajo: number; elIzq: number; elDer: number; ancho: number; alto: number; zonaArriba: number; zonaAbajo: number; dyMin: number; dyMax: number; anchoReal?: number }): { lado: 'arriba' | 'abajo' | 'izquierda' | 'derecha'; dy: number; tapa: number; extra: number }

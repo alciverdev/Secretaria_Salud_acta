@@ -302,7 +302,7 @@ export default function Visitas() {
                   </>
                 )
                 return (
-                  <li key={v.id} className={mejoras || conInfo ? 'flex items-stretch' : 'p-3'}>
+                  <li key={v.id} data-guia="visitas-fila" className={mejoras || conInfo ? 'flex items-stretch' : 'p-3'}>
                     {mejoras ? (
                       <button type="button" onClick={() => ubicar(v)} aria-current={foco?.id === v.id ? 'true' : undefined} className="min-w-0 flex-1 p-3 text-left hover:bg-slate-50 aria-[current]:bg-sky-50" aria-label={`Ver en el mapa: ${v.nombre}, ${etiqueta(TIPOS_VISITA, v.tipo)}, ${fechaCO(v.at)}`}>
                         {datos}

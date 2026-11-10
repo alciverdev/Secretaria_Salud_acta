@@ -84,7 +84,7 @@ function TarjetaActa({ a }: { a: ActaEvidencias }) {
       </p>
       <div className="flex flex-wrap gap-2">
         {a.evidencias.length > 0 && (
-          <button type="button" aria-expanded={ver} onClick={() => setVer(!ver)} className="min-h-11 rounded-lg border border-sky-700 px-4 text-sm font-medium text-sky-800">
+          <button type="button" data-evid-ver-fotos aria-expanded={ver} onClick={() => setVer(!ver)} className="min-h-11 rounded-lg border border-sky-700 px-4 text-sm font-medium text-sky-800">
             {ver ? 'Ocultar fotos' : `Ver fotos (${a.evidencias.length})`}
           </button>
         )}
@@ -93,7 +93,7 @@ function TarjetaActa({ a }: { a: ActaEvidencias }) {
       {ver && (
         <Paginado items={a.evidencias} siempre etiqueta="fotos">
           {(pagina) => (
-            <ul className="space-y-3 pt-1">
+            <ul data-guia="evid-fotos" className="space-y-3 pt-1">
               {pagina.map((e) => (
                 <li key={e.id} className="space-y-1">
                   <Miniatura e={e} alt={alt(e)} onAbrir={() => setAbierta(e)} className="sm:max-w-md" />
@@ -152,13 +152,13 @@ export default function Evidencias() {
       </div>
 
       <div data-guia="evidencias-filtro" data-vacio={actas !== null && !actas.length ? '' : undefined} className="space-y-3">
-        <label className="relative block">
+        <label data-guia="evid-buscar" className="relative block">
           <span className="sr-only">Buscar por número de acta, establecimiento o NIT/CC</span>
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-slate-400" />
           <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Número de acta, establecimiento o NIT/CC" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-10" />
         </label>
         <nav aria-label="Dónde estás" className="flex flex-wrap items-center gap-1 text-sm">
-          <button type="button" onClick={() => setCamino([])} className={`min-h-11 rounded-lg px-2 ${camino.length ? 'text-sky-800 underline' : 'font-semibold'}`} aria-current={camino.length ? undefined : 'page'}>
+          <button type="button" data-evid-todas onClick={() => setCamino([])} className={`min-h-11 rounded-lg px-2 ${camino.length ? 'text-sky-800 underline' : 'font-semibold'}`} aria-current={camino.length ? undefined : 'page'}>
             Todas
           </button>
           {camino.map((_, i) => (
@@ -178,14 +178,14 @@ export default function Evidencias() {
       {actas && !actas.length && <p className="text-slate-600">Todavía no hay actas finalizadas. Al finalizar un acta, carga sus fotos desde el acta.</p>}
 
       {actas && actas.length > 0 && !viendoActas && nivel && (
-        <section className="space-y-2">
+        <section data-evid-nivel={nivel.titulo} data-guia="evid-carpetas" className="space-y-2">
           <h3 className="text-xs font-semibold tracking-wider text-sky-800 uppercase">{nivel.plural}</h3>
           <Paginado items={opciones} siempre reinicio={camino.join('/')} etiqueta={nivel.plural.toLowerCase()}>
             {(pagina) => (
               <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
                 {pagina.map((o) => (
                   <li key={o.clave}>
-                    <button type="button" onClick={() => setCamino([...camino, o.clave])} className="flex min-h-14 w-full items-center gap-3 p-3 text-left hover:bg-slate-50">
+                    <button type="button" data-evid-entrar data-evid-fotos={o.actas.some((a) => a.evidencias.length) ? '1' : undefined} onClick={() => setCamino([...camino, o.clave])} className="flex min-h-14 w-full items-center gap-3 p-3 text-left hover:bg-slate-50">
                       <span className="min-w-0 flex-1">
                         <span className="block font-semibold">{o.nombre}</span>
                         <span className="block text-xs text-slate-500">
@@ -204,7 +204,7 @@ export default function Evidencias() {
       )}
 
       {actas && actas.length > 0 && viendoActas && (
-        <section className="space-y-2">
+        <section data-evid-nivel="actas" className="space-y-2">
           <h3 className="text-xs font-semibold tracking-wider text-sky-800 uppercase">{buscar.trim() ? `Resultados · ${contar(resultados)}` : `Actas · ${contar(resultados)}`}</h3>
           {!resultados.length && <p className="text-sm text-slate-600">Ningún acta coincide con «{buscar}»{camino.length ? ' aquí. Prueba desde «Todas».' : '.'}</p>}
           <Paginado items={resultados} siempre reinicio={`${camino.join('/')}|${buscar}`} etiqueta="actas">

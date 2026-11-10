@@ -224,7 +224,7 @@ export default function ActasDigitales() {
           <input type="search" value={buscarActa} onChange={(e) => setBuscarActa(e.target.value)} placeholder="Número, establecimiento, formato o persona" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-10" />
         </label>
       )}
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar">
+      <div data-guia="actas-filtro" className="flex flex-wrap gap-2" role="group" aria-label="Filtrar">
         {(['todas', 'borrador', 'finalizada'] as const).map((f) => (
           <button key={f} type="button" aria-pressed={filtro === f} onClick={() => setFiltro(f)} className="min-h-11 rounded-full border border-slate-300 px-4 text-sm aria-pressed:border-sky-700 aria-pressed:bg-sky-700 aria-pressed:text-white">
             {f === 'todas' ? 'Todas' : f === 'borrador' ? 'Borradores' : 'Finalizadas'}
@@ -245,7 +245,7 @@ export default function ActasDigitales() {
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
               {!visibles.length && <li className="p-4 text-slate-600">{actas.length ? (qa ? `Ninguna acta coincide con «${buscarActa}».` : 'No hay actas con ese filtro.') : 'Todavía no hay actas. Toca «+ Nueva acta» para empezar.'}</li>}
               {pagina.map((a) => (
-                <li key={a.id} className="flex items-stretch">
+                <li key={a.id} data-guia="actas-fila" className="flex items-stretch">
                   <a href={`#/actas/${a.id}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 p-3 hover:bg-slate-50">
                     <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${a.estado === 'finalizada' ? 'bg-green-100 text-green-900' : 'bg-amber-100 text-amber-900'}`}>{a.estado === 'finalizada' ? 'Finalizada' : 'Borrador'}</span>
                     <span className="font-bold">{a.numero ?? 'Sin número'}</span>

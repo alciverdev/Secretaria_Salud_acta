@@ -33,3 +33,32 @@ export function planificar({ elArriba, elAbajo, alto, zonaArriba, zonaAbajo, dyM
   candidatos.sort((a, b) => a.tapa - b.tapa || Math.abs(a.dy) - Math.abs(b.dy) || (a.lado === contrario ? -1 : 1))
   return candidatos[0]
 }
+
+export const ANCHO_CUADRO = 448
+
+/**
+ * NOVEDAD:guia-pantalla-baja — igual que planificar, pero (1) en pantallas anchas, si junto a lo señalado hay sitio para el cuadro,
+ * lo pone a un costado (lado 'izquierda' / 'derecha', sin tapar nada) y (2) calcula el espacio extra al final de la página
+ * (extra, en px) que hace falta para poder subir lo señalado por encima del cuadro: solo lo necesario, nunca un tanto fijo.
+ * El desplazamiento dy siempre deja visible el COMIENZO de lo señalado.
+ * anchoReal (opcional): el ancho que de verdad mide el cuadro (puede ser mayor que 28rem con letra grande); si falta, 28rem.
+ * elIzq / elDer: bordes horizontales de lo señalado; ancho: ancho de la pantalla; dyMax: cuánto puede bajar la página sin espacio extra.
+ * @returns {{ lado: 'arriba' | 'abajo' | 'izquierda' | 'derecha', dy: number, tapa: number, extra: number }}
+ */
+export function planificarBaja({ elArriba, elAbajo, elIzq, elDer, ancho, alto, zonaArriba, zonaAbajo, dyMin, dyMax, anchoReal }) {
+  const m = MARGEN_GUIA
+  // NOVEDAD:guia-pantalla-baja — se usa el ancho medido del cuadro; el costado solo se elige si cabe sin tocar lo señalado
+  const anchoCuadro = Math.min(Math.max(anchoReal ?? 0, ANCHO_CUADRO), ancho - 2 * m)
+  if (ancho >= 640) {
+    const izq = elIzq - m >= anchoCuadro + m
+    const der = ancho - elDer - m >= anchoCuadro + m
+    if (izq || der) {
+      const libre = zonaAbajo - zonaArriba
+      const dy = elAbajo - elArriba <= libre ? Math.min(Math.max(0, elAbajo - zonaAbajo), elArriba - zonaArriba) : elArriba - zonaArriba
+      const dyOk = Math.max(dy, dyMin)
+      return { lado: izq && (!der || elIzq >= ancho - elDer) ? 'izquierda' : 'derecha', dy: dyOk, tapa: 0, extra: Math.max(0, dyOk - dyMax) }
+    }
+  }
+  const p = planificar({ elArriba, elAbajo, alto, zonaArriba, zonaAbajo, dyMin, dyMax: 1e9 })
+  return { ...p, extra: Math.max(0, p.dy - dyMax) }
+}

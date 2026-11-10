@@ -39,7 +39,7 @@ export default function DescargarApk({ className = '', icono }: { className?: st
   if (!apk || nativa || !moduloEncendido(content, 'apk')) return null
   const mb = (apk.size / 1048576).toFixed(1)
   return (
-    <a href={apk.url} download className={`flex min-h-11 items-center gap-3 rounded-lg bg-sky-700 px-3 font-medium text-white hover:bg-sky-800 ${className}`}>
+    <a href={apk.url} download data-guia="descargar-app" className={`flex min-h-11 items-center gap-3 rounded-lg bg-sky-700 px-3 font-medium text-white hover:bg-sky-800 ${className}`}>
       {icono ?? <span aria-hidden>📲</span>}
       <span>
         Descargar app

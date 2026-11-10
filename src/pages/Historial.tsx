@@ -106,7 +106,7 @@ export default function Historial() {
 
       <ol data-guia="historial-lista" data-vacio={d !== null && !d.movimientos.length && !cargando ? '' : undefined} aria-busy={cargando} className={`divide-y divide-slate-100 rounded-2xl bg-white ring-1 ring-black/5 ${cargando ? 'opacity-60' : ''}`}>
         {d?.movimientos.map((m) => (
-          <li key={m.id} className="space-y-1 p-4">
+          <li key={m.id} data-guia="historial-fila" className="space-y-1 p-4">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{m.modulo}</span>
               <time dateTime={m.en} className="text-xs text-slate-600 tabular-nums">{cuando(m.en)}</time>
@@ -116,7 +116,7 @@ export default function Historial() {
               {m.objetivo && !quienAQuien ? <span className="font-normal text-slate-700"> · {m.objetivo}</span> : null}
             </p>
             {quienAQuien ? (
-              <div className="space-y-0.5 text-sm text-slate-700">
+              <div data-guia="historial-quien" className="space-y-0.5 text-sm text-slate-700">
                 <p>Lo hizo: <strong className="font-semibold">{m.nombre}</strong>{m.rol ? ` (${ROL[m.rol] ?? 'Persona'})` : ''}</p>
                 {m.objetivo ? <p>A quién: <strong className="font-semibold">{m.objetivo}</strong></p> : null}
                 <p className="text-slate-600">

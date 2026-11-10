@@ -700,13 +700,13 @@ test('«Guía por módulo»: novedad nueva, todas las novedades visibles traen s
     for (const f of fs.readdirSync(d, { withFileTypes: true })) {
       const ruta = path.join(d, f.name)
       if (f.isDirectory()) leer(ruta)
-      else if (/\.tsx$/.test(f.name)) for (const m of fs.readFileSync(ruta, 'utf8').matchAll(/data-guia="([^"]+)"/g)) existentes.add(m[1])
+      else if (/\.tsx$/.test(f.name)) for (const m of fs.readFileSync(ruta, 'utf8').matchAll(/(?:data-guia|[ {]guia)="([^"]+)"/g)) existentes.add(m[1])
     }
   }
   leer(fileURLToPath(new URL('../src', import.meta.url)))
   assert.deepEqual(GUIA.map((m) => m.modulo), ['inicio', 'actas', 'visitas', 'evidencias', 'usuarios', 'componentes', 'permisos', 'historial', 'ajustes'])
   for (const m of GUIA) {
-    assert.ok(m.pasos.length >= 3 && m.pasos.length <= 6, `${m.modulo}: de 3 a 6 pasos`)
+    assert.ok(m.pasos.filter((p) => !p.conNovedad).length >= 3 && m.pasos.filter((p) => !p.conNovedad).length <= 6, `${m.modulo}: de 3 a 6 pasos`)
     for (const p of m.pasos) {
       assert.ok(p.titulo.split(/\s+/).length <= 4, `${m.modulo}/${p.titulo}: título largo`)
       assert.ok(p.texto.split(/\s+/).length <= 14, `${m.modulo}/${p.titulo}: texto largo`)
@@ -804,7 +804,7 @@ test('«guia-con-ejemplos»: cada objetivo con ejemplo está marcado con data-va
   const SOLO_CON_DATOS = ['admin-permisos']
   for (const m of GUIA) {
     for (const p of m.pasos) {
-      if (!p.ejemplo) continue
+      if (!p.ejemplo || p.conNovedad) continue
       assert.ok(p.objetivo || p.objetivoConEjemplos, `«${p.titulo}»: un ejemplo necesita objetivo`)
       for (const o of [].concat(p.objetivo ?? p.objetivoConEjemplos)) {
         if (SOLO_CON_DATOS.includes(o)) continue
@@ -825,7 +825,8 @@ test('«guia-pasos-completos»: novedad nueva, pasos de Actas con ejemplo propio
   assert.ok(n.corto.split(' ').length <= 8)
   assert.equal(n.pasos[0].objetivo, 'boton-guia')
   const ids = NOVEDADES.map((x) => x.id)
-  assert.equal(ids.indexOf('guia-pasos-completos') + 1, ids.indexOf('primera-apertura'))
+  // las novedades de guía posteriores se insertan entre esta y «primera-apertura»; esta sigue estando antes y nada más se interpone
+  assert.ok(ids.slice(ids.indexOf('guia-pasos-completos') + 1, ids.indexOf('primera-apertura')).every((x) => x.startsWith('guia-')))
   const actas = GUIA.find((m) => m.modulo === 'actas')
   for (const t of ['Llena y firma', 'PDF y envío']) {
     const p = actas.pasos.find((x) => x.titulo === t)

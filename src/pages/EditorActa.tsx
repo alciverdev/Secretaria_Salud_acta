@@ -517,7 +517,7 @@ export default function EditorActa({ id }: { id: number }) {
       {aviso && <p role="status" className={`rounded-xl p-3 text-sm ${aviso.ok ? 'bg-green-50 text-green-900' : 'bg-red-50 text-red-800'}`}>{aviso.t}</p>}
 
       {acta.estado === 'finalizada' && (
-        <section className="space-y-3 rounded-2xl border border-green-200 bg-green-50 p-4">
+        <section data-guia="acta-ver-pdf" className="space-y-3 rounded-2xl border border-green-200 bg-green-50 p-4">
           <p className="font-semibold text-green-900">Número {acta.numero} · {acta.finalizadoEn ? fechaCO(acta.finalizadoEn) : ''}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={verPdf} className="min-h-11 rounded-xl bg-sky-700 px-4 font-semibold text-white">Descargar PDF</button>
@@ -737,7 +737,7 @@ export default function EditorActa({ id }: { id: number }) {
               <button type="button" disabled={Boolean(ocupado)} onClick={() => setBorrar(1)} className="mr-auto min-h-12 rounded-xl border border-red-300 px-4 font-medium text-red-800 disabled:opacity-60">Eliminar</button>
             )}
             <button type="button" onClick={verPdf} className="min-h-12 rounded-xl border border-slate-300 px-4 font-medium">Ver PDF</button>
-            <button type="button" disabled={Boolean(ocupado)} onClick={() => setConfirmar(true)} className="min-h-12 rounded-xl bg-sky-700 px-5 font-bold text-white disabled:opacity-60">Finalizar</button>
+            <button type="button" data-guia="acta-finalizar" disabled={Boolean(ocupado)} onClick={() => setConfirmar(true)} className="min-h-12 rounded-xl bg-sky-700 px-5 font-bold text-white disabled:opacity-60">Finalizar</button>
           </div>
         </div>
       )}

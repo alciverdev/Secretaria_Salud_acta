@@ -138,7 +138,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
 
   return (
     <div data-guia="permisos-tabla" data-vacio={!usuarios.length ? '' : undefined} className="grid gap-5 md:grid-cols-[16rem_minmax(0,1fr)] md:items-start">
-      <nav aria-label="Subcomponentes" className="space-y-4">
+      <nav aria-label="Subcomponentes" data-guia="permisos-subs" className="space-y-4">
         <p className="flex items-center gap-2 rounded-xl bg-white px-3 py-2.5 text-sm text-slate-600 ring-1 ring-black/5">
           <Lock aria-hidden className="size-4 shrink-0 text-escudo-verde-oscuro" />
           <span><span className="font-semibold text-slate-900">Administrador</span> · siempre puede todo</span>
@@ -146,6 +146,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
         {enPermisos && admins.length > 0 && (
           <button
             type="button"
+            data-guia="permisos-admins-boton"
             aria-current={verAdmins ? 'true' : undefined}
             onClick={() => setVerAdmins(true)}
             className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl bg-white px-3 text-left ring-1 ring-black/5 transition-colors hover:bg-sky-50 aria-[current]:bg-sky-50 aria-[current]:ring-2 aria-[current]:ring-sky-700"
@@ -165,6 +166,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
                   <li key={s.id}>
                     <button
                       type="button"
+                      data-perm-sub={cuenta(s.id)}
                       aria-current={!verAdmins && s.id === subId ? 'true' : undefined}
                       onClick={() => {
                         setVerAdmins(false)
@@ -218,7 +220,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
             {miembros.length > 0 && (
               <label className="block w-full sm:w-72">
                 <span className="text-sm font-medium">Persona</span>
-                <select value={persona?.id ?? ''} onChange={(e) => setPersonaId(Number(e.target.value))} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3">
+                <select data-guia="permisos-persona" value={persona?.id ?? ''} onChange={(e) => setPersonaId(Number(e.target.value))} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3">
                   {miembros.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.nombre}{u.subcomponenteId === sub.id ? (u.lider ? ' · líder' : '') : ' · de apoyo'}
@@ -238,7 +240,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
 
           {persona && (
             <>
-              <div className="rounded-xl bg-slate-50 p-3">
+              <div data-guia="permisos-lider" className="rounded-xl bg-slate-50 p-3">
                 {persona.subcomponenteId === sub.id ? (
                   <div className="flex flex-wrap items-center gap-3">
                     <p className="mr-auto flex items-center gap-2 font-medium">
@@ -276,7 +278,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
               {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
               {plantillas && (
-                <div className="space-y-2">
+                <div data-guia="permisos-plantillas" className="space-y-2">
                   <p className="text-sm font-semibold">Plantillas</p>
                   <p className="text-xs text-slate-600">Toca una para ponerle esos permisos a {persona.nombre.split(' ')[0]}; después ajusta lo que haga falta.</p>
                   <div className="flex flex-wrap gap-2">
@@ -312,7 +314,7 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
                   const marcadas = visibles.filter(([id]) => persona.permisos.includes(id)).length
                   const Caja = plantillas ? 'details' : 'fieldset'
                   return (
-                    <Caja key={`${persona.id}-${g.modulo}`} {...(plantillas ? { open: gi === 0 } : {})} className="group rounded-xl p-3 ring-1 ring-black/5">
+                    <Caja key={`${persona.id}-${g.modulo}`} {...(plantillas ? { open: gi === 0 } : {})} data-guia={gi === 0 ? 'permisos-casillas' : undefined} className="group rounded-xl p-3 ring-1 ring-black/5">
                       {plantillas ? (
                         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold">
                           <ChevronRight aria-hidden className="size-4 transition-transform group-open:rotate-90" />
