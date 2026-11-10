@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NOVEDADES, esBase, novedadAprobada, type Content, type Novedad } from '../../shared/control.js'
-import { GUIA, guiaCompleta, novedadesParaAviso, pasosDeAviso, pasosDeModulo, type CtxGuia, type EjemploGuia as EjemploGuiaTipo, type ModuloGuia, type PasoVisto } from '../../shared/guia.js'
+import { GUIA, ejemploDePaso, guiaCompleta, novedadesParaAviso, pasosDeAviso, pasosDeModulo, primeroVisible, type CtxGuia, type EjemploGuia as EjemploGuiaTipo, type ModuloGuia, type PasoVisto } from '../../shared/guia.js'
 import { planificar } from '../../shared/guia-posicion.js'
 import { rutaPermitida } from './acceso-rutas.ts'
 import { useControl } from './control.tsx'
@@ -178,6 +178,9 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
   // «guia-con-ejemplos»: si lo que explica el paso no existe, se queda en la pantalla y muestra su ejemplo (sin resaltar nada)
   const conEjemplos = novedadAprobada(content, 'guia-con-ejemplos')
   const [sinEl, setSinEl] = useState(false)
+  // «guia-pasos-completos»: se señala el elemento que sí se ve (no el del menú oculto en el celular) y los pasos sin pantalla propia traen su ejemplo
+  const completos = novedadAprobada(content, 'guia-pasos-completos')
+  const ejemploPaso = ejemploDePaso(paso, completos)
   // «guia-no-tapa»: el cuadro va arriba o abajo según dónde está lo señalado, y si aun así se solapan, la pantalla se desplaza
   const noTapa = novedadAprobada(content, 'guia-no-tapa')
   const [zona, setZona] = useState<{ lado: 'arriba' | 'abajo'; arriba: number; abajo: number } | null>(null)
@@ -195,7 +198,9 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     const buscar = () => {
       const objs = objetivos(!paso.objetivo && conEjemplos && paso.objetivoConEjemplos ? { objetivo: paso.objetivoConEjemplos } : paso)
       for (const o of objs) {
-        el = document.querySelector(`[data-guia="${o}"]`)
+        el = completos
+          ? primeroVisible(document.querySelectorAll(`[data-guia="${o}"]`), (x) => x.getClientRects().length > 0 && x.getBoundingClientRect().height > 0)
+          : document.querySelector(`[data-guia="${o}"]`)
         if (el) break
       }
       // «Pestañas»: si lo que señala el paso está en otra pestaña, se abre esa pestaña
@@ -290,6 +295,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
             <h3 className="mt-1 font-semibold">{paso.titulo}</h3>
             <p className="mt-1 text-sm text-slate-700">{paso.texto}</p>
             {conEjemplos && paso.ejemplo && sinEl && <EjemploGuia ejemplo={paso.ejemplo} />}
+            {ejemploPaso && <EjemploGuia ejemplo={ejemploPaso} titulo="Ejemplo ilustrativo" />}
           </>
         )
         const botones = (
@@ -329,10 +335,10 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
 }
 
 /** Mini-maqueta ilustrativa: datos inventados, en el estilo de las listas de la app. */
-function EjemploGuia({ ejemplo }: { ejemplo: EjemploGuiaTipo }) {
+function EjemploGuia({ ejemplo, titulo = 'Ejemplo: así se verá cuando tengas datos' }: { ejemplo: EjemploGuiaTipo; titulo?: string }) {
   return (
     <div role="group" aria-label="Ejemplo ilustrativo, no son datos reales" className="mt-2 rounded-lg border border-dashed border-slate-300 p-2">
-      <p className="text-xs font-medium text-slate-600">Ejemplo: así se verá cuando tengas datos</p>
+      <p className="text-xs font-medium text-slate-600">{titulo}</p>
       {ejemplo.etiqueta && <p className="mt-0.5 text-xs text-slate-500">{ejemplo.etiqueta}</p>}
       <ul className="mt-1 divide-y divide-slate-100 rounded-md bg-white ring-1 ring-black/5">
         {ejemplo.filas.map((f, k) => (

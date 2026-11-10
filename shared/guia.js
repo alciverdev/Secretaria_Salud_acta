@@ -5,6 +5,7 @@
 //   objetivo un data-guia, o una lista de alternativas (se señala el primero que exista); sin objetivo, el paso es solo un texto
 //   ejemplo  { etiqueta?, filas:[{ principal, secundario?, marca? }] }: datos inventados que la guía muestra (novedad «guia-con-ejemplos») si lo que explica aún no existe
 //   objetivoConEjemplos  objetivo que solo se usa con la novedad «guia-con-ejemplos» (sin ella, el paso sigue siendo solo texto)
+//   ejemploPasos  ejemplo ilustrativo que solo se usa con la novedad «guia-pasos-completos»: para pasos cuya pantalla solo existe dentro de un acta abierta (siempre se muestra, sin esperar a que falte el objetivo)
 //   fijo     el objetivo es un control que siempre existe (no es de una lista de datos)
 //   ruta     opcional en el paso: otra pantalla del mismo módulo
 
@@ -26,8 +27,8 @@ export const GUIA = [
     pasos: [
       { ruta: '/nueva', fijo: true, objetivo: 'elegir-formato', titulo: 'Elige el formato', texto: 'Escoge qué documento vas a llenar.' },
       { fijo: true, objetivo: 'actas-nueva', titulo: 'Nueva acta', texto: 'Toca aquí, elige el formato y marca la visita y el municipio.' },
-      { titulo: 'Llena y firma', texto: 'Completa los datos, haz que firmen y toca «Finalizar».' },
-      { titulo: 'PDF y envío', texto: 'Con el acta finalizada, descarga el PDF o envíala por correo.' },
+      { titulo: 'Llena y firma', texto: 'Completa los datos, haz que firmen y toca «Finalizar».', ejemploPasos: { etiqueta: 'Dentro de un acta abierta', filas: [{ principal: 'Datos del establecimiento', secundario: 'Restaurante El Fogón · Valledupar', marca: 'Lleno' }, { principal: 'Firma de quien atiende', secundario: 'Marta Peña · 05/11/2026', marca: 'Firmado' }, { principal: 'Finalizar', secundario: 'El acta recibe su número SSD-SA-2026-014', marca: 'Listo' }] } },
+      { titulo: 'PDF y envío', texto: 'Con el acta finalizada, descarga el PDF o envíala por correo.', ejemploPasos: { etiqueta: 'Con el acta finalizada', filas: [{ principal: 'Descargar PDF', secundario: 'SSD-SA-2026-014 · igual al formato oficial' }, { principal: 'Enviar al correo', secundario: 'persona@ejemplo.com · Enviar con el PDF' }] } },
       { objetivo: 'actas-lista', titulo: 'Tus actas', texto: 'Toca una acta para abrirla. Los borradores se siguen llenando.', ejemplo: { filas: [{ principal: 'SSD-SA-2026-014 · Restaurante El Fogón', secundario: 'Valledupar, 05/11/2026', marca: 'Finalizada' }, { principal: 'SSD-SA-2026-015 · Tienda La Esperanza', secundario: 'Aguachica, 06/11/2026', marca: 'Borrador' }] } },
     ],
   },
@@ -107,6 +108,17 @@ export const GUIA = [
     ],
   },
 ]
+
+/** Novedad «guia-pasos-completos»: el ejemplo ilustrativo de un paso sin pantalla propia; sin la novedad no hay ninguno. */
+export function ejemploDePaso(paso, activa) {
+  return activa && paso?.ejemploPasos ? paso.ejemploPasos : null
+}
+
+/** Novedad «guia-pasos-completos»: de varios elementos con el mismo data-guia (p. ej. el del menú de escritorio, oculto en el celular), el primero que se ve; si ninguno se ve, el primero. */
+export function primeroVisible(elementos, visible) {
+  const todos = Array.from(elementos ?? [])
+  return todos.find(visible) ?? todos[0] ?? null
+}
 
 const lista = (x) => (Array.isArray(x) ? x : x ? [x] : [])
 

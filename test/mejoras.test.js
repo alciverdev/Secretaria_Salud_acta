@@ -814,3 +814,35 @@ test('«guia-con-ejemplos»: cada objetivo con ejemplo está marcado con data-va
     }
   }
 })
+
+test('«guia-pasos-completos»: novedad nueva, pasos de Actas con ejemplo propio y objetivo visible en el celular', async () => {
+  const { NOVEDADES } = await import('../shared/control.js')
+  const { GUIA, ejemploDePaso, primeroVisible } = await import('../shared/guia.js')
+  const { readFileSync } = await import('node:fs')
+  const n = NOVEDADES.find((x) => x.id === 'guia-pasos-completos')
+  assert.ok(n && !n.interna)
+  assert.deepEqual(n.requiere, ['guia-por-modulo'])
+  assert.ok(n.corto.split(' ').length <= 8)
+  assert.equal(n.pasos[0].objetivo, 'boton-guia')
+  const ids = NOVEDADES.map((x) => x.id)
+  assert.equal(ids.indexOf('guia-pasos-completos') + 1, ids.indexOf('primera-apertura'))
+  const actas = GUIA.find((m) => m.modulo === 'actas')
+  for (const t of ['Llena y firma', 'PDF y envío']) {
+    const p = actas.pasos.find((x) => x.titulo === t)
+    assert.ok(!p.objetivo && !p.ejemplo, 'sin la novedad sigue siendo solo texto')
+    assert.ok(p.ejemploPasos.filas.length >= 1 && p.ejemploPasos.filas.length <= 3)
+    for (const f of p.ejemploPasos.filas) assert.ok(f.principal.length <= 70 && (f.secundario ?? '').length <= 70)
+    assert.equal(ejemploDePaso(p, false), null)
+    assert.equal(ejemploDePaso(p, true), p.ejemploPasos)
+  }
+  const visible = (e) => e.alto > 0
+  const oculto = { alto: 0 }
+  const real = { alto: 40 }
+  assert.equal(primeroVisible([oculto, real], visible), real)
+  assert.equal(primeroVisible([oculto], visible), oculto)
+  assert.equal(primeroVisible([], visible), null)
+  const g = readFileSync('src/lib/guia.tsx', 'utf8')
+  assert.match(g, /novedadAprobada\(content, 'guia-pasos-completos'\)/)
+  assert.match(g, /completos\s*\?\s*primeroVisible\(/)
+  assert.match(g, /titulo="Ejemplo ilustrativo"/)
+})

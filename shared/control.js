@@ -791,6 +791,15 @@ export const NOVEDADES = [
     pasos: [{ ruta: '/inicio', objetivo: 'boton-guia', titulo: 'Guía sin estorbar', texto: 'El cuadro de la guía se mueve para no tapar lo que te señala.' }],
   },
   {
+    id: 'guia-pasos-completos',
+    modulo: 'Guía',
+    titulo: 'La guía muestra lo que explica en cada paso',
+    corto: 'Guía que muestra cada paso',
+    desc: 'En el celular, el paso «Tu cuenta» señala el botón de tu cuenta que sí se ve (antes no resaltaba nada). Los pasos «Llena y firma» y «PDF y envío» de Actas, que hablan de pantallas que solo existen dentro de un acta abierta, muestran un ejemplo ilustrativo con datos inventados para que veas de qué hablan.',
+    requiere: ['guia-por-modulo'],
+    pasos: [{ ruta: '/inicio', objetivo: 'boton-guia', titulo: 'Guía más clara', texto: 'Cada paso de la guía ahora muestra lo que explica.' }],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',
