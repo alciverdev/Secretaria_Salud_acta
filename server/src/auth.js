@@ -4,6 +4,9 @@ import { actualizarUsuario, crearUsuario, listarUsuarios, usuarioPorId, usuarioP
 import { HttpError } from './security.js'
 import { novedadAprobada } from '../../shared/control.js'
 import { readContent, writeContent } from './store.js'
+import { verIntento } from './intentos.js'
+import { novedadActiva } from './novedadCache.js'
+import { claveFuerteActiva, motivoClaveDebil } from './politicaClave.js'
 
 // Contraseñas (scrypt, con sal) y sesiones firmadas con JWT_SECRET. La sesión dura 30 días y deja de servir si la persona cambia de contraseña
 // o el administrador la desactiva.
@@ -24,9 +27,14 @@ export async function claveCorrecta(clave, guardado) {
 }
 
 export const USUARIO_OK = /^[a-z0-9._-]{3,40}$/
-export function validarClave(clave) {
+export function validarClave(clave, contexto) {
   const c = String(clave ?? '')
   if (c.length < 8 || c.length > 200) throw new HttpError(400, 'La contraseña debe tener al menos 8 caracteres.')
+  // NOVEDAD:acceso-bloqueo-justo — con ella, las claves NUEVAS deben ser fuertes (no afecta a quien ya tiene clave ni al ingreso)
+  if (claveFuerteActiva()) {
+    const motivo = motivoClaveDebil(c, contexto)
+    if (motivo) throw new HttpError(400, motivo, { code: 'CLAVE_DEBIL' })
+  }
   return c
 }
 
@@ -44,6 +52,32 @@ export function crearToken(u) {
   return `${datos}.${firma(datos)}`
 }
 
+// NOVEDAD:sesion-cierre-real — un token revocado (al cerrar sesión) se guarda en app_intentos (Postgres o archivo; sin tabla ni columna nuevas) con
+// vencimiento igual al del token. Solo existen si la novedad estaba aprobada al salir, así que sin ella la búsqueda nunca encuentra nada.
+export const claveRevocado = (token) => `revocado|${crypto.createHash('sha256').update(String(token)).digest('base64url')}`
+export function venceToken(token) {
+  try {
+    return Number(JSON.parse(Buffer.from(String(token).split('.')[0], 'base64url').toString()).exp) || 0
+  } catch {
+    return 0
+  }
+}
+
+
+// Sin la novedad no se consulta nada (ni se crea la tabla). Con ella, la consulta tiene un tope de 300 ms y, si falla o tarda, la petición sigue (falla abierto).
+async function estaRevocado(token) {
+  if (!(await novedadActiva('sesion-cierre-real'))) return false
+  let t
+  try {
+    const espera = new Promise((ok) => { t = setTimeout(() => ok(false), 300) })
+    return await Promise.race([verIntento(claveRevocado(token)).then((r) => r.cuenta > 0, () => false), espera])
+  } catch {
+    return false
+  } finally {
+    clearTimeout(t)
+  }
+}
+
 async function usuarioDelToken(token) {
   const [datos, f] = String(token ?? '').split('.')
   if (!datos || !f) return null
@@ -59,6 +93,7 @@ async function usuarioDelToken(token) {
   if (!Number.isInteger(p.sub) || !(p.exp > Date.now() / 1000)) return null
   const u = await usuarioPorId(p.sub)
   if (!u || !u.activo || huella(u.hash) !== p.st) return null
+  if (await estaRevocado(token)) return null // NOVEDAD:sesion-cierre-real
   return u
 }
 

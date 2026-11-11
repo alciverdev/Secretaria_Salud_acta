@@ -3,7 +3,7 @@ import { permisosOfrecidos } from '../../../shared/visitas.js'
 import { publico, requireAuth, requireIdentidad } from '../auth.js'
 import { actualizarUsuario, listarComponentes, listarSubcomponentes, listarUsuarios, usuarioPorId } from '../datos.js'
 import { equipoActivo } from '../acceso.js'
-import { exigirGestiona, gestiona, requireGestion } from '../gestion.js'
+import { exigirGestiona, exigirPermisosDelegables, gestiona, requireGestion } from '../gestion.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError } from '../security.js'
 import { readContent } from '../store.js'
@@ -49,6 +49,7 @@ router.put('/:id', h(async (req, res) => {
   if (!Array.isArray(pedidos)) throw new HttpError(400, 'Permisos: formato no válido.')
   const ofrecidos = (await disponibles()).map((p) => p.id)
   for (const p of pedidos) if (!ofrecidos.includes(p)) throw new HttpError(400, `Permiso "${p}" no existe o no está disponible.`)
+  await exigirPermisosDelegables(req, pedidos, u.permisos) // NOVEDAD:permisos-delegados-acotados
   const conservados = u.permisos.filter((p) => !ofrecidos.includes(p))
   res.json({ usuario: publico(await actualizarUsuario(id, { permisos: [...new Set([...conservados, ...pedidos])] })) })
 }))

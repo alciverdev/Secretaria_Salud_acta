@@ -9,6 +9,7 @@ import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError, hasDevKey, rateLimit } from '../security.js'
 import { alcance, equipoActivo, subsDe, veActa, veActasDeTodos } from '../acceso.js'
 import { readContent } from '../store.js'
+import { datosValidados } from '../datosActa.js'
 
 // Visitas en terreno: la persona marca dónde está y qué hizo; nombre, fecha y hora las pone el servidor.
 // Cada quien ve las suyas; con la novedad «Ver las visitas del equipo» y el permiso visitas.ver, las de todos.
@@ -76,9 +77,10 @@ router.get('/', h(async (req, res) => {
   // «Visitas con el establecimiento»: el nombre del establecimiento visitado (de las actas hechas en esa visita)
   if (novedadAprobada(await readContent(), 'visitas-establecimiento') || hasDevKey(req)) {
     const ids = new Set(lista.map((x) => x.id))
+    const tol = await datosValidados() // NOVEDAD:actas-datos-validados
     const nombres = new Map()
     for (const a of await listarActas()) if (a.visitaId && ids.has(a.visitaId)) {
-      const n = nombreDe(formulario(a.tipo), a.datos)
+      const n = nombreDe(formulario(a.tipo), a.datos, tol)
       if (n && !nombres.get(a.visitaId)?.includes(n)) nombres.set(a.visitaId, [...(nombres.get(a.visitaId) ?? []), n])
     }
     for (const x of lista) x.lugar = (nombres.get(x.id) ?? []).join(' · ') || null
@@ -103,11 +105,12 @@ router.get('/:id/info', h(async (req, res) => {
   // las actas de la visita y sus fotos: solo las que también podría abrir en Actas o Evidencias
   const alcEvid = await alcance(req, 'evidencias.todas', { global: tiene(req.user, 'evidencias.todas') })
   const alcActas = await alcance(req, 'actas.todas', { global: await veActasDeTodos(req) })
+  const tol = await datosValidados() // NOVEDAD:actas-datos-validados
   const actas = (await actasDeVisita(vi.id)).filter((a) => a.userId === req.user.id || veActa(alcEvid, req.user, a) || veActa(alcActas, req.user, a))
   const fotos = await listarEvidencias(actas.map((a) => a.id))
   res.json({
     visita: vi,
-    actas: actas.map((a) => ({ id: a.id, numero: a.numero, estado: a.estado, formulario: formulario(a.tipo)?.corto ?? a.tipo, establecimiento: nombreDe(formulario(a.tipo), a.datos), evidencias: fotos.filter((e) => e.actaId === a.id) })),
+    actas: actas.map((a) => ({ id: a.id, numero: a.numero, estado: a.estado, formulario: formulario(a.tipo)?.corto ?? a.tipo, establecimiento: nombreDe(formulario(a.tipo), a.datos, tol), evidencias: fotos.filter((e) => e.actaId === a.id) })),
   })
 }))
 

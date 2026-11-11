@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { novedadAprobada } from '../../shared/control.js'
-import { api, guardarToken, leerToken, SESION_TERMINADA } from './api.ts'
+import { API, api, guardarToken, leerToken, SESION_TERMINADA } from './api.ts'
 import { useControl } from './control.tsx'
 
 export interface Usuario {
@@ -44,10 +44,24 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null)
   const [cargando, setCargando] = useState(() => Boolean(leerToken()))
 
+  // la sesión ya no sirve (el servidor la rechazó): solo se limpia aquí, sin avisar al servidor
   const salir = useCallback(() => {
     guardarToken('')
     setUsuario(null)
   }, [])
+
+  // NOVEDAD:sesion-cierre-real — al salir por voluntad propia, con la novedad el servidor también revoca el token. Si falla la red no se bloquea la salida.
+  const cierreReal = novedadAprobada(content, 'sesion-cierre-real')
+  const cerrarSesion = useCallback(() => {
+    const token = leerToken()
+    salir()
+    if (!cierreReal || !token) return
+    try {
+      fetch(`${API}/api/session/salir`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, keepalive: true }).catch(() => {})
+    } catch {
+      /* sin red: la salida ya se hizo */
+    }
+  }, [salir, cierreReal])
 
   useEffect(() => {
     if (!conAcceso || !leerToken()) return
@@ -83,7 +97,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     setUsuario(d.usuario)
   }, [])
 
-  return <Ctx.Provider value={{ conAcceso, usuario, cargando, entrar, salir, renovar, refrescar }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ conAcceso, usuario, cargando, entrar, salir: cerrarSesion, renovar, refrescar }}>{children}</Ctx.Provider>
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

@@ -1,5 +1,5 @@
 import { novedadAprobada } from '../../shared/control.js'
-import { esAdminComponente, tiene } from '../../shared/visitas.js'
+import { esAdminComponente, permisosOfrecidos, tiene } from '../../shared/visitas.js'
 import { HttpError, hasDevKey } from './security.js'
 import { readContent } from './store.js'
 
@@ -36,6 +36,25 @@ export const requireGestion = (perm) => (req, res, next) =>
       next()
     })
     .catch(next)
+
+// NOVEDAD:permisos-delegados-acotados — lo que un administrador de componente puede dar a su gente: solo permisos que se ofrecen en esta entidad
+// y que él mismo tiene (sin ella, cualquiera de la lista). Los que la persona ya tenía se pueden conservar aunque él no los tenga.
+// Sin «Equipo por subcomponente», los de «ver lo de todos» (actas, evidencias, visitas) darían a la persona la vista de TODA la entidad
+// (acceso.js, alcance con global): el administrador de componente no los reparte hasta que el alcance quede acotado a subcomponentes.
+export const NOVEDAD_DELEGADOS = 'permisos-delegados-acotados'
+export const PERMISOS_DE_TODOS = ['actas.todas', 'evidencias.todas', 'visitas.ver']
+export async function exigirPermisosDelegables(req, nuevos, actuales = []) {
+  if (req.gestion?.todo || !esAdminComponente(req.user)) return
+  const c = await readContent()
+  if (!novedadAprobada(c, NOVEDAD_DELEGADOS)) return
+  const conEquipo = hasDevKey(req) || novedadAprobada(c, 'equipo-subcomponentes')
+  const repartibles = new Set(permisosOfrecidos(c).map((p) => p.id).filter((p) => conEquipo || !PERMISOS_DE_TODOS.includes(p)))
+  const ya = new Set(actuales)
+  for (const p of nuevos) {
+    if (ya.has(p)) continue
+    if (!repartibles.has(p) || !tiene(req.user, p)) throw new HttpError(403, 'No puedes dar ese permiso: solo puedes dar los que tú mismo tienes y que están disponibles para tu gente.', { code: 'PERMISO_NO_DELEGABLE' })
+  }
+}
 
 /** ¿Controla a esa persona? */
 export const gestiona = (g, u) => Boolean(u && g && (g.todo || (u.rol === 'usuario' && g.comps.has(u.componenteId))))

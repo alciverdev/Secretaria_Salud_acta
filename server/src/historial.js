@@ -83,6 +83,34 @@ const resumen = (b) => {
   return r
 }
 
+// NOVEDAD:historial-campos-seguros — el historial solo guarda lo que el servidor reconoce: textos y números cortos de una lista fija (o listas
+// cortas de ellos), nunca objetos que vengan del cliente, y el total de cada movimiento tiene tope. Sin la novedad se guarda como antes.
+export const NOVEDAD_CAMPOS_SEGUROS = 'historial-campos-seguros'
+export const MAX_CAMPO_HISTORIAL = 200
+export const MAX_RESUMEN_HISTORIAL = 4000
+const escalar = (v) => (typeof v === 'string' ? v.slice(0, MAX_CAMPO_HISTORIAL) : typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'boolean' ? v : undefined)
+export function resumenSeguro(b) {
+  const r = {}
+  for (const k of SEGUROS) {
+    const v = b?.[k]
+    if (v === undefined || v === null || v === '') continue
+    const e = escalar(v)
+    if (e !== undefined) {
+      r[k] = k === 'usuario' ? String(e).slice(0, 80) : e
+    } else if (Array.isArray(v)) {
+      const items = v.slice(0, 50).map(escalar).filter((x) => x !== undefined)
+      if (items.length) r[k] = items
+    }
+  }
+  // con tope total: si se pasa, se quitan los campos de texto libre más largos hasta que quepa
+  while (JSON.stringify(r).length > MAX_RESUMEN_HISTORIAL) {
+    const mayor = Object.keys(r).sort((x, y) => JSON.stringify(r[y]).length - JSON.stringify(r[x]).length)[0]
+    if (!mayor) break
+    delete r[mayor]
+  }
+  return r
+}
+
 // el autoguardado del acta manda muchos cambios seguidos: uno por persona y acta cada 10 minutos basta
 const ultimoGuardado = new Map()
 // se limpia sola para no crecer sin fin
@@ -153,7 +181,9 @@ export async function registrarMovimientos(req, res, next) {
 
 async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null) {
   // «Historial: quién lo hizo y a quién»: con la novedad, la ruta capturada al inicio (para saber sobre quién fue); sin ella, como antes
-  const ruta = novedadAprobada(await readContent(), 'historial-quien-a-quien') ? rutaCapturada : req.path
+  const contenido = await readContent()
+  const ruta = novedadAprobada(contenido, 'historial-quien-a-quien') ? rutaCapturada : req.path
+  const seguro = novedadAprobada(contenido, NOVEDAD_CAMPOS_SEGUROS) // NOVEDAD:historial-campos-seguros
   const u = req.user ?? null
   const [modulo, accion] = quePaso
   // sobre quién o qué: la persona (usuarios, permisos, identidad, componente de la persona) o el acta
@@ -168,12 +198,20 @@ async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null
   }
   // intento de entrada fallido: solo se nombra a la persona si ese usuario existe (si alguien escribió su clave en el campo del usuario, no se guarda)
   let quien = u
-  if (!ok && ruta === '/session') {
-    const o = body.usuario ? await usuarioPorNombre(String(body.usuario).trim().toLowerCase()) : null
+  let usuarioConocido = null // NOVEDAD:historial-campos-seguros: solo si ese usuario existe se guarda lo escrito (si no, pudo ser una contraseña)
+  // NOVEDAD:historial-campos-seguros: sin «quién y a quién» la ruta de aquí ya no es '/session', así que con la novedad se mira la capturada al inicio
+  const sesionFallida = !ok && (seguro ? rutaCapturada : ruta) === '/session'
+  if (sesionFallida) {
+    const escrito = seguro ? (typeof body.usuario === 'string' ? body.usuario : '') : body.usuario ? String(body.usuario) : ''
+    const o = escrito ? await usuarioPorNombre(escrito.trim().toLowerCase()) : null
+    if (o) usuarioConocido = o.usuario
     if (o) [quien, objetivo, objetivoComponente] = [null, o.nombre, o.componenteId ?? null]
     else objetivo = 'Un usuario que no existe'
   }
   if (ruta === '/usuarios' && req.method === 'POST') [objetivo, objetivoComponente] = [body.nombre ?? null, body.componenteId ?? body.adminComponentes?.[0] ?? u?.adminComponentes?.[0] ?? null]
+  // NOVEDAD:historial-campos-seguros: el objetivo es siempre un texto corto
+  if (seguro && objetivo != null) objetivo = typeof objetivo === 'string' || typeof objetivo === 'number' ? String(objetivo).slice(0, 120) : null
+  if (seguro && !Number.isInteger(objetivoComponente)) objetivoComponente = null
   // NOVEDAD:historial-detalle-completo: el detalle completo (qué cambió, de qué a qué, resultado, desde dónde, motivo)
   let completo = null
   const accionFinal = ctx && !ok && ruta !== '/session' ? `Intento rechazado: ${accion}` : accion
@@ -197,7 +235,15 @@ async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null
     modulo,
     accion: completo ? accionFinal : accion,
     // en un intento de entrada fallido no se guarda lo que se escribió como usuario (pudo ser la contraseña)
-    detalle: { ...resumen(!ok && ruta === '/session' ? { ...body, usuario: undefined } : body), ...(ok ? {} : { fallido: true }), ...(completo ? { completo } : {}) },
+    detalle: {
+      ...(seguro
+        ? sesionFallida
+          ? { ...(usuarioConocido ? { usuario: usuarioConocido.slice(0, 80) } : {}), resultado: 'rechazado' } // NOVEDAD:historial-campos-seguros: nada más de lo que mandó quien intentó entrar
+          : resumenSeguro(body)
+        : resumen(!ok && ruta === '/session' ? { ...body, usuario: undefined } : body)),
+      ...(ok ? {} : { fallido: true }),
+      ...(completo ? { completo } : {}),
+    },
     metodo: req.method,
     ruta,
     ip: String(req.ip ?? '').slice(0, 60),

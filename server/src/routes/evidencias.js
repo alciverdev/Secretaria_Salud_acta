@@ -7,6 +7,7 @@ import { requireAuth, requireIdentidad } from '../auth.js'
 import { actaPorId, borrarEvidencia, crearEvidencia, imagenEvidencia, listarActas, listarComponentes, listarEvidencias, listarSubcomponentes, listarUsuarios, visitaPorId } from '../datos.js'
 import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
 import { imagenSana } from '../imagenes.js'
+import { datosValidados, vistaSegura } from '../datosActa.js'
 import { HttpError, rateLimit } from '../security.js'
 import { alcance, veActa, veActasDeTodos } from '../acceso.js'
 
@@ -87,11 +88,13 @@ router.get('/', requireModulo('evidencias'), requireUso('evidencias.usar'), h(as
   const subs = new Map((await listarSubcomponentes()).map((s) => [s.id, s]))
   const fotos = new Map()
   for (const e of await listarEvidencias(actas.map((a) => a.id))) fotos.set(e.actaId, [...(fotos.get(e.actaId) ?? []), e])
+  const tol = await datosValidados() // NOVEDAD:actas-datos-validados
   const visitas = new Map()
   for (const id of new Set(actas.map((a) => a.visitaId).filter(Boolean))) visitas.set(id, await visitaPorId(id))
   res.json({
     actas: actas.map((a) => {
       const def = formulario(a.tipo)
+      if (tol) a = { ...a, datos: vistaSegura(def, a.datos) } // NOVEDAD:actas-datos-validados
       const autor = usuarios.get(a.userId)
       const comp = componentes.get(a.componenteId)
       const sub = subs.get(a.subcomponenteId ?? autor?.subcomponenteId)

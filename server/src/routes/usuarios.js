@@ -3,7 +3,7 @@ import { Router } from 'express'
 import { MARCA_CONFIG, PERMISOS, PERMISOS_GESTION, PERMISO_LIDERES, ROL_ADMIN_COMPONENTE, tiene } from '../../../shared/visitas.js'
 import { hashClave, publico, requireAuth, requireIdentidad, USUARIO_OK, validarClave } from '../auth.js'
 import { actualizarUsuario, borrarArchivo, borrarAvisos, crearUsuario, listarComponentes, listarUsuarios, usuarioPorId } from '../datos.js'
-import { adminComponenteActivo, exigirGestiona, gestiona, liderAdminActivo, permisosPropiosActivos, requireGestion } from '../gestion.js'
+import { adminComponenteActivo, exigirGestiona, exigirPermisosDelegables, gestiona, liderAdminActivo, permisosPropiosActivos, requireGestion } from '../gestion.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError } from '../security.js'
 import { assertLimit } from '../service.js'
@@ -78,11 +78,12 @@ router.post('/', h(async (req, res) => {
   const usuario = String(req.body?.usuario ?? '').trim().toLowerCase()
   if (!USUARIO_OK.test(usuario)) throw new HttpError(400, 'El usuario lleva de 3 a 40 letras minúsculas, números, punto, guion o guion bajo (sin espacios ni tildes).')
   const nombre = nombreOk(req.body?.nombre)
-  const clave = validarClave(req.body?.clave)
+  const clave = validarClave(req.body?.clave, { usuario, nombre })
   const g = req.gestion
   // «Permisos del administrador de componente»: sin «Permisos de su gente», la persona nueva entra con el permiso básico
   const sinPermisos = !g.todo && (await permisosPropiosActivos()) && !tiene(req.user, 'permisos.componente')
   const permisos = permisosOk(sinPermisos ? ['visitas.registrar'] : (req.body?.permisos ?? ['visitas.registrar']))
+  if (!sinPermisos) await exigirPermisosDelegables(req, permisos) // NOVEDAD:permisos-delegados-acotados
   // «Administradores de componente»: el general crea administradores de componente (con sus componentes) y personas en un componente;
   // el de componente, solo personas en uno de sus componentes
   const conRol = await adminComponenteActivo(req)
@@ -129,6 +130,7 @@ router.put('/:id', h(async (req, res) => {
       // un administrador de componente sin «Permisos de su gente» no cambia permisos por aquí
       if (!req.gestion.todo && (await permisosPropiosActivos()) && !tiene(req.user, 'permisos.componente')) throw new HttpError(403, 'No tienes permiso para esto.', { code: 'NO_PERM' })
       patch.permisos = permisosOk(b.permisos)
+      await exigirPermisosDelegables(req, patch.permisos, u.permisos) // NOVEDAD:permisos-delegados-acotados
     }
   }
   if (b.activo !== undefined) {
@@ -136,7 +138,7 @@ router.put('/:id', h(async (req, res) => {
     if (b.activo && !u.activo) await assertLimit('users')
     patch.activo = b.activo
   }
-  if (b.clave !== undefined) patch.hash = await hashClave(validarClave(b.clave))
+  if (b.clave !== undefined) patch.hash = await hashClave(validarClave(b.clave, { usuario: u.usuario, nombre: patch.nombre ?? u.nombre }))
   res.json({ usuario: publico(await actualizarUsuario(id, patch)) })
 }))
 

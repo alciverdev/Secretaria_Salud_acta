@@ -82,6 +82,11 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
   // «Permisos del administrador de componente en Permisos»: solo el administrador general ve la entrada «Administradores de componente»
   const { usuario: yo } = useSesion()
   const enPermisos = useNovedad('admin-permisos-en-permisos') && puede(yo, 'usuarios.admin')
+  // NOVEDAD:permisos-delegados-acotados — el administrador de componente solo da permisos que él tiene (y sin Equipo por subcomponente no da los «de todos»); lo que ya tenía la persona se conserva
+  const acotado = useNovedad('permisos-delegados-acotados') && !puede(yo, 'usuarios.admin')
+  const conEquipo = useNovedad('equipo-subcomponentes')
+  const puedeDar = (p: PersonaEquipo, id: string) => !acotado || p.permisos.includes(id) || (puede(yo, id) && (conEquipo || !DE_TODOS.includes(id)))
+  const nombreDePermiso = (id: string) => GRUPOS.flatMap((g) => g.permisos).find(([x]) => x === id)?.[1] ?? id
   const admins = useMemo(() => usuarios.filter((u) => u.rol === 'admin-componente').sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')), [usuarios])
   const idDeLaRuta = () => Number(new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('persona')) || null
   const [verAdmins, setVerAdmins] = useState(() => enPermisos && admins.some((u) => u.id === idDeLaRuta()))
@@ -231,6 +236,13 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
             )}
           </div>
 
+          {/* NOVEDAD:permisos-delegados-acotados: el aviso (y lo que la guía señala): una línea corta, no toda la pantalla */}
+          {acotado && (
+            <p data-guia="permisos-delegables" className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">
+              Solo puedes dar permisos que tú tienes; los demás salen bloqueados.
+            </p>
+          )}
+
           {!miembros.length && (
             <p className="flex items-center gap-2 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
               <UsersRound aria-hidden className="size-5 shrink-0" />
@@ -285,6 +297,15 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
                     {PLANTILLAS.map((t) => {
                       const ids = t.permisos.filter((id) => ofrecidos.includes(id))
                       if (!ids.length) return null
+                      // NOVEDAD:permisos-delegados-acotados: si falta algún permiso de la plantilla, no se puede dar y se dice cuál necesita
+                      const faltan = ids.filter((id) => !puedeDar(persona, id))
+                      if (faltan.length)
+                        return (
+                          <span key={t.id} className="flex flex-col">
+                            <button type="button" disabled aria-describedby={`falta-${t.id}`} title={t.ayuda} className="min-h-11 rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-500 opacity-60">{t.nombre}</button>
+                            <span id={`falta-${t.id}`} className="px-2 text-xs text-slate-600">Necesitas el permiso «{nombreDePermiso(faltan[0])}» para dar esta plantilla.</span>
+                          </span>
+                        )
                       const aplicar = () => {
                         const base = persona.permisos.filter((p) => !TODOS_LOS_DE_GRUPOS.includes(p))
                         const lider = persona.lider && persona.subcomponenteId === sub.id && !editables ? DE_TODOS.filter((p) => ofrecidos.includes(p)) : []
@@ -333,13 +354,13 @@ export default function PermisosEquipo({ usuarios, componentes, subcomponentes, 
                             <input
                               type="checkbox"
                               className="mt-0.5 size-5 shrink-0"
-                              disabled={!persona.activo || porLider}
+                              disabled={!persona.activo || porLider || !puedeDar(persona, id)}
                               checked={porLider || persona.permisos.includes(id)}
                               onChange={(e) => guardarPermisos(persona, e.target.checked ? [...persona.permisos, id] : persona.permisos.filter((p) => p !== id))}
                             />
                             <span>
                               <span className="block text-sm font-medium">{nombre}</span>
-                              <span className="block text-xs text-slate-500">{porLider ? 'Lo tiene por ser la líder.' : ayuda}</span>
+                              <span className="block text-xs text-slate-500">{porLider ? 'Lo tiene por ser la líder.' : !puedeDar(persona, id) ? 'Solo puedes dar permisos que tú tienes.' : ayuda}</span>
                             </span>
                           </label>
                           )

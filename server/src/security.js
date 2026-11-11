@@ -1,5 +1,8 @@
 import crypto from 'node:crypto'
+import { CSP_ESTRICTA } from '../../shared/seguridad.js'
 import { reiniciarIntentos, sumarIntento } from './intentos.js'
+import { novedadActiva } from './novedadCache.js'
+import net from 'node:net'
 
 // Error con un mensaje que SÍ se puede mostrar al usuario. Cualquier otro error se registra en el servidor y el cliente solo recibe un mensaje genérico.
 export class HttpError extends Error {
@@ -22,7 +25,31 @@ export function hasDevKey(req) {
   return crypto.timingSafeEqual(a, b)
 }
 
-// La IP de quien llama según Express (app.set('trust proxy', 1): la que puso el proxy de la plataforma). Nunca la cabecera cruda,
+// «trust proxy»: cuántos proxies hay delante del servidor. Variable TRUST_PROXY: sin ella vale 1 (un proxy, como en Vercel y la mayoría de hostings);
+// '0' o 'false' = sin proxy (el servidor recibe a la gente directo: así nadie puede inventar su IP con X-Forwarded-For); un número = saltos de proxy;
+// o una lista separada por comas de IP/rangos de proxies de confianza (por ejemplo 'loopback, 10.0.0.0/8').
+const PALABRAS_PROXY = new Set(['loopback', 'linklocal', 'uniquelocal'])
+function proxyValido(x) {
+  if (PALABRAS_PROXY.has(x)) return true
+  const [ip, pref, ...resto] = x.split('/')
+  const v = net.isIP(ip)
+  if (!v || resto.length) return false
+  if (pref === undefined) return true
+  return /^[0-9]{1,3}$/.test(pref) && Number(pref) <= (v === 4 ? 32 : 128)
+}
+// Nunca lanza: un valor que no se entiende deja el valor de siempre (1) y avisa en una línea.
+export function confianzaProxy(valor = process.env.TRUST_PROXY) {
+  const v = String(valor ?? '').trim()
+  if (!v) return 1
+  if (/^(0|false|no)$/i.test(v)) return false
+  if (/^[0-9]+$/.test(v)) return Number(v)
+  const lista = v.split(',').map((s) => s.trim().toLowerCase())
+  if (lista.every((x) => x && proxyValido(x))) return lista.join(',')
+  console.warn(`TRUST_PROXY «${v.slice(0, 60)}» no es válido (usa un número, 0/false, o una lista de IP/rangos/loopback/linklocal/uniquelocal): se usa 1.`)
+  return 1
+}
+
+// La IP de quien llama según Express (app.set('trust proxy', confianzaProxy()): la que puso el proxy de la plataforma). Nunca la cabecera cruda,
 // que la puede escribir cualquiera.
 export function clientIp(req) {
   return req.ip || req.socket?.remoteAddress || 'desconocida'
@@ -45,8 +72,15 @@ export function securityHeaders(req, res, next) {
     'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   })
   // las respuestas de la API nunca se guardan; la web sí (los archivos llevan huella en el nombre)
-  if (esApi) res.set('Cache-Control', 'no-store')
-  next()
+  if (esApi) {
+    res.set('Cache-Control', 'no-store')
+    return next()
+  }
+  // NOVEDAD:csp-estricta — con ella, la web recibe ADEMÁS la política estricta en modo «solo avisar» (Report-Only: no bloquea nada). La real de arriba no cambia.
+  novedadActiva('csp-estricta').then((si) => {
+    if (si) res.set('Content-Security-Policy-Report-Only', CSP_ESTRICTA)
+    next()
+  })
 }
 
 // Orígenes que pueden llamar a la API desde el navegador. ALLOWED_ORIGINS (separados por comas) suma los propios.

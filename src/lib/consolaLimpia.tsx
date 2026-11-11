@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { CLAVE_ACTIVA, instalarRecargaAssets, marcarLimpio, marcarSucio } from '../../shared/recargaAssets.js'
+import { CLAVE_AVISO, imprimirAviso } from '../../shared/avisoConsola.js'
 import { useNovedad } from './novedad.ts'
 
 // NOVEDAD:consola-limpia — el auto-reintento ante archivos de un despliegue anterior se engancha antes de pintar nada (un archivo que falla puede
@@ -43,4 +44,34 @@ export function useSucio(clave: string, sucio: boolean) {
     marcarSucio(clave)
     return () => marcarLimpio(clave)
   }, [hay, clave])
+}
+
+// NOVEDAD:consola-aviso — aviso anti self-XSS en la consola. Como el de arriba, al arrancar aún no llegó lo aprobado: se lee una marca que se
+// guarda cuando la novedad está aprobada. Sin la novedad nunca se escribe ni se imprime nada.
+const estadoAviso: { impreso?: boolean } = {}
+const avisoActivo = () => {
+  try {
+    return localStorage.getItem(CLAVE_AVISO) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function iniciarAvisoConsola() {
+  if (avisoActivo()) imprimirAviso(console, estadoAviso)
+}
+
+/** Guarda (o quita) la marca del aviso según la novedad y lo imprime (una vez por carga) si es la primera vez que se aprueba. No pinta nada. */
+export function MarcaAvisoConsola() {
+  const activa = useNovedad('consola-aviso')
+  useEffect(() => {
+    try {
+      if (activa) localStorage.setItem(CLAVE_AVISO, '1')
+      else localStorage.removeItem(CLAVE_AVISO)
+    } catch {
+      /* sin almacenamiento */
+    }
+    if (activa) imprimirAviso(console, estadoAviso)
+  }, [activa])
+  return null
 }

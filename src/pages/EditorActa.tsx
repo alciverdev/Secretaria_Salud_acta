@@ -286,7 +286,9 @@ function Aspecto({ it, r, cambiar, ajustes, escala, sinNotas }: { it: Item; r: D
 const DATO_FIRMANTE: Record<string, string> = { nombre: 'Nombre', documento: 'Documento de identidad', cargo: 'Cargo', institucion: 'Institución', correo: 'Correo electrónico', telefono: 'Teléfono', calidad: 'En calidad de' }
 
 /** Quien firma: sus datos (los que pide el formato) y la firma (dibujada o cargada). */
-function Firmante({ titulo, p, campos, cambiar, nota, alFirmar }: { titulo: string; p: Datos; campos: string[]; cambiar: (p: Datos) => void; nota?: string; alFirmar: () => void }) {
+function Firmante({ titulo, p, campos, cambiar, nota, alFirmar, soloImagen }: { titulo: string; p: Datos; campos: string[]; cambiar: (p: Datos) => void; nota?: string; alFirmar: () => void; soloImagen?: boolean }) {
+  // NOVEDAD:actas-datos-validados — con la novedad solo se pinta una firma que sea una imagen hecha en la app (nunca una dirección externa: el navegador la pediría)
+  const firmaVisible = soloImagen ? typeof p.firma === 'string' && /^data:image\/(png|jpeg);base64,/.test(p.firma) : Boolean(p.firma)
   return (
     <div className="space-y-3 rounded-xl bg-slate-50 p-3">
       <p className="font-semibold">{titulo}</p>
@@ -300,7 +302,7 @@ function Firmante({ titulo, p, campos, cambiar, nota, alFirmar }: { titulo: stri
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="grid h-20 w-48 place-items-center rounded-lg border border-slate-200 bg-white">
-          {p.firma ? <img src={p.firma} alt={`Firma de ${p.nombre || titulo}`} className="max-h-16 max-w-44 object-contain" /> : <span className="px-2 text-center text-xs text-slate-500">{nota ?? 'Sin firma'}</span>}
+          {firmaVisible ? <img src={p.firma} alt={`Firma de ${p.nombre || titulo}`} className="max-h-16 max-w-44 object-contain" /> : <span className="px-2 text-center text-xs text-slate-500">{nota ?? 'Sin firma'}</span>}
         </div>
         <button type="button" onClick={alFirmar} className="min-h-11 rounded-lg border border-sky-700 px-4 font-medium text-sky-800">{p.firma ? 'Firmar de nuevo' : 'Firmar'}</button>
         {p.firma && <button type="button" onClick={() => cambiar({ ...p, firma: undefined })} className="min-h-11 px-2 text-sm underline">Quitar firma</button>}
@@ -364,6 +366,7 @@ export default function EditorActa({ id }: { id: number }) {
   const [yaEnviado, setYaEnviado] = useState('') // NOVEDAD:acta-correo-varios
   // NOVEDAD:acta-correo-varios — varios destinatarios en etiquetas, como el «Para» de Gmail
   const variosCorreos = novedadAprobada(content, 'acta-correo-varios')
+  const datosValidados = novedadAprobada(content, 'actas-datos-validados') // NOVEDAD:actas-datos-validados
 
   useEffect(() => {
     api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[] }>(`/actas/${id}`)
@@ -768,6 +771,7 @@ export default function EditorActa({ id }: { id: number }) {
                     nota={g.grupo === 'funcionarios' && i === 0 ? (ajustes ? 'Al finalizar se colocará tu firma guardada (Ajustes → Mi firma)' : 'Al finalizar se pone tu firma guardada (Ajustes → Mi firma)') : undefined}
                     cambiar={(p) => ponerFirmante(g.grupo, i, p)}
                     alFirmar={() => setFirmando({ grupo: g.grupo, i })}
+                    soloImagen={datosValidados}
                   />
                 ))}
               </div>

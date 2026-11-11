@@ -82,11 +82,19 @@ export function firmasDe(def) {
   return def.firmas ?? []
 }
 
-/** El nombre del establecimiento (o de quien corresponda) para mostrar en la lista y en el correo. */
-export function nombreDe(def, datos = {}) {
+/**
+ * El nombre del establecimiento (o de quien corresponda) para mostrar en la lista y en el correo.
+ * NOVEDAD:actas-datos-validados — `tolerante`: un dato mal tipado (un objeto en vez de texto) cuenta como vacío en vez de lanzar un error.
+ */
+export function nombreDe(def, datos = {}, tolerante = false) {
   const campos = def?.nombreDe ?? ['nombreComercial', 'nombre', 'establecimiento', 'razonSocial', 'propietario', 'placa']
-  for (const c of campos) if (String(datos[c] ?? '').trim()) return String(datos[c]).trim()
-  for (const c of ['nombreComercial', 'establecimiento', 'razonSocial', 'nombre', 'propietario', 'placa']) if (String(datos[c] ?? '').trim()) return String(datos[c]).trim()
+  const dato = (c) => {
+    const v = datos[c]
+    if (!tolerante) return v
+    return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : ''
+  }
+  for (const c of campos) if (String(dato(c) ?? '').trim()) return String(dato(c)).trim()
+  for (const c of ['nombreComercial', 'establecimiento', 'razonSocial', 'nombre', 'propietario', 'placa']) if (String(dato(c) ?? '').trim()) return String(dato(c)).trim()
   return ''
 }
 

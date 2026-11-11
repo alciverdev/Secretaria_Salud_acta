@@ -23,15 +23,16 @@ import { registrarMovimientos } from './historial.js'
 import { asegurarAdmin } from './auth.js'
 import { ensureDatosReady } from './datos.js'
 import { validarRegistro } from './novedades.js'
-import { checkSecrets, corsOptions, securityHeaders } from './security.js'
+import { checkSecrets, confianzaProxy, corsOptions, securityHeaders } from './security.js'
 import { pauseGuard } from './service.js'
+import { contenidoCorto } from './novedadCache.js'
 import { ensureStoreReady } from './store.js'
 
 export const app = express()
 
 validarRegistro() // una novedad sin guía impide arrancar
 app.disable('x-powered-by')
-app.set('trust proxy', 1)
+app.set('trust proxy', confianzaProxy()) // TRUST_PROXY (por defecto 1, como siempre)
 checkSecrets()
 app.use(securityHeaders)
 app.use(cors(corsOptions))
@@ -41,6 +42,8 @@ const normal = express.json({ limit: '100kb' })
 const grande = (req) => (req.method === 'POST' && /^\/api\/(identidad\/(cedula|foto)|evidencias)$/.test(req.path)) || (['PUT', 'POST'].includes(req.method) && /^\/api\/(actas(\/|$)|perfil\/(firma|foto)$)/.test(req.path))
 app.use((req, res, next) => (grande(req) ? conArchivos : normal)(req, res, next))
 app.use(pauseGuard) // app en pausa por el proveedor: todo responde 503 salvo el aviso y su control
+// NOVEDAD:acceso-bloqueo-justo — antes de crear personas o cambiar contraseñas se lee lo aprobado, para que la política de clave fuerte esté al día en esta instancia
+app.use(['/api/usuarios', '/api/session'], (req, res, next) => (req.method === 'GET' ? next() : contenidoCorto().then(() => next())))
 
 app.get('/api/health', (req, res) => res.json({ ok: true }))
 // Historial: cada movimiento queda registrado al terminar la respuesta (ver server/src/historial.js)

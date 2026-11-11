@@ -85,7 +85,7 @@ export const IDENTIFICACION: Campo[]
 export function numeroActa(sigla: string, anio: number, n: number): string
 export const SIGLA_OK: RegExp
 export function firmasDe(def: Formulario): GrupoFirmas[]
-export function nombreDe(def: Formulario | null, datos?: Record<string, unknown>): string
+export function nombreDe(def: Formulario | null, datos?: Record<string, unknown>, tolerante?: boolean): string
 export function visible(c: Campo, datos?: Record<string, unknown>): boolean
 export function filasLlenas(v: unknown): Record<string, string>[]
 export function faltantes(def: Formulario, datos?: Record<string, unknown>, opciones?: { hallazgosObligatorios?: boolean }): string[]

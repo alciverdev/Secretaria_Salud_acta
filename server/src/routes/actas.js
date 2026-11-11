@@ -17,6 +17,7 @@ import { HttpError, hasDevKey, rateLimit } from '../security.js'
 import { readContent } from '../store.js'
 import { datosDe, faltaPerfil, firmaDe, perfilCompletoActivo } from './perfil.js'
 import { imagenesDeDatosSanas } from '../imagenes.js'
+import { datosValidados, esErrorDeForma, problemaDeDatos, sinFirmasExternas, textoSeguro, vistaSegura } from '../datosActa.js'
 import { sumarIntento, verIntento } from '../intentos.js'
 import { alcance, equipoActivo, subsDe, veActa } from '../acceso.js'
 import { formatosDeSub, formatosDelComponente } from '../../../shared/subcomponentes.js'
@@ -47,7 +48,8 @@ async function misSubcomponentes(req, ambiental = false, muestras = false) {
 export const ENVIOS_POR_DIA = 40
 const diaCO = (f = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(f)
 const anioCO = () => Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric' }).format(new Date()))
-const nombreV1 = (datos) => datos.nombreComercial || datos.establecimiento || datos.razonSocial || ''
+// NOVEDAD:actas-datos-validados — `tol`: un dato mal tipado cuenta como vacío en vez de lanzar un error
+const nombreV1 = (datos, tol = false) => (tol ? textoSeguro(datos.nombreComercial) || textoSeguro(datos.establecimiento) || textoSeguro(datos.razonSocial) : datos.nombreComercial || datos.establecimiento || datos.razonSocial || '')
 
 /** Asunto y texto del correo del acta (y el pie de privacidad, que se pone después de la baja o sin ella). */
 function cuerpoCorreo(req, v, def, a, c) {
@@ -220,10 +222,17 @@ const gruposDe = (v, def) => (v.nueva ? V2.firmasDe(def) : [{ grupo: 'funcionari
  * El acta, si quien pide puede verla: la suya; el administrador, todas; y para solo leerla (abrirla, su PDF), también quien tiene
  * «Ver actas de todos».
  */
-async function actaPermitida(req, { lectura = false } = {}) {
+async function actaPermitida(req, { lectura = false, cruda = false } = {}) {
   const a = await actaPorId(Number(req.params.id))
   if (!a || (a.userId !== req.user.id && !esAdmin(req.user) && !(lectura && veActa(await alcance(req, 'actas.todas', { global: await veTodasGlobal(req) }), req.user, a)))) throw new HttpError(404, 'Esa acta no existe.')
+  // NOVEDAD:actas-datos-validados — se entrega exactamente lo guardado, solo sin las firmas con dirección web (el navegador las pediría)
+  if (!cruda && a.datos && (await datosValidados())) return { ...a, datos: sinFirmasExternas(a.datos) }
   return a
+}
+/** NOVEDAD:actas-datos-validados — para el PDF y el correo: una copia que tolera datos mal formados (nunca se guarda ni se devuelve a la pantalla). */
+async function paraLeer(a) {
+  if (!a.datos || !(await datosValidados())) return a
+  return { ...a, datos: vistaSegura(V2.formulario(a.tipo) ?? V1.formulario(a.tipo), a.datos) }
 }
 /** …y su formato debe existir en la versión aprobada */
 const formatoDe = (v, a) => {
@@ -249,6 +258,7 @@ router.get('/', h(async (req, res) => {
   const alc = await alcance(req, 'actas.todas', { global: await veTodasGlobal(req) })
   const actas = (await listarActas({ userId: alc.todas || alc.subs.size || alc.comps?.size ? undefined : req.user.id })).filter((a) => veActa(alc, req.user, a))
   const nombres = new Map((await listarUsuarios()).map((u) => [u.id, u.nombre]))
+  const tol = await datosValidados() // NOVEDAD:actas-datos-validados
   const fotos = new Map()
   if (v.evid) for (const e of await listarEvidencias(actas.map((a) => a.id))) fotos.set(e.actaId, (fotos.get(e.actaId) ?? 0) + 1)
   res.json({
@@ -260,7 +270,7 @@ router.get('/', h(async (req, res) => {
         formulario: def?.corto ?? a.tipo,
         estado: a.estado,
         numero: a.numero,
-        establecimiento: v.nueva ? V2.nombreDe(def, a.datos) : nombreV1(a.datos),
+        establecimiento: v.nueva ? V2.nombreDe(def, a.datos, tol) : nombreV1(a.datos, tol),
         autor: nombres.get(a.userId) ?? '',
         actualizado: a.actualizado,
         finalizadoEn: a.finalizadoEn,
@@ -357,14 +367,19 @@ router.put('/:id', h(async (req, res) => {
   formatoDe(await version(req), a)
   const datos = req.body?.datos
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) throw new HttpError(400, 'Datos del acta no válidos.')
-  revisarDatos(datos)
-  res.json({ acta: await guardarDatosActa(a.id, datos) })
+  res.json({ acta: await guardarDatosActa(a.id, revisarDatos(datos, await datosValidados())) })
 }))
 
 /** Tamaño de los datos y cada imagen que traen (las firmas) sana: se revisa al guardar el borrador y al finalizar. */
-function revisarDatos(datos) {
+function revisarDatos(datos, validar = false) {
   if (JSON.stringify(datos).length > 2.5 * 1048576) throw new HttpError(413, 'El acta es demasiado grande (revisa el tamaño de las firmas).')
+  // NOVEDAD:actas-datos-validados — se rechaza solo lo peligroso o desmesurado; lo demás se guarda tal cual
+  if (validar) {
+    const problema = problemaDeDatos(datos)
+    if (problema) throw new HttpError(400, `El acta trae datos que no se pueden guardar: ${problema}`, { code: 'DATOS_INVALIDOS' })
+  }
   if (!imagenesDeDatosSanas(datos)) throw new HttpError(400, 'Una de las firmas del acta está dañada o no es una imagen PNG o JPG. Vuelve a firmar.', { code: 'FIRMA_DANADA' })
+  return datos
 }
 
 /**
@@ -384,16 +399,23 @@ async function yoComoFuncionario(req, datos) {
 
 // finalizar: revisa lo obligatorio, pone la firma guardada del funcionario y asigna el número del consecutivo del componente
 router.post('/:id/finalizar', h(async (req, res) => {
-  const a = await actaPermitida(req)
+  const a = await actaPermitida(req, { cruda: true })
   if (a.userId !== req.user.id) throw new HttpError(403, 'Solo quien hace el acta puede finalizarla.')
   if (a.estado !== 'borrador') throw new HttpError(409, 'Esta acta ya se finalizó.')
   const v = await version(req)
   const def = formatoDe(v, a)
   let datos = req.body?.datos && typeof req.body.datos === 'object' && !Array.isArray(req.body.datos) ? req.body.datos : a.datos
-  revisarDatos(datos)
+  revisarDatos(datos, await datosValidados())
   // quien hace el documento (si el formato lleva firmas de funcionarios): sus datos reales y su firma
-  if (gruposDe(v, def).some((g) => g.grupo === 'funcionarios')) datos = await yoComoFuncionario(req, datos)
-  const falta = v.F.faltantes(def, datos, { hallazgosObligatorios: v.ajustes })
+  let falta
+  try {
+    if (gruposDe(v, def).some((g) => g.grupo === 'funcionarios')) datos = await yoComoFuncionario(req, datos)
+    falta = v.F.faltantes(def, datos, { hallazgosObligatorios: v.ajustes })
+  } catch (err) {
+    // NOVEDAD:actas-datos-validados: un dato mal formado (error de tipo o de forma) da un aviso claro; cualquier otro error (base de datos, red, HttpError) sigue su camino
+    if (!esErrorDeForma(err) || !(await datosValidados())) throw err
+    throw new HttpError(400, 'El acta tiene un dato con formato no válido (un campo que no es texto, lista o tabla como pide el formato). Revisa los campos y vuelve a llenarlos.', { code: 'DATOS_INVALIDOS' })
+  }
   if (falta.length) throw new HttpError(400, `Falta: ${falta.join(', ')}.`, { code: 'INCOMPLETA', faltan: falta })
   const final = await finalizarActa(a.id, { anio: anioCO(), numerar: V2.numeroActa, datos })
   // «Evidencias de las visitas»: queda pendiente cargar las fotos (aviso en la campana)
@@ -402,7 +424,7 @@ router.post('/:id/finalizar', h(async (req, res) => {
 }))
 
 router.get('/:id/pdf', h(async (req, res) => {
-  const a = await actaPermitida(req, { lectura: true })
+  const a = await paraLeer(await actaPermitida(req, { lectura: true })) // NOVEDAD:actas-datos-validados: tolera datos mal formados
   const v = await version(req)
   formatoDe(v, a)
   const pdf = await v.pdf(a)
@@ -412,7 +434,7 @@ router.get('/:id/pdf', h(async (req, res) => {
 
 // { para? } — enviar el PDF al correo del establecimiento (por defecto el que quedó en el acta), con copia a quien la hizo
 router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3600 }), h(async (req, res) => {
-  const a = await actaPermitida(req)
+  const a = await paraLeer(await actaPermitida(req)) // NOVEDAD:actas-datos-validados: tolera datos mal formados
   if (a.estado !== 'finalizada') throw new HttpError(409, 'Primero finaliza el acta.')
   // seguridad: tope de correos por persona y por día (hora de Colombia), guardado en la base
   const claveEnvios = `envios|${req.user.id}|${diaCO()}`

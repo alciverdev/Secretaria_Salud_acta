@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { novedadAprobada } from '../../shared/control.js'
+import { fijarClaveFuerte } from './politicaClave.js'
 import { fijarPermisosAdminComponente } from '../../shared/visitas.js'
 
 // Dónde vive el «contenido» de la app (la misma idea que brand_settings.content en JOYERIAS): un solo documento JSON con lo que el
@@ -50,6 +51,7 @@ export async function readContent() {
   const content = (await readState()).content ?? {}
   // «Permisos del administrador de componente»: cada vez que se lee lo aprobado se avisa si esa novedad está activa
   fijarPermisosAdminComponente(novedadAprobada(content, 'admin-componente-permisos'))
+  fijarClaveFuerte(novedadAprobada(content, 'acceso-bloqueo-justo')) // NOVEDAD:acceso-bloqueo-justo: política de clave fuerte para claves nuevas
   return content
 }
 
