@@ -1,5 +1,5 @@
-import { useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
-import { MAX_DESTINATARIOS, motivoInvalido, separarDirecciones } from '../../shared/destinatarios.js'
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
+import { MAX_DESTINATARIOS, motivoInvalido, quitarParaEditar, resolverEnvio, separarDirecciones } from '../../shared/destinatarios.js'
 
 // NOVEDAD:acta-correo-varios — campo de destinatarios como el «Para» de Gmail: cada dirección es una etiqueta con su ×.
 // El valor es una cadena separada por comas (el mismo formato que el campo de un solo correo).
@@ -8,9 +8,11 @@ interface Props {
   valor: string
   cambiar: (valor: string) => void
   etiqueta?: string
+  /** El botón Enviar lo usa para tomar el texto a medio escribir en el mismo clic: lo vuelve etiqueta y devuelve la lista final. */
+  confirmarRef?: MutableRefObject<(() => { valor: string; error: string }) | null>
 }
 
-export default function CampoDestinatarios({ valor, cambiar, etiqueta = 'Enviar al correo' }: Props) {
+export default function CampoDestinatarios({ valor, cambiar, etiqueta = 'Enviar al correo', confirmarRef }: Props) {
   const id = useId()
   const entrada = useRef<HTMLInputElement>(null)
   const [texto, setTexto] = useState('')
@@ -42,6 +44,19 @@ export default function CampoDestinatarios({ valor, cambiar, etiqueta = 'Enviar 
     setAnuncio(`${dichas}${avisos.join(' ')} ${actuales.length} de ${MAX_DESTINATARIOS}.`.trim())
   }
 
+  useEffect(() => {
+    if (!confirmarRef) return
+    confirmarRef.current = () => {
+      const r = resolverEnvio(lista, texto)
+      if (texto.trim()) {
+        agregar(texto)
+        setTexto('')
+      }
+      if (r.error) setAviso(r.error)
+      return { valor: r.lista.join(', '), error: r.error }
+    }
+  })
+
   const quitar = (i: number) => {
     const quitada = lista[i]
     const resto = lista.filter((_, j) => j !== i)
@@ -49,6 +64,22 @@ export default function CampoDestinatarios({ valor, cambiar, etiqueta = 'Enviar 
     setAviso('')
     setAnuncio(`Se quitó ${quitada}. ${resto.length} de ${MAX_DESTINATARIOS}.`)
     entrada.current?.focus()
+  }
+
+  // Como en Gmail: la etiqueta vuelve a ser texto en el campo (cursor al final) y se quita de la lista; al terminar vuelve a ser etiqueta.
+  const editar = (i: number) => {
+    const { resto, texto: t } = quitarParaEditar(lista, i)
+    if (!t) return
+    cambiar(resto.join(', '))
+    setTexto(t)
+    setAviso('')
+    setAnuncio(`Editando ${t}. ${resto.length} de ${MAX_DESTINATARIOS}.`)
+    requestAnimationFrame(() => {
+      const el = entrada.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(t.length, t.length)
+    })
   }
 
   const alEscribir = (v: string) => {
@@ -72,7 +103,7 @@ export default function CampoDestinatarios({ valor, cambiar, etiqueta = 'Enviar 
       setTexto('')
     } else if (e.key === 'Backspace' && !texto && lista.length) {
       e.preventDefault()
-      quitar(lista.length - 1)
+      editar(lista.length - 1) // no la borra de golpe: la pasa al campo; otro Backspace borra letras
     }
   }
 
@@ -109,7 +140,23 @@ export default function CampoDestinatarios({ valor, cambiar, etiqueta = 'Enviar 
                   key={`${i}-${d}`}
                   className={`flex max-w-full min-w-0 flex-wrap items-center rounded-2xl border pl-3 text-sm ${motivo ? 'border-red-700 bg-red-50 text-red-900' : 'border-slate-300 bg-slate-100 text-slate-900'}`}
                 >
-                  <span className="min-w-0 break-all py-2">{d}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      editar(i)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'F2') {
+                        e.preventDefault()
+                        editar(i)
+                      }
+                    }}
+                    aria-label={`Editar a ${d}`}
+                    className="min-h-[44px] min-w-0 break-all py-2 text-left"
+                  >
+                    {d}
+                  </button>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -121,7 +168,7 @@ export default function CampoDestinatarios({ valor, cambiar, etiqueta = 'Enviar 
                   >
                     <span aria-hidden="true">×</span>
                   </button>
-                  {motivo && <span className="basis-full px-3 pb-2 text-xs font-medium">Corrígela o quítala: {motivo}</span>}
+                  {motivo && <span className="basis-full px-3 pb-2 text-xs font-medium">Corrígela o quítala: {motivo} Toca la etiqueta para editarla.</span>}
                 </li>
               )
             })}

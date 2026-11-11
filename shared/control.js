@@ -873,6 +873,14 @@ export const NOVEDADES = [
     pasos: [{ ruta: '/actas', objetivo: 'actas-lista', titulo: 'Varios correos a la vez', texto: 'En el acta finalizada escribe o pega varias direcciones (hasta 5); cada una sale con su propio correo y PDF. La guía completa te lleva a un acta finalizada.' }],
   },
   {
+    id: 'consola-limpia',
+    modulo: 'App móvil',
+    titulo: 'La consola del navegador queda limpia: sin errores rojos por cosas normales',
+    corto: 'Consola del navegador sin errores',
+    desc: 'Cuando alguien aún no tiene foto de perfil, la app pedía la foto y el servidor contestaba «404 No encontrado», que el navegador pinta en rojo en la consola aunque no sea ningún fallo. Ahora el servidor contesta «sin contenido» (204) y la pantalla simplemente muestra las iniciales; lo mismo con la foto de validación de identidad y la firma. Además, si el navegador guardó una versión vieja de la página y pide archivos de un despliegue anterior que ya no existen (el error «Refused to apply style… MIME type text/html»), la app se recarga sola una única vez para tomar la versión nueva, y un archivo inexistente ya no se responde con la página de inicio sino con un 404 de verdad. En la web servida por la propia app, la página de inicio nunca se guarda y los archivos con huella se guardan para siempre. Sin esta novedad todo sigue como hoy.',
+    pasos: [{ ruta: '/inicio', objetivo: 'boton-guia', titulo: 'Consola sin errores', texto: 'Sin foto de perfil ya no salen errores rojos en la consola, y una versión vieja de la página se actualiza sola.' }],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

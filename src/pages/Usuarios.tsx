@@ -8,6 +8,7 @@ import RevisionIdentidad, { EstadoIdentidad } from '../components/RevisionIdenti
 import PanelAdminComponente from '../components/PanelAdminComponente.tsx'
 import Paginado from '../components/Paginado.tsx'
 import { Plus, Search } from 'lucide-react'
+import { useSucio } from '../lib/consolaLimpia.tsx'
 import { useNovedad } from '../lib/novedad.ts'
 import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
 import { fechaCO } from '../../shared/visitas.js'
@@ -117,6 +118,7 @@ export default function Usuarios() {
   // «Permisos del administrador de componente en Permisos»: el panel «Qué puede hacer» se mueve al módulo Permisos
   const enPermisos = useNovedad('admin-permisos-en-permisos')
   const [creando, setCreando] = useState(false)
+  useSucio('usuarios-crear', creando && Boolean(form.nombre || form.usuario || form.clave)) // NOVEDAD:consola-limpia
   const [buscar, setBuscar] = useState('')
   const [filtro, setFiltro] = useState<'todas' | 'activas' | 'desactivadas' | 'revision' | 'borrar'>('todas')
   const [claveDe, setClaveDe] = useState<number | null>(null)

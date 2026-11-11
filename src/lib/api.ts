@@ -56,9 +56,19 @@ export async function api<T>(ruta: string, { method = 'GET', body, headers, sign
   return data as T
 }
 
+/** NOVEDAD:consola-limpia: con ella aprobada (marca guardada por la web) se pide que «sin archivo» llegue como 204 y no como 404 rojo en la consola. */
+export const cabeceraSin404 = (): Record<string, string> => {
+  try {
+    return localStorage.getItem('consola-limpia') === '1' ? { 'X-Sin-404': '1' } : {}
+  } catch {
+    return {}
+  }
+}
+
 /** Un archivo protegido (con la sesión) como dirección local para mostrarlo en pantalla. */
 export async function archivoLocal(ruta: string): Promise<string | null> {
-  const r = await fetch(`${API}/api${ruta}`, { headers: { authorization: `Bearer ${leerToken()}` } }).catch(() => null)
+  const r = await fetch(`${API}/api${ruta}`, { headers: { authorization: `Bearer ${leerToken()}`, ...cabeceraSin404() } }).catch(() => null)
   if (!r?.ok) return null
+  if (r.status === 204) return null // NOVEDAD:consola-limpia: «sin archivo» llega como 204 (sin cuerpo), no como error; sin la novedad nunca llega 204
   return URL.createObjectURL(await r.blob())
 }

@@ -35,3 +35,24 @@ export function sinRepetidas(lista) {
   }
   return salida
 }
+
+/** Para editar una etiqueta como en Gmail: la saca de la lista y devuelve su texto para el campo. Sin ella, el tope de destinatarios no se ve afectado mientras se edita. */
+export function quitarParaEditar(lista, i) {
+  const l = Array.isArray(lista) ? lista : []
+  if (!Number.isInteger(i) || i < 0 || i >= l.length) return { resto: [...l], texto: '' }
+  return { resto: l.filter((_, j) => j !== i), texto: String(l[i]) }
+}
+
+/** Al pulsar «Enviar» con texto a medio escribir: suma ese texto a la lista y dice si se puede enviar (error vacío) o qué falla. */
+export function resolverEnvio(lista, texto) {
+  const l = [...(Array.isArray(lista) ? lista : [])]
+  for (const n of separarDirecciones(texto, { espacios: true })) {
+    if (l.some((x) => x.toLowerCase() === n.toLowerCase())) return { lista: l, error: `${n} ya está en la lista.` }
+    if (l.length >= MAX_DESTINATARIOS) return { lista: l, error: `Máximo ${MAX_DESTINATARIOS} destinatarios.` }
+    l.push(n)
+  }
+  const mala = l.find((d) => motivoInvalido(d))
+  if (mala) return { lista: l, error: `${mala}: ${motivoInvalido(mala)}` }
+  if (!l.length) return { lista: l, error: 'Escribe al menos un correo.' }
+  return { lista: l, error: '' }
+}

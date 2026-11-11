@@ -131,7 +131,7 @@ export async function registrarMovimientos(req, res, next) {
   res.on('finish', () => {
     // el historial nunca puede tumbar la app: cualquier error aquí solo se anota en el registro del servidor
     try {
-      const ok = res.statusCode < 400
+      const ok = res.statusCode < 400 && !(m === 'GET' && res.statusCode === 204) // NOVEDAD:consola-limpia: un 204 es «no hay archivo», no una vista
       // los fallidos no se guardan, salvo los intentos de entrada (NOVEDAD:historial-detalle-completo: y los rechazados por permisos y los errores)
       if (!ok && !(m === 'POST' && p === '/session') && !(ctx && registrableFallido(res.statusCode, ctx.resp?.code))) return
       if (ctx) ctx.status = res.statusCode

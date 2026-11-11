@@ -35,3 +35,9 @@ export const requireUso = (perm) => async (req, res, next) => {
     next(err)
   }
 }
+
+// NOVEDAD:consola-limpia — con ella, pedir un archivo que la persona aún no tiene (su foto) responde 204 «sin contenido» en vez de 404, para que la
+// consola del navegador no pinte en rojo algo normal. Solo si la petición trae «X-Sin-404: 1» (la web nueva lo manda con la novedad aprobada): una
+// app vieja, que no entiende el 204, sigue recibiendo el 404 de siempre.
+export const consolaLimpia = async (req) => req.headers['x-sin-404'] === '1' && (hasDevKey(req) || novedadAprobada(await readContent(), 'consola-limpia'))
+export const sinArchivo = async (req, res) => ((await consolaLimpia(req)) ? res.status(204).end() : res.status(404).end())

@@ -58,7 +58,8 @@ export const corsOptions = {
     cb(null, !origin || allowed().has(origin))
   },
   methods: ['GET', 'PUT', 'POST', 'PATCH', 'DELETE'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-dev-key'],
+  // X-Sin-404: NOVEDAD:consola-limpia (la web nueva la manda; los clientes viejos no, y su preflight no cambia)
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-dev-key', 'X-Sin-404'],
   maxAge: 600,
 }
 

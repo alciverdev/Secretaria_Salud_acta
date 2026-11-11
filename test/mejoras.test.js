@@ -826,7 +826,7 @@ test('«guia-pasos-completos»: novedad nueva, pasos de Actas con ejemplo propio
   assert.equal(n.pasos[0].objetivo, 'boton-guia')
   const ids = NOVEDADES.map((x) => x.id)
   // las novedades de guía posteriores se insertan entre esta y «primera-apertura»; esta sigue estando antes y nada más se interpone
-  assert.ok(ids.slice(ids.indexOf('guia-pasos-completos') + 1, ids.indexOf('primera-apertura')).every((x) => x.startsWith('guia-') || x === 'historial-detalle-completo' || x === 'acta-correo-varios'))
+  assert.ok(ids.slice(ids.indexOf('guia-pasos-completos') + 1, ids.indexOf('primera-apertura')).every((x) => x.startsWith('guia-') || x === 'historial-detalle-completo' || x === 'acta-correo-varios' || x === 'consola-limpia'))
   const actas = GUIA.find((m) => m.modulo === 'actas')
   for (const t of ['Llena y firma', 'PDF y envío']) {
     const p = actas.pasos.find((x) => x.titulo === t)

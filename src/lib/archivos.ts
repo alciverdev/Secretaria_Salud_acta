@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { FileOpener } from '@capacitor-community/file-opener'
-import { API, leerToken } from './api.ts'
+import { API, cabeceraSin404, leerToken } from './api.ts'
 
 // «Ver y descargar archivos en la app del celular» (app-abrir-archivos): en la web se abre/descarga con el navegador; en la app
 // del celular el WebView no abre direcciones blob:, así que el archivo se guarda en el celular y se abre con su visor (PDF, imagen).
@@ -16,8 +16,9 @@ const aBase64 = (blob: Blob) =>
 
 /** Trae un archivo protegido (con la sesión). null si no existe o no se puede. */
 export async function traerArchivo(ruta: string): Promise<Blob | null> {
-  const r = await fetch(`${API}/api${ruta}`, { headers: { authorization: `Bearer ${leerToken()}` } }).catch(() => null)
+  const r = await fetch(`${API}/api${ruta}`, { headers: { authorization: `Bearer ${leerToken()}`, ...cabeceraSin404() } }).catch(() => null)
   if (!r?.ok) return null
+  if (r.status === 204) return null // NOVEDAD:consola-limpia: «sin archivo»
   return r.blob()
 }
 

@@ -5,7 +5,7 @@ import { calificar, camposIdentificacion, firmasDe, formulario, visible, type Ca
 import { CONCEPTOS_ULTIMA, MOTIVOS, REQUERIMIENTO_FIJO } from '../../shared/formularios/inspeccion-comun.js'
 import { NOMBRES_MUNICIPIOS, esCesar, municipioCesar } from '../../shared/municipios.js'
 import { fechaCO } from '../../shared/visitas.js'
-import { motivoInvalido, separarDirecciones } from '../../shared/destinatarios.js'
+import { separarDirecciones } from '../../shared/destinatarios.js'
 import CampoDestinatarios from '../components/CampoDestinatarios.tsx'
 import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
 import EvidenciasActa, { type VisitaActa } from '../components/EvidenciasActa.tsx'
@@ -17,6 +17,7 @@ import { navegar } from '../lib/ruta.ts'
 import { puede, useSesion } from '../lib/sesion.tsx'
 import { useEscape } from '../lib/teclado.ts'
 import { abrirArchivo } from '../lib/archivos.ts'
+import { useSucio } from '../lib/consolaLimpia.tsx'
 
 // Editor de un documento: se llena en la visita, se guarda solo mientras se escribe, calcula la calificación en vivo (inspección),
 // recoge las firmas de cada formato y, al finalizar, recibe el número SSD-SIGLA-AÑO-#. Después: PDF igual al formato oficial y envío por correo.
@@ -331,10 +332,13 @@ export default function EditorActa({ id }: { id: number }) {
   const [datos, setDatos] = useState<Datos>({})
   const [guardado, setGuardado] = useState<'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'>('listo')
   const [error, setError] = useState('')
+  useSucio('acta', guardado === 'pendiente' || guardado === 'guardando' || guardado === 'error') // NOVEDAD:consola-limpia
   const [firmando, setFirmando] = useState<null | { grupo: string; i: number }>(null)
   const [confirmar, setConfirmar] = useState(false)
   const [ocupado, setOcupado] = useState('')
-  const [para, setPara] = useState('')
+  const [paraActual, setPara] = useState('')
+  const para = paraActual
+  const confirmarRef = useRef<(() => { valor: string; error: string }) | null>(null)
   const [aviso, setAviso] = useState<{ ok: boolean; t: string } | null>(null)
   const [otras, setOtras] = useState<{ tipo: string; numero: string | null; estado: string }[]>([])
   // «Evidencias de las visitas»: la visita del acta y sus fotos (null: la novedad no está aprobada)
@@ -355,10 +359,11 @@ export default function EditorActa({ id }: { id: number }) {
   // «Correo del acta: aceptación y baja»: el correo solo sale si quien atiende aceptó recibirlo
   const conAceptacion = novedadAprobada(content, 'correo-acepta-baja')
   const [acepta, setAcepta] = useState(false)
+  const [faltaAcepta, setFaltaAcepta] = useState(false) // NOVEDAD:acta-correo-varios
+  const casillaAcepta = useRef<HTMLInputElement>(null)
   const [yaEnviado, setYaEnviado] = useState('') // NOVEDAD:acta-correo-varios
   // NOVEDAD:acta-correo-varios — varios destinatarios en etiquetas, como el «Para» de Gmail
   const variosCorreos = novedadAprobada(content, 'acta-correo-varios')
-  const destinatariosOk = separarDirecciones(para).length > 0 && separarDirecciones(para).every((d) => !motivoInvalido(d))
 
   useEffect(() => {
     api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[] }>(`/actas/${id}`)
@@ -473,6 +478,22 @@ export default function EditorActa({ id }: { id: number }) {
     }
   }
   const enviarCorreo = async () => {
+    if (variosCorreos && conAceptacion && !acepta) {
+      // NOVEDAD:acta-correo-varios — el botón no queda apagado: se dice por qué no se envía y se lleva el foco a la casilla
+      setFaltaAcepta(true)
+      casillaAcepta.current?.focus()
+      return
+    }
+    let para = paraActual
+    if (variosCorreos) {
+      // el texto a medio escribir se vuelve etiqueta en este mismo clic; si algo falla, no se envía
+      const c = confirmarRef.current?.()
+      if (c) {
+        if (c.error) return setAviso({ ok: false, t: c.error })
+        para = c.valor
+        setPara(c.valor)
+      }
+    }
     setOcupado('Enviando…')
     setAviso(null)
     try {
@@ -540,7 +561,7 @@ export default function EditorActa({ id }: { id: number }) {
           </div>
           <div className="space-y-2" data-guia={variosCorreos ? 'acta-enviar' : undefined}>
             {variosCorreos ? (
-              <CampoDestinatarios valor={para} cambiar={setPara} />
+              <CampoDestinatarios valor={para} cambiar={setPara} confirmarRef={confirmarRef} />
             ) : (
               <label className="block space-y-1">
                 <span className="text-sm font-medium">Enviar al correo</span>
@@ -550,11 +571,12 @@ export default function EditorActa({ id }: { id: number }) {
             {variosCorreos && yaEnviado && <p className="text-sm text-green-900">Ya enviado a {yaEnviado}.</p>}
             {conAceptacion && (
               <label className="flex items-start gap-3 rounded-xl bg-white p-3 text-sm">
-                <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={acepta} onChange={(e) => setAcepta(e.target.checked)} />
+                <input ref={casillaAcepta} type="checkbox" className="mt-0.5 size-5 shrink-0" checked={acepta} onChange={(e) => { setAcepta(e.target.checked); if (e.target.checked) setFaltaAcepta(false) }} />
                 <span>Quien atiende la visita aceptó recibir el acta en {variosCorreos && separarDirecciones(para).length > 1 ? 'estos correos' : 'este correo'}.</span>
               </label>
             )}
-            <button type="button" disabled={Boolean(ocupado) || (conAceptacion && !acepta) || (variosCorreos && !destinatariosOk)} onClick={enviarCorreo} className="min-h-11 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">Enviar con el PDF</button>
+            <button type="button" disabled={Boolean(ocupado) || (!variosCorreos && conAceptacion && !acepta)} aria-describedby={variosCorreos && faltaAcepta && !acepta ? 'acepta-falta' : undefined} onPointerDown={variosCorreos ? (e) => e.preventDefault() : undefined} onMouseDown={variosCorreos ? (e) => e.preventDefault() : undefined} onClick={enviarCorreo} className="min-h-11 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">Enviar con el PDF</button>
+            {variosCorreos && conAceptacion && faltaAcepta && !acepta && <p id="acepta-falta" role="alert" className="text-sm font-medium text-red-800">Marca que quien atiende la visita aceptó recibir el acta.</p>}
             {acta.envios.length > 0 && (
               <ul className="text-sm text-slate-700">
                 {acta.envios.map((e, i) => (

@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { formulario } from '../shared/formularios/index.js'
-import { MAX_DESTINATARIOS, motivoInvalido, separarDirecciones, sinRepetidas } from '../shared/destinatarios.js'
+import { MAX_DESTINATARIOS, motivoInvalido, quitarParaEditar, resolverEnvio, separarDirecciones, sinRepetidas } from '../shared/destinatarios.js'
 
 // «acta-correo-varios»: el acta finalizada se envía a varios correos (como el «Para» de Gmail), un correo por destinatario.
 // Sin la novedad, todo igual que hoy (un solo correo). Los correos se simulan en un archivo temporal: nunca se envía uno real.
@@ -87,6 +87,43 @@ test('chips: separar lo escrito o pegado, validar cada dirección y quitar repet
   assert.equal(MAX_DESTINATARIOS, 5)
 })
 
+test('editar una etiqueta: «alciver» pasa al campo y al corregirla queda «alciver299@gmail.com»', () => {
+  const lista = ['a@x.co', 'alciver', 'b@y.co']
+  assert.match(motivoInvalido('alciver'), /Le falta la @/)
+  const { resto, texto } = quitarParaEditar(lista, 1)
+  assert.equal(texto, 'alciver')
+  assert.deepEqual(resto, ['a@x.co', 'b@y.co'])
+  assert.deepEqual(lista, ['a@x.co', 'alciver', 'b@y.co'], 'no toca la lista original')
+  const editada = separarDirecciones('alciver299@gmail.com', { espacios: true })
+  assert.equal(motivoInvalido(editada[0]), null)
+  assert.deepEqual([...resto, ...editada], ['a@x.co', 'b@y.co', 'alciver299@gmail.com'])
+  assert.deepEqual(quitarParaEditar(lista, 9), { resto: lista, texto: '' })
+  assert.deepEqual(quitarParaEditar(lista, -1).texto, '')
+  const cinco = ['1@x.co', '2@x.co', '3@x.co', '4@x.co', '5@x.co']
+  assert.equal(quitarParaEditar(cinco, 4).resto.length, MAX_DESTINATARIOS - 1, 'mientras se edita, cabe de nuevo')
+})
+
+test('enviar con texto a medio escribir: se suma en el mismo clic y no se envía si es inválido o repetido', () => {
+  assert.deepEqual(resolverEnvio(['a@x.co'], 'b@y.co'), { lista: ['a@x.co', 'b@y.co'], error: '' })
+  assert.match(resolverEnvio(['a@x.co'], 'A@x.co').error, /ya está/)
+  assert.match(resolverEnvio([], 'alciver').error, /@/)
+  assert.match(resolverEnvio([], '').error, /al menos un correo/)
+  assert.match(resolverEnvio(['1@x.co', '2@x.co', '3@x.co', '4@x.co', '5@x.co'], '6@x.co').error, /Máximo/)
+  const comp = fs.readFileSync(new URL('../src/components/CampoDestinatarios.tsx', import.meta.url), 'utf8')
+  const ed = fs.readFileSync(new URL('../src/pages/EditorActa.tsx', import.meta.url), 'utf8')
+  assert.match(comp, /confirmarRef/)
+  assert.match(ed, /onPointerDown=\{variosCorreos \? \(e\) => e\.preventDefault\(\)/, 'el campo no pierde el foco (ni se mueve el botón) antes del clic')
+  assert.match(ed, /confirmarRef\.current\?\.\(\)/)
+  assert.match(ed, /disabled=\{Boolean\(ocupado\) \|\| \(!variosCorreos && conAceptacion && !acepta\)\}/, 'con la novedad solo se apaga mientras envía')
+  assert.match(ed, /Marca que quien atiende la visita aceptó recibir el acta\./)
+  assert.match(ed, /role="alert"/)
+  assert.match(ed, /aria-describedby=\{variosCorreos && faltaAcepta/)
+  assert.match(ed, /casillaAcepta\.current\?\.focus\(\)/)
+  assert.match(comp, /useEffect\(\(\) => \{\s*if \(!confirmarRef\) return/, 'la ref no se toca durante el render')
+  assert.match(ed, /if \(c\.error\) return setAviso\(\{ ok: false/)
+  assert.ok(/e\.key === 'Enter'[\s\S]{0,120}agregar\(texto\)/.test(comp) && !/Enter[\s\S]{0,200}enviarCorreo/.test(comp), 'Enter en el campo solo convierte, no envía')
+})
+
 test('la pantalla: campo de etiquetas accesible, sin alert/confirm/prompt y con la novedad condicionada', () => {
   const comp = fs.readFileSync(new URL('../src/components/CampoDestinatarios.tsx', import.meta.url), 'utf8')
   assert.ok(comp.includes('NOVEDAD:acta-correo-varios'))
@@ -94,6 +131,14 @@ test('la pantalla: campo de etiquetas accesible, sin alert/confirm/prompt y con 
   assert.match(comp, /role="status"/)
   assert.match(comp, /min-h-\[44px\] min-w-\[44px\]/, 'objetivo táctil de 44 px (en rem, con letra base de 15 px, min-h-11 mide 42 px)')
   assert.match(comp, /Backspace/)
+  assert.match(comp, /aria-label=\{`Editar a \$\{d\}`\}/, 'la etiqueta es un botón que se edita')
+  assert.match(comp, /F2/)
+  assert.match(comp, /Toca la etiqueta para editarla/)
+  assert.match(comp, /Editando \$\{t\}/, 'el lector de pantalla anuncia la edición')
+  assert.match(comp, /min-h-\[44px\] min-w-0 break-all/, 'el texto de la etiqueta también mide 44 px')
+  assert.match(comp, /editar\(lista\.length - 1\)/, 'Backspace con el campo vacío la pasa al campo, no la borra')
+  assert.ok(!/Backspace[\s\S]{0,80}quitar\(/.test(comp), 'Backspace ya no quita de golpe')
+  assert.ok(!comp.includes('dangerouslySetInnerHTML'))
   assert.match(comp, /onPaste/)
   assert.match(comp, /onBlur/)
   assert.ok(!/\b(alert|confirm|prompt)\(/.test(comp))

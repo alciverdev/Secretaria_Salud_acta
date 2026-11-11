@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { cifrar, descifrar } from '../archivos.js'
 import { requireAuth } from '../auth.js'
 import { actualizarUsuario, borrarArchivo, guardarArchivo, leerArchivo } from '../datos.js'
-import { requireNovedad } from '../guardNovedad.js'
+import { requireNovedad, sinArchivo } from '../guardNovedad.js'
 import { HttpError, hasDevKey } from '../security.js'
 import { imagenSana } from '../imagenes.js'
 import { novedadAprobada } from '../../../shared/control.js'
@@ -52,7 +52,7 @@ router.put('/', h(async (req, res) => {
 
 router.get('/firma', h(async (req, res) => {
   const a = await leerArchivo(req.user.id, 'firma')
-  if (!a) return res.status(404).end()
+  if (!a) return sinArchivo(req, res) // NOVEDAD:consola-limpia
   res.set('Cache-Control', 'private, no-store').type(a.mime).send(descifrar(a.datos))
 }))
 
@@ -75,7 +75,7 @@ router.delete('/firma', h(async (req, res) => {
 // ---- foto de perfil (aparte de la de la validación de identidad, que se guarda tal cual como prueba)
 router.get('/foto', h(async (req, res) => {
   const a = (await perfilCompletoActivo(req)) ? await leerArchivo(req.user.id, 'avatar') : null
-  if (!a) return res.status(404).end()
+  if (!a) return sinArchivo(req, res) // NOVEDAD:consola-limpia (204 con ella; 404 como siempre sin ella)
   res.set('Cache-Control', 'private, no-store').type(a.mime).send(descifrar(a.datos))
 }))
 

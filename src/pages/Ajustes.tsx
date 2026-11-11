@@ -3,6 +3,7 @@ import ModoDesarrollador from '../components/ModoDesarrollador.tsx'
 import MiFirma from '../components/MiFirma.tsx'
 import Pestanas from '../components/Pestanas.tsx'
 import Papelera from '../components/Papelera.tsx'
+import { useSucio } from '../lib/consolaLimpia.tsx'
 import { gestionaCon } from '../lib/acceso-rutas.ts'
 import { novedadAprobada, opcionVisible } from '../../shared/control.js'
 import { DatosEntidad, MisDatos, SeccionLegal } from '../components/AjustesLegal.tsx'
@@ -40,6 +41,7 @@ export default function Ajustes() {
   const { disponibles, iniciar, porModulo, modulos, iniciarGuia } = useGuia()
   const [actual, setActual] = useState('')
   const [nueva, setNueva] = useState('')
+  useSucio('ajustes-clave', Boolean(actual || nueva)) // NOVEDAD:consola-limpia
   const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null)
 
   const cambiarClave = async (e: FormEvent) => {

@@ -8,7 +8,7 @@ import { enviarCorreo } from '../correo.js'
 import { actualizarUsuario, avisarAdmins, crearAviso, guardarArchivo, leerArchivo, usuarioPorCorreoToken, usuarioPorId } from '../datos.js'
 import { imagenSana } from '../imagenes.js'
 import { novedadAprobada } from '../../../shared/control.js'
-import { requireNovedad } from '../guardNovedad.js'
+import { requireNovedad, sinArchivo } from '../guardNovedad.js'
 import { readContent } from '../store.js'
 import { HttpError, rateLimit } from '../security.js'
 
@@ -183,7 +183,7 @@ router.post('/foto', rateLimit({ name: 'id-foto', max: 20, windowSec: 3600 }), h
 
 router.get('/mi-foto', h(async (req, res) => {
   const a = await leerArchivo(req.user.id, 'foto')
-  if (!a) return res.status(404).end()
+  if (!a) return sinArchivo(req, res) // NOVEDAD:consola-limpia
   res.set('Cache-Control', 'private, no-store').type(a.mime).send(descifrar(a.datos))
 }))
 
@@ -193,7 +193,7 @@ router.get('/:id/archivo/:tipo', requireGestion('identidad.componente'), h(async
   // «Administradores de componente»: solo de su gente
   if (!gestiona(req.gestion, await usuarioPorId(Number(req.params.id)))) return res.status(404).end()
   const a = await leerArchivo(Number(req.params.id), req.params.tipo)
-  if (!a) return res.status(404).end()
+  if (!a) return sinArchivo(req, res) // NOVEDAD:consola-limpia
   res.set('Cache-Control', 'private, no-store').type(a.mime).send(descifrar(a.datos))
 }))
 
