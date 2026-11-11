@@ -10,6 +10,63 @@ interface Respuesta { total: number; pagina: number; porPagina: number; movimien
 const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
 const cuando = (iso: string) => new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
 const ROL: Record<string, string> = { admin: 'Administrador', 'admin-componente': 'Admin. de componente' }
+// NOVEDAD:historial-detalle-completo: fecha y hora completas, con segundos
+const cuandoCompleto = (iso: string) => new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', dateStyle: 'long', timeStyle: 'medium' }).format(new Date(iso))
+
+// NOVEDAD:historial-detalle-completo: lo que guarda el servidor en detalle.completo
+interface Completo {
+  que?: string
+  objeto?: { tipo?: string; nombre?: string; descripcion?: string }
+  cambios?: { campo: string; antes?: string; despues: string }[]
+  agregados?: { campo: string; valores: string[] }[]
+  quitados?: { campo: string; valores: string[] }[]
+  resultado?: 'hecho' | 'rechazado' | 'error'
+  razon?: string
+  motivo?: string
+  dispositivo?: string
+  recortado?: number
+}
+const RESULTADO: Record<string, string> = { hecho: 'Hecho', rechazado: 'Rechazado (sin permiso o no permitido)', error: 'Con error' }
+const completoDe = (d: Record<string, unknown>): Completo | null => (d?.completo && typeof d.completo === 'object' ? (d.completo as Completo) : null)
+
+/** NOVEDAD:historial-detalle-completo: qué, antes → después, sobre qué, resultado, motivo y desde dónde. Con muchos cambios, «Ver más». */
+function Detalle({ m, c }: { m: Movimiento; c: Completo }) {
+  const [mas, setMas] = useState(false)
+  const lineas: { clave: string; texto: string }[] = [
+    ...(c.quitados ?? []).map((x) => ({ clave: `q-${x.campo}`, texto: `Quitó (${x.campo}): ${x.valores.join(', ')}` })),
+    ...(c.agregados ?? []).map((x) => ({ clave: `a-${x.campo}`, texto: `Agregó (${x.campo}): ${x.valores.join(', ')}` })),
+    ...(c.cambios ?? []).map((x) => ({ clave: `c-${x.campo}`, texto: x.antes !== undefined ? `${x.campo}: ${x.antes || '(vacío)'} → ${x.despues || '(vacío)'}` : `${x.campo}: ${x.despues}` })),
+  ]
+  const LIMITE = 3
+  const visibles = mas ? lineas : lineas.slice(0, LIMITE)
+  const sobre = c.objeto ? [c.objeto.tipo, c.objeto.nombre, c.objeto.descripcion].filter(Boolean).join(' · ') : ''
+  return (
+    <div data-guia="historial-detalle" className="mt-2 space-y-1 break-words rounded-lg bg-slate-50 p-3 text-sm text-slate-800">
+      {c.que ? <p>Qué: <strong className="font-semibold">{c.que}</strong></p> : null}
+      {visibles.length ? (
+        <div>
+          <p className="text-slate-600">Antes → Después:</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            {visibles.map((l) => <li key={l.clave}>{l.texto}</li>)}
+          </ul>
+        </div>
+      ) : null}
+      {lineas.length > LIMITE ? (
+        <button type="button" aria-expanded={mas} onClick={() => setMas(!mas)} className="min-h-[44px] text-sky-800 underline">
+          {mas ? 'Ver menos' : `Ver más (${lineas.length - LIMITE})`}
+        </button>
+      ) : null}
+      {sobre ? <p>Sobre: {sobre}</p> : null}
+      <p>
+        Resultado: <span className={c.resultado && c.resultado !== 'hecho' ? 'font-semibold text-red-700' : ''}>{RESULTADO[c.resultado ?? 'hecho'] ?? 'Hecho'}</span>
+        {c.razon ? ` · ${c.razon}` : ''}
+      </p>
+      {c.motivo ? <p>Motivo: {c.motivo}</p> : null}
+      <p className="text-slate-600">Desde: {m.ip ? `IP ${m.ip}` : 'Sin IP'}{c.dispositivo ? ` · ${c.dispositivo}` : ''}</p>
+      {c.recortado ? <p className="text-xs text-slate-600">Hubo más cambios de los que se guardan aquí ({c.recortado} no se muestran).</p> : null}
+    </div>
+  )
+}
 
 export default function Historial() {
   // «Historial: quién lo hizo y a quién»: cada movimiento en dos líneas claras
@@ -17,6 +74,8 @@ export default function Historial() {
   // «Historial por páginas de 10»: botones con nombre claro, avisos de página y paso de guía (sin aprobarla, todo como antes)
   // (el objetivo de la guía es data-guia="historial-paginas", en la barra de páginas; solo se pone con la novedad)
   const paginado = useNovedad('historial-paginado')
+  // NOVEDAD:historial-detalle-completo: el detalle de cada movimiento (qué, antes → después, sobre qué, resultado, motivo, desde dónde)
+  const detalleCompleto = useNovedad('historial-detalle-completo')
   const [f, setF] = useState({ usuario: '', modulo: '', desde: '', hasta: '', q: '' })
   const [q, setQ] = useState('')
   const [pagina, setPagina] = useState(1)
@@ -109,7 +168,7 @@ export default function Historial() {
           <li key={m.id} data-guia="historial-fila" className="space-y-1 p-4">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{m.modulo}</span>
-              <time dateTime={m.en} className="text-xs text-slate-600 tabular-nums">{cuando(m.en)}</time>
+              <time dateTime={m.en} className="text-xs text-slate-600 tabular-nums">{detalleCompleto ? cuandoCompleto(m.en) : cuando(m.en)}</time>
             </div>
             <p className="font-medium">
               {m.accion}
@@ -132,6 +191,7 @@ export default function Historial() {
               {m.detalle?.fallido ? <span className="ml-1 font-semibold text-red-700">· fallido</span> : null}
             </p>
             )}
+            {detalleCompleto && completoDe(m.detalle) ? <Detalle m={m} c={completoDe(m.detalle) as Completo} /> : null}
           </li>
         ))}
       </ol>

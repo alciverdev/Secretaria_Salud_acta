@@ -20,6 +20,8 @@ const suscribir = (aviso: () => void) => {
 
 /** La ruta de ahora. Se lee directamente de la dirección, así no se pierde un cambio hecho antes de empezar a escuchar. */
 export const useRuta = () => useSyncExternalStore(suscribir, actual)
+/** La ruta de ahora, fuera de React (la guía la compara con la del paso antes de buscar en la pantalla). */
+export const rutaActual = actual
 
 export const navegar = (ruta: string) => {
   if (actual() !== ruta) window.location.hash = ruta

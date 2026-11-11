@@ -53,7 +53,17 @@ export async function readContent() {
   return content
 }
 
+// NOVEDAD:historial-detalle-completo: cuenta cuántas veces se guardó lo aprobado, para que el Historial sepa cuándo volver a mirarlo sin leer en cada petición
+let version = 0
+export const versionContenido = () => version
 export async function writeContent(content) {
+  try {
+    await guardarContenido(content)
+  } finally {
+    version++
+  }
+}
+async function guardarContenido(content) {
   const db = await pg()
   if (db) {
     await db.query('UPDATE app_settings SET content = $1, updated_at = now() WHERE id = 1', [JSON.stringify(content)])

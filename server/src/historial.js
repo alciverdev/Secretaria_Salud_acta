@@ -1,6 +1,25 @@
 import { novedadAprobada } from '../../shared/control.js'
-import { readContent } from './store.js'
+import { readContent, versionContenido } from './store.js'
 import { agregarHistorial, actaCualquiera, usuarioPorId, usuarioPorNombre } from './datos.js'
+import { NOVEDAD_DETALLE, capturarAntes, construirDetalle, referenciaDeRuta, registrableFallido } from './historialDetalle.js'
+
+// NOVEDAD:historial-detalle-completo: ¿está aprobada? Se recuerda 5 segundos (y se vuelve a mirar apenas se guarda algo en el Centro), así que
+// sin la novedad las peticiones no hacen ninguna lectura extra.
+export const estadoDetalle = { lecturas: 0 }
+let recuerdo = { v: false, t: 0, ver: -1 }
+async function detalleActivo() {
+  if (recuerdo.ver === versionContenido() && Date.now() - recuerdo.t < 5000) return recuerdo.v
+  estadoDetalle.lecturas++
+  const ver = versionContenido()
+  const v = novedadAprobada(await readContent(), NOVEDAD_DETALLE)
+  recuerdo = { v, t: Date.now(), ver }
+  return v
+}
+/** El «antes» con un tope de tiempo: si tarda más, la petición sigue sin él (el detalle nunca frena ni rompe la petición). */
+function conTope(promesa, ms) {
+  let t
+  return Promise.race([promesa, new Promise((_, no) => { t = setTimeout(() => no(new Error('el antes tardó demasiado')), ms) })]).finally(() => clearTimeout(t))
+}
 
 // Historial: TODO lo que se hace en la app queda registrado (quién, cuándo, qué, sobre qué o quién, desde qué IP). Se registra
 // desde que se sube; verlo es la novedad «historial» (el administrador general ve todo; el de componente, lo de sus componentes).
@@ -73,27 +92,58 @@ setInterval(() => {
 }, 600000).unref?.()
 
 /** Registra cada movimiento al terminar la respuesta (no frena nada; si falla, no rompe la petición). */
-export function registrarMovimientos(req, res, next) {
+export async function registrarMovimientos(req, res, next) {
   const p = req.path
   const m = req.method
   if (m === 'OPTIONS' || p.startsWith('/control') || p.startsWith('/config') || p === '/health' || p.startsWith('/historial')) return next()
   if (m === 'GET' && !/^\/(actas\/\d+\/pdf|identidad\/\d+\/archivo\/\w+)$/.test(p)) return next()
   const body = req.body && typeof req.body === 'object' ? { ...req.body } : {}
+  // NOVEDAD:historial-detalle-completo: con la novedad aprobada se toma el «antes» de lo que se va a modificar (una lectura liviana, solo en
+  // POST/PUT/PATCH/DELETE) y se guarda la respuesta; el «después» se calcula al terminar de responder. Nada de esto puede cambiar la respuesta
+  // ni su estado: todo va protegido y, si algo falla, la petición sigue y el movimiento se guarda sin el detalle.
+  let ctx = null
+  try {
+    if (await detalleActivo()) {
+      const c = { ref: null, antes: null, resp: null, sinAntes: false }
+      ctx = c
+      if (m !== 'GET') {
+        const respuesta = res.json.bind(res)
+        res.json = (x) => {
+          try {
+            c.resp = x
+          } catch {
+            // nada: la respuesta sale igual
+          }
+          return respuesta(x)
+        }
+        try {
+          Object.assign(c, await conTope(capturarAntes(m, p), 1500))
+        } catch (err) {
+          c.sinAntes = true
+          c.ref = referenciaDeRuta(m, p)
+          console.error('historial', err?.message)
+        }
+      }
+    }
+  } catch (err) {
+    console.error('historial', err?.message)
+  }
   res.on('finish', () => {
     // el historial nunca puede tumbar la app: cualquier error aquí solo se anota en el registro del servidor
     try {
       const ok = res.statusCode < 400
-      // los fallidos no se guardan, salvo los intentos de entrada
-      if (!ok && !(m === 'POST' && p === '/session')) return
+      // los fallidos no se guardan, salvo los intentos de entrada (NOVEDAD:historial-detalle-completo: y los rechazados por permisos y los errores)
+      if (!ok && !(m === 'POST' && p === '/session') && !(ctx && registrableFallido(res.statusCode, ctx.resp?.code))) return
+      if (ctx) ctx.status = res.statusCode
       const d = describir(m, p, body, ok)
       if (!d) return
-      if (m === 'PUT' && /^\/actas\/\d+$/.test(p)) {
+      if (ok && m === 'PUT' && /^\/actas\/\d+$/.test(p)) {
         const k = `${req.user?.id}:${p}`
         const t = ultimoGuardado.get(k) ?? 0
         if (Date.now() - t < 600000) return
         ultimoGuardado.set(k, Date.now())
       }
-      void guardar(req, p, d, body, ok).catch((err) => console.error('historial', err?.message))
+      void guardar(req, p, d, body, ok, ctx).catch((err) => console.error('historial', err?.message))
     } catch (err) {
       console.error('historial', err?.message)
     }
@@ -101,7 +151,7 @@ export function registrarMovimientos(req, res, next) {
   next()
 }
 
-async function guardar(req, rutaCapturada, { id, quePaso }, body, ok) {
+async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null) {
   // «Historial: quién lo hizo y a quién»: con la novedad, la ruta capturada al inicio (para saber sobre quién fue); sin ella, como antes
   const ruta = novedadAprobada(await readContent(), 'historial-quien-a-quien') ? rutaCapturada : req.path
   const u = req.user ?? null
@@ -124,6 +174,19 @@ async function guardar(req, rutaCapturada, { id, quePaso }, body, ok) {
     else objetivo = 'Un usuario que no existe'
   }
   if (ruta === '/usuarios' && req.method === 'POST') [objetivo, objetivoComponente] = [body.nombre ?? null, body.componenteId ?? body.adminComponentes?.[0] ?? u?.adminComponentes?.[0] ?? null]
+  // NOVEDAD:historial-detalle-completo: el detalle completo (qué cambió, de qué a qué, resultado, desde dónde, motivo)
+  let completo = null
+  const accionFinal = ctx && !ok && ruta !== '/session' ? `Intento rechazado: ${accion}` : accion
+  if (ctx) {
+    try {
+      const r = await construirDetalle({ m: req.method, p: rutaCapturada, body, status: ctx.status, resp: ctx.resp, ctx, accion: accionFinal, user: u, ua: req.headers['user-agent'] })
+      completo = r.completo
+      // lo que no tenía a quién (una foto, una visita) ahora dice sobre qué fue, y así también lo ve el administrador de ese componente
+      if (!objetivo && r.objeto?.nombre) [objetivo, objetivoComponente] = [String(r.objeto.nombre).slice(0, 120), r.componenteId ?? null]
+    } catch (err) {
+      console.error('historial detalle', err?.message)
+    }
+  }
   await agregarHistorial({
     userId: quien?.id ?? null,
     nombre: quien?.nombre ?? 'Sin sesión',
@@ -132,9 +195,9 @@ async function guardar(req, rutaCapturada, { id, quePaso }, body, ok) {
     objetivo,
     objetivoComponenteId: objetivoComponente,
     modulo,
-    accion,
+    accion: completo ? accionFinal : accion,
     // en un intento de entrada fallido no se guarda lo que se escribió como usuario (pudo ser la contraseña)
-    detalle: { ...resumen(!ok && ruta === '/session' ? { ...body, usuario: undefined } : body), ...(ok ? {} : { fallido: true }) },
+    detalle: { ...resumen(!ok && ruta === '/session' ? { ...body, usuario: undefined } : body), ...(ok ? {} : { fallido: true }), ...(completo ? { completo } : {}) },
     metodo: req.method,
     ruta,
     ip: String(req.ip ?? '').slice(0, 60),

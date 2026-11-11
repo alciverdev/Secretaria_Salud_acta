@@ -3,6 +3,7 @@ import { novedadAprobada } from '../../../shared/control.js'
 import * as V2 from '../../../shared/formularios/index.js'
 import * as V1 from '../../../shared/formularios/v1/index.js'
 import { CORREO_OK } from '../../../shared/identidad.js'
+import { MAX_DESTINATARIOS, motivoInvalido, separarDirecciones, sinRepetidas } from '../../../shared/destinatarios.js'
 import { tiene } from '../../../shared/visitas.js'
 import { requireAuth, requireIdentidad } from '../auth.js'
 import { enviarCorreo } from '../correo.js'
@@ -44,9 +45,113 @@ async function misSubcomponentes(req, ambiental = false, muestras = false) {
 }
 /** Máximo de actas que cada persona envía por correo en un día. */
 export const ENVIOS_POR_DIA = 40
-const diaCO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date())
+const diaCO = (f = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(f)
 const anioCO = () => Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric' }).format(new Date()))
 const nombreV1 = (datos) => datos.nombreComercial || datos.establecimiento || datos.razonSocial || ''
+
+/** Asunto y texto del correo del acta (y el pie de privacidad, que se pone después de la baja o sin ella). */
+function cuerpoCorreo(req, v, def, a, c) {
+  let asunto
+  let texto
+  if (!v.nueva) {
+    const establecimiento = nombreV1(a.datos) || 'el establecimiento'
+    asunto = `Acta ${a.numero} — Secretaría de Salud Departamental del Cesar`
+    texto = `Señores ${establecimiento}:\n\nAdjuntamos el acta ${a.numero} (${def.titulo.toLowerCase()}) correspondiente a la visita realizada por la Secretaría de Salud Departamental del Cesar.\n\nFuncionario: ${req.user.nombre}\n\nEste es un correo automático; si tiene preguntas, comuníquese con la Secretaría de Salud.`
+  } else {
+    const establecimiento = V2.nombreDe(def, a.datos) || 'el establecimiento'
+    const ficha = def.grupo === 'fichas'
+    asunto = `${ficha ? 'Documento' : 'Acta'} ${a.numero} — Secretaría de Salud Departamental del Cesar`
+    texto = `Señores ${establecimiento}:\n\nAdjuntamos ${ficha ? 'el documento' : 'el acta'} ${a.numero} (${def.corto.toLowerCase()}) de la Secretaría de Salud Departamental del Cesar.\n\nFuncionario: ${req.user.nombre}\n\nEste es un correo automático; si tiene preguntas, comuníquese con la Secretaría de Salud.`
+  }
+  const web = process.env.APP_URL?.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
+  const privacidad = hasDevKey(req) || novedadAprobada(c, 'legal-privacidad')
+    ? `\n\n—\nTratamiento de datos personales: la Secretaría de Salud Departamental del Cesar trata los datos de este documento para ejercer sus funciones de inspección, vigilancia y control sanitario (Ley 1581 de 2012). Conozca sus derechos y cómo ejercerlos: ${web}/#/privacidad`
+    : ''
+  return { asunto, texto, pie: { web, privacidad } }
+}
+
+// NOVEDAD:acta-correo-varios — la lista de destinatarios (cadena separada por comas, como la guarda el Historial, o lista), validada una por una
+function destinatariosDe(body, respaldo) {
+  const crudo = body?.para
+  const piezas = Array.isArray(crudo) ? crudo.flatMap((x) => (typeof x === 'string' ? separarDirecciones(x) : [String(x)])) : separarDirecciones(crudo || respaldo || '')
+  if (Array.isArray(crudo) && crudo.some((x) => typeof x !== 'string')) throw new HttpError(400, 'Las direcciones deben ser texto.', { code: 'CORREO_INVALIDO' })
+  if (!piezas.length) throw new HttpError(400, 'Escribe al menos un correo para el establecimiento.', { code: 'CORREO_INVALIDO' })
+  const malas = piezas.map((d) => [d, motivoInvalido(d)]).filter(([, m]) => m)
+  if (malas.length) {
+    const ver = (d) => d.replace(/[\r\n]+/g, ' ').slice(0, 60)
+    throw new HttpError(400, `Corrige estas direcciones: ${malas.map(([d, m]) => `«${ver(d)}» (${m.replace(/\.$/, '')})`).join('; ')}.`, { code: 'CORREO_INVALIDO' })
+  }
+  const lista = sinRepetidas(piezas)
+  if (lista.length > MAX_DESTINATARIOS) throw new HttpError(400, `Como máximo ${MAX_DESTINATARIOS} destinatarios por envío; escribiste ${lista.length}. Quita ${lista.length - MAX_DESTINATARIOS} o haz otro envío.`, { code: 'DEMASIADOS_CORREOS' })
+  return lista
+}
+
+// NOVEDAD:acta-correo-varios — un correo por destinatario con el mismo PDF (cada uno con su enlace de baja y sin ver a los demás)
+async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy) {
+  const lista = destinatariosDe(req.body, a.datos.correo)
+  const pideAceptacion = hasDevKey(req) || novedadAprobada(c, 'correo-acepta-baja')
+  if (pideAceptacion && req.body?.acepta !== true) throw new HttpError(400, 'Confirma que quien atiende la visita aceptó recibir el acta por correo.', { code: 'SIN_ACEPTACION' })
+  // sin repetir envíos: quien ya consta como enviado hoy en esta acta (p. ej. tras un envío parcial) se devuelve como «ya enviado»
+  const yaHoy = new Set()
+  for (const e of a.envios ?? []) {
+    const filas = Array.isArray(e.detalle) ? e.detalle : separarDirecciones(e.para).map((p) => ({ para: p, en: e.en }))
+    for (const f of filas) if (f?.en && diaCO(new Date(f.en)) === diaCO()) yaHoy.add(String(f.para).toLowerCase())
+  }
+  const quedan = ENVIOS_POR_DIA - llevaHoy
+  const porEnviar = lista.filter((d) => !yaHoy.has(d)).length
+  if (porEnviar > quedan) throw new HttpError(429, `Hoy solo te quedan ${quedan} correos de los ${ENVIOS_POR_DIA} que cada persona puede enviar, y este envío es a ${porEnviar} destinatarios. Quita ${porEnviar - quedan} o sigue mañana; si es urgente, entrega el acta impresa.`, { code: 'TOPE_ENVIOS' })
+  const v = await version(req)
+  const def = formatoDe(v, a)
+  const pdf = await v.pdf(a)
+  const { asunto, texto: base, pie } = cuerpoCorreo(req, v, def, a, c)
+  const resultados = []
+  const enviados = []
+  let copiaDada = false
+  for (const para of lista) {
+    if (pideAceptacion && (await estaDeBaja(para))) {
+      resultados.push({ para, estado: 'omitido', motivo: 'Pidió no recibir más correos de la Secretaría. Entrégale el acta impresa.' })
+      continue
+    }
+    if (yaHoy.has(para)) {
+      resultados.push({ para, estado: 'ya-enviado', motivo: 'Ya se le envió hoy esta acta.' })
+      continue
+    }
+    let texto = base + pie.privacidad
+    let encabezados
+    if (pideAceptacion) {
+      const t = tokenBaja(para)
+      texto += `\n\nSi no desea recibir más correos de la Secretaría en esta dirección, use este enlace (un clic): ${pie.web}/#/baja?t=${t}`
+      encabezados = { 'List-Unsubscribe': `<${pie.web}/api/legal/baja?t=${t}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+    }
+    try {
+      await enviarCorreo({ para, copia: copiaDada ? undefined : req.user.email || undefined, asunto, texto, encabezados, adjuntos: [{ filename: `${a.numero}.pdf`, content: pdf, contentType: 'application/pdf' }] })
+      copiaDada = true
+      await sumarIntento(claveEnvios, 2 * 86400)
+      enviados.push({ para, en: new Date().toISOString() })
+      resultados.push({ para, estado: 'enviado' })
+    } catch (err) {
+      resultados.push({ para, estado: 'fallo', motivo: err?.expose && err.message ? err.message : 'No se pudo enviar a esta dirección. Revisa que esté bien escrita e inténtalo de nuevo.' })
+    }
+  }
+  if (!enviados.length && resultados.every((r) => r.estado !== 'fallo') && resultados.some((r) => r.estado === 'ya-enviado')) return res.json({ ok: true, envio: null, resultados })
+  if (!enviados.length) {
+    const todosBaja = resultados.every((r) => r.estado === 'omitido')
+    const msg = todosBaja
+      ? (lista.length === 1 ? 'Ese correo pidió no recibir más correos de la Secretaría. Entrega el acta impresa.' : 'Ninguno de esos correos recibe mensajes de la Secretaría (pidieron la baja). Entrega el acta impresa.')
+      : 'No se pudo enviar a ninguna dirección. ' + resultados.filter((r) => r.estado === 'fallo').map((r) => `${r.para}: ${r.motivo}`).join(' ')
+    return res.status(todosBaja ? 409 : 502).json({ error: msg, code: todosBaja ? 'CORREO_DE_BAJA' : 'ENVIO_FALLIDO', resultados })
+  }
+  const envio = {
+    para: enviados.map((e) => e.para).join(', '),
+    en: enviados[0].en,
+    por: req.user.id,
+    ...(pideAceptacion ? { acepta: true } : {}),
+    detalle: enviados,
+    ...(resultados.some((r) => r.estado === 'fallo' || r.estado === 'omitido') ? { sinEnviar: resultados.filter((r) => r.estado === 'fallo' || r.estado === 'omitido').map((r) => ({ para: r.para, estado: r.estado, motivo: r.motivo })) } : {}),
+  }
+  await registrarEnvio(a.id, envio)
+  res.json({ ok: true, envio, resultados })
+}
 
 /**
  * La versión de los formatos que corresponde según lo aprobado en el Centro:
@@ -311,10 +416,13 @@ router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3
   if (a.estado !== 'finalizada') throw new HttpError(409, 'Primero finaliza el acta.')
   // seguridad: tope de correos por persona y por día (hora de Colombia), guardado en la base
   const claveEnvios = `envios|${req.user.id}|${diaCO()}`
-  if ((await verIntento(claveEnvios)).cuenta >= ENVIOS_POR_DIA) throw new HttpError(429, `Ya enviaste ${ENVIOS_POR_DIA} actas por correo hoy, que es el máximo por persona. Mañana puedes seguir; si es urgente, entrega el acta impresa o habla con el administrador.`, { code: 'TOPE_ENVIOS' })
+  const llevaHoy = (await verIntento(claveEnvios)).cuenta
+  if (llevaHoy >= ENVIOS_POR_DIA) throw new HttpError(429, `Ya enviaste ${ENVIOS_POR_DIA} actas por correo hoy, que es el máximo por persona. Mañana puedes seguir; si es urgente, entrega el acta impresa o habla con el administrador.`, { code: 'TOPE_ENVIOS' })
+  const c = await readContent()
+  // NOVEDAD:acta-correo-varios — varios destinatarios: un correo por cada uno
+  if (hasDevKey(req) || novedadAprobada(c, 'acta-correo-varios')) return enviarAVarios(req, res, a, c, claveEnvios, llevaHoy)
   const para = String(req.body?.para || a.datos.correo || '').trim().toLowerCase()
   if (!CORREO_OK.test(para)) throw new HttpError(400, 'Escribe un correo válido para el establecimiento.')
-  const c = await readContent()
   // «Correo del acta: aceptación y baja»: solo si quien atiende aceptó recibirla por correo, y nunca a un correo dado de baja
   const conAceptacion = hasDevKey(req) || novedadAprobada(c, 'correo-acepta-baja')
   if (conAceptacion && req.body?.acepta !== true) throw new HttpError(400, 'Confirma que quien atiende la visita aceptó recibir el acta por correo.', { code: 'SIN_ACEPTACION' })
@@ -322,23 +430,12 @@ router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3
   const v = await version(req)
   const def = formatoDe(v, a)
   const pdf = await v.pdf(a)
-  let asunto
-  let texto
-  if (!v.nueva) {
-    const establecimiento = nombreV1(a.datos) || 'el establecimiento'
-    asunto = `Acta ${a.numero} — Secretaría de Salud Departamental del Cesar`
-    texto = `Señores ${establecimiento}:\n\nAdjuntamos el acta ${a.numero} (${def.titulo.toLowerCase()}) correspondiente a la visita realizada por la Secretaría de Salud Departamental del Cesar.\n\nFuncionario: ${req.user.nombre}\n\nEste es un correo automático; si tiene preguntas, comuníquese con la Secretaría de Salud.`
-  } else {
-    const establecimiento = V2.nombreDe(def, a.datos) || 'el establecimiento'
-    const ficha = def.grupo === 'fichas'
-    asunto = `${ficha ? 'Documento' : 'Acta'} ${a.numero} — Secretaría de Salud Departamental del Cesar`
-    texto = `Señores ${establecimiento}:\n\nAdjuntamos ${ficha ? 'el documento' : 'el acta'} ${a.numero} (${def.corto.toLowerCase()}) de la Secretaría de Salud Departamental del Cesar.\n\nFuncionario: ${req.user.nombre}\n\nEste es un correo automático; si tiene preguntas, comuníquese con la Secretaría de Salud.`
-  }
+  const { asunto, texto: base, pie } = cuerpoCorreo(req, v, def, a, c)
+  let texto = base
   // al pie: el aviso de privacidad («Política de tratamiento de datos») y la baja con un clic
-  const web = process.env.APP_URL?.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
+  const { web } = pie
   let encabezados
-  if (hasDevKey(req) || novedadAprobada(c, 'legal-privacidad'))
-    texto += `\n\n—\nTratamiento de datos personales: la Secretaría de Salud Departamental del Cesar trata los datos de este documento para ejercer sus funciones de inspección, vigilancia y control sanitario (Ley 1581 de 2012). Conozca sus derechos y cómo ejercerlos: ${web}/#/privacidad`
+  if (pie.privacidad) texto += pie.privacidad
   if (conAceptacion) {
     const t = tokenBaja(para)
     texto += `\n\nSi no desea recibir más correos de la Secretaría en esta dirección, use este enlace (un clic): ${web}/#/baja?t=${t}`

@@ -66,6 +66,21 @@
   border-radius: 0.75rem;
   transition: outline-color 0.2s;
 }
+/* NOVEDAD:guia-movimiento-natural — el resaltado entra con un fundido corto (la guía solo pone esta clase con la novedad y sin movimiento reducido) */
+.guia-foco-entra {
+  animation: guia-foco-entra 180ms ease-out;
+}
+@keyframes guia-foco-entra {
+  from {
+    outline-color: transparent;
+    outline-offset: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guia-foco-entra {
+    animation: none;
+  }
+}
 
 /* ===== Diseño con el escudo (novedad «diseno-escudo»): App pone data-diseno="escudo" en <html> ===== */
 /* Las pantallas usan la escala «sky»: aquí se vuelve la escala verde del escudo, así todo cambia de color sin tocar cada pantalla. */

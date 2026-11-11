@@ -1,10 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NOVEDADES, esBase, novedadAprobada, type Content, type Novedad } from '../../shared/control.js'
 import { GUIA, ejemploDePaso, guiaCompleta, novedadesParaAviso, pasosDeAviso, pasosDeModulo, primeroVisible, type CtxGuia, type EjemploGuia as EjemploGuiaTipo, type ModuloGuia, type PasoVisto } from '../../shared/guia.js'
-import { planificar, planificarBaja, MARGEN_GUIA } from '../../shared/guia-posicion.js'
+import { planificar, planificarBaja, planificarNatural, MARGEN_GUIA } from '../../shared/guia-posicion.js'
 import { rutaPermitida } from './acceso-rutas.ts'
 import { useControl } from './control.tsx'
-import { navegar, useRuta } from './ruta.ts'
+import { navegar, rutaActual, useRuta } from './ruta.ts'
 import { api } from './api.ts'
 import { puede, useSesion, type Usuario } from './sesion.tsx'
 
@@ -37,6 +37,54 @@ const leerVistas = (u: Usuario): string[] => {
 }
 
 const CLAVE_INVITADA = (u: Usuario) => `guia-invitada-${u.id}`
+
+type Zona = { lado: 'arriba' | 'abajo' | 'izquierda' | 'derecha'; arriba: number; abajo: number }
+
+// NOVEDAD:guia-movimiento-natural — si lo señalado está dentro de un contenedor con scroll propio (p. ej. el menú lateral), ese contenedor se ajusta
+// de una vez (sin animar) para que el único desplazamiento suave sea el de la página. Se mira una sola vez por paso.
+function ajustarContenedor(el: Element) {
+  for (let c = el.parentElement; c && c !== document.body; c = c.parentElement) {
+    if (c.scrollHeight <= c.clientHeight + 1) continue
+    const ov = getComputedStyle(c).overflowY
+    if (ov !== 'auto' && ov !== 'scroll') continue
+    const r = el.getBoundingClientRect()
+    const b = c.getBoundingClientRect()
+    if (r.top < b.top) c.scrollTop -= b.top - r.top
+    else if (r.bottom > b.bottom) c.scrollTop += Math.min(r.bottom - b.bottom, r.top - b.top)
+  }
+}
+
+// NOVEDAD:guia-movimiento-natural — avisa cuando el desplazamiento suave de la página terminó (scrollend, o la posición llegó / dejó de cambiar).
+// Devuelve una función para dejar de esperar.
+function alTerminarScroll(destino: number, inmediato: boolean, cb: () => void) {
+  let hecho = false
+  let raf = 0
+  let quietos = 0
+  let ultimo = Number.NaN
+  const inicio = performance.now()
+  const fin = () => {
+    if (hecho) return
+    hecho = true
+    window.removeEventListener('scrollend', fin)
+    cancelAnimationFrame(raf)
+    cb()
+  }
+  if (inmediato) {
+    raf = requestAnimationFrame(fin)
+    return () => { hecho = true; cancelAnimationFrame(raf) }
+  }
+  window.addEventListener('scrollend', fin, { once: true })
+  const mirar = () => {
+    if (hecho) return
+    const y = window.scrollY
+    quietos = Math.abs(y - ultimo) < 0.5 ? quietos + 1 : 0
+    ultimo = y
+    if (Math.abs(y - destino) < 1 || quietos >= 6 || performance.now() - inicio > 1200) fin()
+    else raf = requestAnimationFrame(mirar)
+  }
+  raf = requestAnimationFrame(mirar)
+  return () => { hecho = true; window.removeEventListener('scrollend', fin); cancelAnimationFrame(raf) }
+}
 
 interface Guia {
   /** Novedades que esta persona puede usar (para «Ver la guía» en Ajustes). */
@@ -196,19 +244,52 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
   const noTapa = novedadAprobada(content, 'guia-no-tapa')
   // NOVEDAD:guia-pantalla-baja — pantallas bajas o anchas: el cuadro puede ir a un costado, se empieza viendo el comienzo de lo señalado y el espacio extra al final es solo el necesario
   const baja = noTapa && novedadAprobada(content, 'guia-pantalla-baja')
-  const [zona, setZona] = useState<{ lado: 'arriba' | 'abajo' | 'izquierda' | 'derecha'; arriba: number; abajo: number } | null>(null)
+  const [zona, setZona] = useState<Zona | null>(null)
   const elGuia = useRef<Element | null>(null)
   const cuadro = useRef<HTMLDivElement | null>(null)
   const sinMovimiento = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  // NOVEDAD:guia-movimiento-natural — un solo desplazamiento suave por paso, el cuadro se mueve una vez (transform, 180 ms), espera activa con observadores
+  // (no intervalos), histéresis para no cambiar de lado por poco, «Preparando…» si la pantalla tarda y tope de 2,5 s para pasar al ejemplo o saltar
+  const natural = baja && novedadAprobada(content, 'guia-movimiento-natural')
+  const [encontrado, setEncontrado] = useState(0)
+  const [preparando, setPreparando] = useState(false)
+  const [listo, setListo] = useState(false)
+  const zonaRef = useRef<Zona | null>(null)
+  const rectPrevio = useRef<DOMRect | null>(null)
+  const mostrado = useRef(false)
+  const encontradoPara = useRef<PasoVisto | null>(null)
+  const focoAnterior = useRef<Element | null>(null)
+  const extraRef = useRef<{ el: HTMLElement; antes: string; base: string; extra: number } | null>(null)
+  const ultimoClic = useRef<{ el: Element | null; t: number }>({ el: null, t: 0 })
+  const animaciones = useRef<Animation[]>([])
+  const botonSiguiente = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
     setSinEl(false)
-    setZona(null)
+    if (!natural) setZona(null) // NOVEDAD:guia-movimiento-natural — el cuadro se queda donde está hasta tener el plan del paso nuevo (antes volvía abajo y luego saltaba)
     setActaReal(null)
-    if (!paso) return
+    if (natural) {
+      setPreparando(false)
+      setListo(false)
+    }
+    if (!paso) {
+      // NOVEDAD:guia-movimiento-natural — al cerrar se quita el resaltado que se había dejado para no parpadear entre pasos
+      focoAnterior.current?.classList.remove('guia-foco', 'guia-foco-entra')
+      focoAnterior.current = null
+      return
+    }
     navegar(paso.ruta)
     let objReal: string | string[] | undefined
+    let rutaActa = ''
     let reseteado = false
     let abandonar = false
+    let vivo = true
+    // NOVEDAD:guia-movimiento-natural — no se toca el mismo botón dos veces seguidas mientras se espera (antes se pulsaba la pestaña o la carpeta en cada reintento)
+    const tocar = (b: HTMLElement | null | undefined) => {
+      if (!b) return
+      if (natural && ultimoClic.current.el === b && performance.now() - ultimoClic.current.t < 1500) return
+      ultimoClic.current = { el: b, t: performance.now() }
+      b.click()
+    }
     // deja la pantalla lista para ver el elemento exacto (solo toca lo que la persona ya puede abrir); true cuando ya está o no hay nada que preparar
     const preparar = (k: string): boolean => {
       const q = (x: string) => document.querySelector<HTMLElement>(x)
@@ -217,14 +298,14 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
         const subs = Array.from(document.querySelectorAll<HTMLElement>('[data-perm-sub]'))
         const con = subs.find((b) => Number(b.getAttribute('data-perm-sub')) > 0 && b.getAttribute('aria-current') !== 'true') ?? subs.find((b) => Number(b.getAttribute('data-perm-sub')) > 0)
         if (!con) return true
-        if (con.getAttribute('aria-current') !== 'true') con.click()
+        if (con.getAttribute('aria-current') !== 'true') tocar(con)
         return false
       }
       if (k === 'admins') {
         if (q('[data-guia="admin-permisos"]')) return true
         const b = q('[data-guia="permisos-admins-boton"]')
         if (!b) return true
-        b.click()
+        tocar(b)
         return false
       }
       return true
@@ -240,19 +321,19 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
       if (!reseteado) {
         reseteado = true
         if (todas.getAttribute('aria-current') !== 'page') {
-          todas.click()
+          tocar(todas)
           return false
         }
       }
       if (n === 'inicio') return true
       const actual = sec.getAttribute('data-evid-nivel')
-      const entrar = () => (sec.querySelector<HTMLElement>('[data-evid-fotos]') ?? sec.querySelector<HTMLElement>('[data-evid-entrar]'))?.click()
+      const entrar = () => tocar(sec.querySelector<HTMLElement>('[data-evid-fotos]') ?? sec.querySelector<HTMLElement>('[data-evid-entrar]'))
       if (n === 'fotos') {
         if (actual !== 'actas') return entrar(), false
         if (q('[data-guia="evid-fotos"]')) return true
         const ver = q('[data-evid-ver-fotos]')
         if (!ver) return true
-        ver.click()
+        tocar(ver)
         return false
       }
       if (actual === n || actual === 'actas') return true
@@ -262,17 +343,72 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     let el: Element | null = null
     let intentos = 0
     let t = 0
+    // NOVEDAD:guia-movimiento-natural — espera activa: se vuelve a buscar cuando la pantalla cambia (MutationObserver), no cada 250 ms; tope de 2,5 s
+    let armado = !natural
+    let agotado = false
+    let terminado = false
+    let pedido = false
+    let tardoT = 0
+    let topeT = 0
+    const mo = natural ? new MutationObserver(() => {
+      if (pedido || terminado || !armado) return
+      pedido = true
+      requestAnimationFrame(() => {
+        pedido = false
+        if (vivo && !terminado) buscar()
+      })
+    }) : null
+    // el paso llegó a un estado final sin señalar nada (ejemplo o salto): se cierra la espera y se quita el resaltado anterior
+    const rendir = () => {
+      if (!natural) return
+      terminado = true
+      mo?.disconnect()
+      focoAnterior.current?.classList.remove('guia-foco', 'guia-foco-entra')
+      focoAnterior.current = null
+      elGuia.current = null
+      setPreparando(false)
+      setListo(true)
+    }
+    // NOVEDAD:guia-movimiento-natural — el tope de 2,5 s corre desde que se abre el paso (también mientras se espera la lista de actas); la petición colgada se aborta
+    const ac = natural ? new AbortController() : null
+    const armarTope = () => {
+      if (!natural) return
+      topeT = window.setTimeout(() => {
+        agotado = true
+        if (!vivo || terminado) return
+        if (!armado) {
+          // la lista de actas no llegó a tiempo: se sigue sin acta real (ejemplo o salto)
+          ac?.abort()
+          setActaReal(false)
+          armado = true
+          buscar()
+          return
+        }
+        buscar()
+      }, 2500)
+    }
+    const armarBusqueda = () => {
+      if (!natural) return
+      armado = true
+      mo?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-current', 'aria-selected', 'aria-expanded', 'data-evid-nivel', 'data-vacio', 'class', 'hidden', 'open'] })
+    }
+    if (natural) tardoT = window.setTimeout(() => { if (vivo && !terminado) setPreparando(true) }, 500)
     const buscar = () => {
-      if (exacto && paso.preparar && !abandonar && !preparar(paso.preparar) && ++intentosR < 24) {
-        t = window.setTimeout(buscar, 250)
+      if (terminado || !armado) return
+      // NOVEDAD:guia-movimiento-natural — no se busca en la pantalla anterior: se espera a que la ruta del paso ya esté puesta
+      // (con el tope agotado ya no se espera la ruta: se cae al ejemplo o al salto del paso, sin señalar nada de otra pantalla)
+      const rutaMala = natural && rutaActual() !== (objReal ? rutaActa : paso.ruta)
+      if (rutaMala && !agotado) return
+      if (!rutaMala && exacto && paso.preparar && !abandonar && !preparar(paso.preparar) && (natural ? !agotado : ++intentosR < 24)) {
+        if (!natural) t = window.setTimeout(buscar, 250)
         return
       }
-      if (recorre && paso.nivelEvid && !recorrer(paso.nivelEvid) && ++intentosR < 24) {
-        t = window.setTimeout(buscar, 250)
+      if (!rutaMala && recorre && paso.nivelEvid && !recorrer(paso.nivelEvid) && (natural ? !agotado : ++intentosR < 24)) {
+        if (!natural) t = window.setTimeout(buscar, 250)
         return
       }
       const objs = objetivos(objReal ? { objetivo: objReal } : exacto && paso.objetivoExacto && !abandonar ? { objetivo: paso.objetivoExacto } : recorre && paso.objetivoRecorre ? { objetivo: paso.objetivoRecorre } : !paso.objetivo && conEjemplos && paso.objetivoConEjemplos ? { objetivo: paso.objetivoConEjemplos } : paso)
-      for (const o of objs) {
+      for (const o of rutaMala ? [] : objs) {
         el = completos
           ? primeroVisible(document.querySelectorAll(`[data-guia="${o}"]`), (x) => x.getClientRects().length > 0 && x.getBoundingClientRect().height > 0)
           : document.querySelector(`[data-guia="${o}"]`)
@@ -281,74 +417,301 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
         if (el) break
       }
       // «Pestañas»: si lo que señala el paso está en otra pestaña, se abre esa pestaña
-      if (!el) {
+      if (!el && !rutaMala) {
         for (const o of objs) {
           const pestana = document.querySelector<HTMLElement>(`[data-pestana-guias~="${o}"]`)
           if (pestana) {
-            pestana.click()
+            tocar(pestana)
             break
           }
         }
       }
-      if (el || !objs.length) {
+      if (el || (!objs.length && !rutaMala)) {
         // «guia-con-ejemplos»: el elemento existe pero sin datos (data-vacio): se muestra el ejemplo y se resalta el real
         if (el && conEjemplos && ejemplo && (el.hasAttribute('data-vacio') || el.querySelector('[data-vacio]') || el.closest('[data-vacio]'))) setSinEl(true)
+        if (natural) {
+          // NOVEDAD:guia-movimiento-natural — sin scrollIntoView: la colocación hace el único desplazamiento; el resaltado anterior solo se quita si ahora es otro (sin parpadeo)
+          terminado = true
+          mo?.disconnect()
+          if (focoAnterior.current && focoAnterior.current !== el) focoAnterior.current.classList.remove('guia-foco', 'guia-foco-entra')
+          if (el && focoAnterior.current !== el) {
+            el.classList.add('guia-foco')
+            if (!sinMovimiento()) el.classList.add('guia-foco-entra')
+          }
+          focoAnterior.current = null
+          elGuia.current = el
+          encontradoPara.current = paso
+          setPreparando(false)
+          setListo(true)
+          if (el) setEncontrado((k) => k + 1)
+          return
+        }
         el?.classList.add('guia-foco')
         elGuia.current = el
         el?.scrollIntoView({ behavior: noTapa && sinMovimiento() ? 'auto' : 'smooth', block: baja ? 'nearest' : 'center' })
         return
       }
       // la pantalla aún carga: se espera un poco; si no aparece, esta persona no tiene eso y el paso se salta
-      if (++intentos < 8) t = window.setTimeout(buscar, 250)
-      else if (objReal) {
+      if (natural ? !agotado : ++intentos < 8) {
+        if (!natural) t = window.setTimeout(buscar, 250)
+        return
+      }
+      if (objReal) {
         // el acta no trae lo señalado (otra versión del formato): se queda en el paso con su ejemplo
         objReal = undefined
         setActaReal(false)
+        rendir()
       } else if (exacto && paso.objetivoExacto && !abandonar && !(conEjemplos && ejemplo)) {
         // sin ejemplo propio: se vuelve al objetivo de siempre
         abandonar = true
         intentos = 0
         t = window.setTimeout(buscar, 0)
-      } else if (conEjemplos && ejemplo) setSinEl(true)
-      else if (segunAcceso) {
+      } else if (conEjemplos && ejemplo) {
+        setSinEl(true)
+        rendir()
+      } else if (segunAcceso) {
         // el paso saltado se quita de la lista: el contador («Paso i de N») cuenta solo lo que sí se ve
+        rendir()
         const resto = pasos.filter((_, k) => k !== i)
         const sig = atras ? i - 1 : i
         if (sig >= 0 && sig < resto.length) {
           setPasos(resto)
           setI(sig)
         } else setPasos([])
-      }
+      } else rendir()
     }
-    let vivo = true
+    armarTope()
     if (llevaAlActa && paso.llevaA && paso.objetivoActa) {
       // solo lectura de la lista de actas que la persona ya ve: la más reciente en el estado que pide el paso
-      api<{ actas: { id: number; estado: string; actualizado: string }[] }>('/actas')
+      api<{ actas: { id: number; estado: string; actualizado: string }[] }>('/actas', ac ? { signal: ac.signal } : undefined)
         .then((d) => {
           if (!vivo) return
           const a = d.actas.filter((x) => x.estado === paso.llevaA).sort((x, y) => String(y.actualizado).localeCompare(String(x.actualizado)))[0]
           if (!a) {
             setActaReal(false)
+            rendir()
             return
           }
           objReal = paso.objetivoActa
+          rutaActa = `/actas/${a.id}`
           setActaReal(true)
-          navegar(`/actas/${a.id}`)
-          t = window.setTimeout(buscar, 250)
+          navegar(rutaActa)
+          if (natural) {
+            armarBusqueda()
+            buscar()
+          } else t = window.setTimeout(buscar, 250)
         })
-        .catch(() => vivo && setActaReal(false))
+        .catch(() => {
+          if (!vivo || terminado) return
+          setActaReal(false)
+          rendir()
+        })
+    } else if (natural) {
+      armarBusqueda()
+      buscar()
     } else t = window.setTimeout(buscar, 250)
     return () => {
       vivo = false
+      ac?.abort()
       window.clearTimeout(t)
-      el?.classList.remove('guia-foco')
+      window.clearTimeout(tardoT)
+      window.clearTimeout(topeT)
+      mo?.disconnect()
+      if (natural) {
+        // NOVEDAD:guia-movimiento-natural — el resaltado se queda hasta que el paso siguiente señale otra cosa (o se cierre la guía): así no parpadea
+        el?.classList.remove('guia-foco-entra')
+        if (el) focoAnterior.current = el
+      } else el?.classList.remove('guia-foco')
       elGuia.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paso])
 
+  // NOVEDAD:guia-movimiento-natural — colocación: una medición por paso (y otra solo si algo cambia de tamaño o gira la pantalla), un único desplazamiento suave,
+  // el espacio extra crece antes de bajar y se encoge solo cuando ya no mueve la página; nada de trabajo por cuadro ni intervalos
+  useLayoutEffect(() => {
+    if (!natural || !paso || encontradoPara.current !== paso) return
+    const el = elGuia.current
+    const caja = cuadro.current
+    if (!el || !caja) return
+    let vivo = true
+    let enVuelo = false
+    let pendiente = false
+    let primeraRO = true
+    let dejarDeEsperar: (() => void) | null = null
+    let io: IntersectionObserver | null = null
+    let vigiado = ''
+    // vigila que lo señalado siga a la vista y fuera del cuadro (p. ej. si la pantalla termina de cargar y lo empuja): sin sondeos, avisa el navegador
+    const vigilar = (libreArriba: number, libreAbajo: number) => {
+      io?.disconnect()
+      let primera = true
+      io = new IntersectionObserver(() => {
+        if (primera) {
+          primera = false
+          return
+        }
+        planear(false)
+      }, { threshold: [0, 0.5, 0.99], rootMargin: `${-Math.round(libreArriba)}px 0px ${-Math.round(Math.max(0, window.innerHeight - libreAbajo))}px 0px` })
+      io.observe(el)
+    }
+    const cuerpoDe = () => {
+      const c = extraRef.current
+      const actual = (document.getElementById('contenido') as HTMLElement | null) ?? document.body
+      if (c && c.el === actual) return c
+      if (c) c.el.style.paddingBottom = c.antes
+      extraRef.current = { el: actual, antes: actual.style.paddingBottom, base: getComputedStyle(actual).paddingBottom, extra: 0 }
+      return extraRef.current
+    }
+    const ponerExtra = (px: number) => {
+      const c = cuerpoDe()
+      if (c.extra === px) return
+      c.extra = px
+      c.el.style.paddingBottom = px ? `calc(${c.base} + ${px}px)` : c.antes
+    }
+    const planear = (primera: boolean) => {
+      if (!vivo) return
+      if (enVuelo) {
+        pendiente = true
+        return
+      }
+      if (primera) ajustarContenedor(el)
+      const c = cuerpoDe()
+      const r = el.getBoundingClientRect()
+      const pantalla = window.innerHeight
+      // zona libre: sin el encabezado fijo de arriba ni la barra de abajo (celular)
+      const encabezado = document.querySelector('header')?.getBoundingClientRect()
+      const barra = document.querySelector('nav.fixed')?.getBoundingClientRect()
+      const zonaArriba = encabezado && encabezado.height > 0 ? Math.max(0, encabezado.bottom) : 0
+      const zonaAbajo = barra && barra.height > 0 ? Math.min(pantalla, barra.top) : pantalla
+      const maximo = Math.max(0, document.documentElement.scrollHeight - c.extra - pantalla)
+      const plan = planificarNatural({ anterior: zonaRef.current?.lado, elArriba: r.top, elAbajo: r.bottom, elIzq: r.left, elDer: r.right, ancho: window.innerWidth, anchoReal: caja.offsetWidth, alto: caja.offsetHeight, zonaArriba, zonaAbajo, dyMin: -window.scrollY, dyMax: maximo - window.scrollY })
+      const necesario = Math.ceil(plan.extra)
+      if (necesario > c.extra) ponerExtra(necesario)
+      const z = zonaRef.current
+      if (!z || z.lado !== plan.lado || z.arriba !== zonaArriba || z.abajo !== zonaAbajo) {
+        rectPrevio.current = caja.getBoundingClientRect()
+        zonaRef.current = { lado: plan.lado, arriba: zonaArriba, abajo: zonaAbajo }
+        setZona(zonaRef.current)
+      }
+      const alto = caja.offsetHeight
+      const libreArriba = plan.lado === 'arriba' ? zonaArriba + 2 * MARGEN_GUIA + alto : zonaArriba
+      const libreAbajo = plan.lado === 'abajo' ? zonaAbajo - 2 * MARGEN_GUIA - alto : zonaAbajo
+      const claveVigia = `${libreArriba}|${libreAbajo}|${window.innerHeight}`
+      if (claveVigia !== vigiado) {
+        vigiado = claveVigia
+        vigilar(libreArriba, libreAbajo)
+      }
+      const encoger = () => {
+        const cc = cuerpoDe()
+        if (necesario < cc.extra && window.scrollY <= Math.max(0, document.documentElement.scrollHeight - cc.extra - window.innerHeight) + necesario) ponerExtra(necesario)
+      }
+      if (plan.dy) {
+        enVuelo = true
+        const destino = window.scrollY + plan.dy
+        const directo = sinMovimiento()
+        window.scrollBy({ top: plan.dy, behavior: directo ? 'auto' : 'smooth' })
+        dejarDeEsperar = alTerminarScroll(destino, directo, () => {
+          enVuelo = false
+          dejarDeEsperar = null
+          if (!vivo) return
+          encoger()
+          if (pendiente) {
+            pendiente = false
+            planear(false)
+          }
+        })
+      } else encoger()
+    }
+    const ro = new ResizeObserver(() => {
+      if (primeraRO) {
+        primeraRO = false
+        return
+      }
+      planear(false)
+    })
+    const alCambiar = () => planear(false)
+    planear(true)
+    ro.observe(el)
+    ro.observe(caja)
+    ro.observe(cuerpoDe().el)
+    window.addEventListener('resize', alCambiar)
+    return () => {
+      vivo = false
+      ro.disconnect()
+      io?.disconnect()
+      window.removeEventListener('resize', alCambiar)
+      dejarDeEsperar?.()
+    }
+    // (depende de `paso` para que los observadores del paso anterior mueran al cambiar de paso y no planeen sobre el elemento viejo)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [natural, paso, encontrado, sinEl])
+
+  // NOVEDAD:guia-movimiento-natural — el espacio extra y la posición del cuadro se conservan entre pasos y se limpian al cerrar la guía
+  const abierta = natural && Boolean(paso)
   useEffect(() => {
-    if (!noTapa || !paso) return
+    if (!abierta) return
+    return () => {
+      animaciones.current.forEach((a) => a.cancel())
+      animaciones.current = []
+      const c = extraRef.current
+      if (c) {
+        c.el.style.paddingBottom = c.antes
+        extraRef.current = null
+      }
+      zonaRef.current = null
+      rectPrevio.current = null
+      mostrado.current = false
+      encontradoPara.current = null
+      setZona(null)
+    }
+  }, [abierta])
+
+  // NOVEDAD:guia-movimiento-natural — el cuadro entra con un fundido corto y, al cambiar de sitio, se desliza desde donde estaba (transform, 180 ms, ease-out);
+  // con movimiento reducido todo va directo
+  useLayoutEffect(() => {
+    if (!natural || !paso) return
+    const caja = cuadro.current
+    if (!caja || !(zona || listo || preparando)) return
+    const mover = !sinMovimiento() && typeof caja.animate === 'function'
+    if (!mostrado.current) {
+      mostrado.current = true
+      rectPrevio.current = null
+      if (mover) animaciones.current.push(caja.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'ease-out' }))
+      return
+    }
+    const prev = rectPrevio.current
+    rectPrevio.current = null
+    if (!prev || !mover) return
+    const r = caja.getBoundingClientRect()
+    const dx = prev.left - r.left
+    const dy = prev.top - r.top
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+      animaciones.current.forEach((a) => a.cancel())
+      animaciones.current = [caja.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' })]
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [natural, zona, listo, preparando, paso])
+
+  // NOVEDAD:guia-movimiento-natural — al cambiar de paso se cancelan las animaciones del cuadro; Escape cierra la guía y el foco queda en «Siguiente» (sin atraparlo)
+  useEffect(() => {
+    if (!natural || !paso) return
+    botonSiguiente.current?.focus({ preventScroll: true })
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      const o = e.target as HTMLElement | null
+      if (o && (o.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(o.tagName) || o.closest('[role="dialog"]:not([aria-label="Guía"]),[aria-modal="true"]'))) return
+      setPasos([])
+    }
+    document.addEventListener('keydown', tecla)
+    return () => {
+      document.removeEventListener('keydown', tecla)
+      animaciones.current.forEach((a) => a.cancel())
+      animaciones.current = []
+    }
+  }, [natural, paso])
+
+  useEffect(() => {
+    if (!noTapa || !paso || natural) return // NOVEDAD:guia-movimiento-natural — con la novedad, la colocación es la de arriba (sin intervalo de 120 ms)
     // espacio al final de la página mientras la guía está abierta: así lo que está al fondo se puede subir por encima del cuadro
     // con «guia-pantalla-baja» el espacio se agrega al contenido principal (no al body), para que el menú lateral siga ocupando toda la altura
     const cuerpo = (baja && document.getElementById('contenido')) || document.body
@@ -410,6 +773,12 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
             </p>
             <h3 className="mt-1 font-semibold">{paso.titulo}</h3>
             <p className="mt-1 text-sm text-slate-700">{paso.texto}</p>
+            {/* NOVEDAD:guia-movimiento-natural — si preparar la pantalla tarda más de 500 ms, el cuadro lo dice en vez de quedarse quieto */}
+            {natural && preparando && !listo && (
+              <p className="mt-2 text-xs text-slate-500" aria-live="polite">
+                Preparando…
+              </p>
+            )}
             {conEjemplos && ejemplo && sinEl && <EjemploGuia ejemplo={ejemplo} />}
             {ejemploPaso && !esperaActa && <EjemploGuia ejemplo={ejemploPaso} titulo="Ejemplo ilustrativo" />}
             {ejemploPaso && esperaActa && <EjemploGuia ejemplo={ejemploPaso} titulo="Ejemplo ilustrativo (aún no tienes un acta así)" />}
@@ -426,7 +795,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
                   Anterior
                 </button>
               )}
-              <button type="button" onClick={() => { setAtras(false); if (i + 1 < pasos.length) setI(i + 1); else cerrar() }} className="min-h-11 rounded-lg bg-sky-700 px-4 text-sm font-medium text-white">
+              <button ref={botonSiguiente} type="button" onClick={() => { setAtras(false); if (i + 1 < pasos.length) setI(i + 1); else cerrar() }} className="min-h-11 rounded-lg bg-sky-700 px-4 text-sm font-medium text-white">
                 {i + 1 < pasos.length ? 'Siguiente' : 'Terminar'}
               </button>
             </div>
@@ -435,7 +804,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
         // «guia-no-tapa»: arriba o abajo según lo señalado; el texto largo se desplaza dentro y los botones quedan siempre a la vista
         if (noTapa)
           return (
-            <div ref={cuadro} role="dialog" aria-label="Guía" className={`fixed z-[1200] flex flex-col rounded-xl border border-sky-200 bg-white p-4 shadow-xl ${baja && zona && (zona.lado === 'izquierda' || zona.lado === 'derecha') ? '' : 'inset-x-3 mx-auto max-w-md'} ${baja && zona?.lado === 'izquierda' ? 'left-3 w-[28rem] max-w-[calc(100vw-1.5rem)]' : ''} ${baja && zona?.lado === 'derecha' ? 'right-3 w-[28rem] max-w-[calc(100vw-1.5rem)]' : ''} max-h-[45vh] ${zona ? '' : 'bottom-20 md:bottom-6'}`} style={zona ? (zona.lado === 'arriba' || zona.lado === 'izquierda' || zona.lado === 'derecha' ? { top: zona.arriba + MARGEN_GUIA, ...(baja && zona.lado !== 'arriba' ? { maxHeight: zona.abajo - zona.arriba - 2 * MARGEN_GUIA } : {}) } : { bottom: window.innerHeight - zona.abajo + MARGEN_GUIA }) : undefined}>
+            <div ref={cuadro} role="dialog" aria-label="Guía" className={`fixed z-[1200] flex flex-col rounded-xl border border-sky-200 bg-white p-4 shadow-xl ${baja && zona && (zona.lado === 'izquierda' || zona.lado === 'derecha') ? '' : 'inset-x-3 mx-auto max-w-md'} ${baja && zona?.lado === 'izquierda' ? 'left-3 w-[28rem] max-w-[calc(100vw-1.5rem)]' : ''} ${baja && zona?.lado === 'derecha' ? 'right-3 w-[28rem] max-w-[calc(100vw-1.5rem)]' : ''} max-h-[45vh] ${zona ? '' : 'bottom-20 md:bottom-6'}`} style={{ ...(zona ? (zona.lado === 'arriba' || zona.lado === 'izquierda' || zona.lado === 'derecha' ? { top: zona.arriba + MARGEN_GUIA, ...(baja && zona.lado !== 'arriba' ? { maxHeight: zona.abajo - zona.arriba - 2 * MARGEN_GUIA } : {}) } : { bottom: window.innerHeight - zona.abajo + MARGEN_GUIA }) : {}), ...(natural && !zona && !listo && !preparando ? { opacity: 0 } : {}) /* NOVEDAD:guia-movimiento-natural — invisible hasta tener sitio (o hasta decir «Preparando…»): así entra una sola vez, sin pasar por abajo */ }}>
               <div className="min-h-0 overflow-y-auto">{cuerpo}</div>
               <div className="shrink-0">{botones}</div>
             </div>

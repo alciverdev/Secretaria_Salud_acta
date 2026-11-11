@@ -284,7 +284,8 @@ test('«guia-cubre-todo»: novedad nueva; los pasos de Ajustes existen en pantal
   assert.equal(n.pasos[0].objetivo, 'boton-guia')
   assert.ok(n.corto.split(' ').length <= 8)
   const ids = NOVEDADES.map((x) => x.id)
-  assert.equal(ids.indexOf('guia-cubre-todo') + 1, ids.indexOf('primera-apertura'))
+  // va antes de «primera-apertura»; las novedades posteriores (p. ej. guia-movimiento-natural) se insertan entre las dos
+  assert.ok(ids.indexOf('guia-cubre-todo') < ids.indexOf('primera-apertura'))
   const aj = GUIA.find((m) => m.modulo === 'ajustes')
   const nuevos = aj.pasos.filter((p) => p.conNovedad === 'guia-cubre-todo')
   assert.deepEqual(nuevos.map((p) => p.objetivo), ['ajustes-pestanas', 'datos-entidad', 'papelera', 'mis-datos', 'legal-enlaces'])

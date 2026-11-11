@@ -19,6 +19,8 @@ export async function configCorreo() {
 export async function enviarCorreo({ para, copia, asunto, texto, html, adjuntos, encabezados }) {
   const simulado = process.env.CORREO_SIMULADO
   if (simulado) {
+    // solo pruebas: CORREO_SIMULADO_FALLA=<direcciones separadas por coma> hace fallar el envío a esas direcciones
+    if (process.env.CORREO_SIMULADO_FALLA?.split(',').includes(String(para))) throw Object.assign(new Error('El servidor de correo rechazó esa dirección.'), { expose: true })
     let lista = []
     try {
       lista = JSON.parse(fs.readFileSync(simulado, 'utf8'))

@@ -5,6 +5,8 @@ import { calificar, camposIdentificacion, firmasDe, formulario, visible, type Ca
 import { CONCEPTOS_ULTIMA, MOTIVOS, REQUERIMIENTO_FIJO } from '../../shared/formularios/inspeccion-comun.js'
 import { NOMBRES_MUNICIPIOS, esCesar, municipioCesar } from '../../shared/municipios.js'
 import { fechaCO } from '../../shared/visitas.js'
+import { motivoInvalido, separarDirecciones } from '../../shared/destinatarios.js'
+import CampoDestinatarios from '../components/CampoDestinatarios.tsx'
 import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
 import EvidenciasActa, { type VisitaActa } from '../components/EvidenciasActa.tsx'
 import PanelFirma from '../components/PanelFirma.tsx'
@@ -27,7 +29,7 @@ interface Acta {
   numero: string | null
   datos: Datos
   finalizadoEn: string | null
-  envios: { para: string; en: string }[]
+  envios: { para: string; en: string; sinEnviar?: { para: string; estado: string; motivo?: string }[] }[]
 }
 
 const inp = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 disabled:bg-slate-50 disabled:text-slate-700'
@@ -353,6 +355,10 @@ export default function EditorActa({ id }: { id: number }) {
   // «Correo del acta: aceptación y baja»: el correo solo sale si quien atiende aceptó recibirlo
   const conAceptacion = novedadAprobada(content, 'correo-acepta-baja')
   const [acepta, setAcepta] = useState(false)
+  const [yaEnviado, setYaEnviado] = useState('') // NOVEDAD:acta-correo-varios
+  // NOVEDAD:acta-correo-varios — varios destinatarios en etiquetas, como el «Para» de Gmail
+  const variosCorreos = novedadAprobada(content, 'acta-correo-varios')
+  const destinatariosOk = separarDirecciones(para).length > 0 && separarDirecciones(para).every((d) => !motivoInvalido(d))
 
   useEffect(() => {
     api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[] }>(`/actas/${id}`)
@@ -470,10 +476,20 @@ export default function EditorActa({ id }: { id: number }) {
     setOcupado('Enviando…')
     setAviso(null)
     try {
-      await api(`/actas/${id}/enviar`, { method: 'POST', body: conAceptacion ? { para, acepta } : { para } })
+      const r = await api<{ resultados?: { para: string; estado: string; motivo?: string }[] }>(`/actas/${id}/enviar`, { method: 'POST', body: conAceptacion ? { para, acepta } : { para } })
       const d = await api<{ acta: Acta }>(`/actas/${id}`)
       setActa(d.acta)
-      setAviso({ ok: true, t: `Enviado a ${para}.` })
+      // NOVEDAD:acta-correo-varios — se dice a quién salió y, si algo falló o se omitió, a quién no y por qué
+      const bien = variosCorreos ? (r.resultados ?? []).filter((x) => x.estado === 'enviado').map((x) => x.para) : []
+      const mal = variosCorreos ? (r.resultados ?? []).filter((x) => x.estado !== 'enviado' && x.estado !== 'ya-enviado') : []
+      // tras un envío parcial, en el campo quedan SOLO las que fallaron (reintentar no repite a quien ya recibió)
+      const fallidas = variosCorreos ? (r.resultados ?? []).filter((x) => x.estado === 'fallo').map((x) => x.para) : []
+      if (fallidas.length) {
+        setPara(fallidas.join(', '))
+        setYaEnviado((r.resultados ?? []).filter((x) => x.estado === 'enviado' || x.estado === 'ya-enviado').map((x) => x.para).join(', '))
+      } else setYaEnviado('')
+      if (variosCorreos && mal.length) setAviso({ ok: false, t: `Enviado a ${bien.join(', ')}. No se envió a: ${mal.map((x) => `${x.para} (${x.estado === 'omitido' ? 'pidió la baja' : x.motivo ?? 'falló'})`).join('; ')}.` })
+      else setAviso({ ok: true, t: variosCorreos ? (bien.length ? `Enviado a ${bien.join(', ')}.` : 'Ya se había enviado el acta a esas direcciones hoy; no se repitió.') : `Enviado a ${para}.` })
     } catch (e) {
       setAviso({ ok: false, t: (e as Error).message })
     } finally {
@@ -522,21 +538,31 @@ export default function EditorActa({ id }: { id: number }) {
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={verPdf} className="min-h-11 rounded-xl bg-sky-700 px-4 font-semibold text-white">Descargar PDF</button>
           </div>
-          <div className="space-y-2">
-            <label className="block space-y-1">
-              <span className="text-sm font-medium">Enviar al correo</span>
-              <input type="email" value={para} onChange={(e) => setPara(e.target.value)} className={inp} />
-            </label>
+          <div className="space-y-2" data-guia={variosCorreos ? 'acta-enviar' : undefined}>
+            {variosCorreos ? (
+              <CampoDestinatarios valor={para} cambiar={setPara} />
+            ) : (
+              <label className="block space-y-1">
+                <span className="text-sm font-medium">Enviar al correo</span>
+                <input type="email" value={para} onChange={(e) => setPara(e.target.value)} className={inp} />
+              </label>
+            )}
+            {variosCorreos && yaEnviado && <p className="text-sm text-green-900">Ya enviado a {yaEnviado}.</p>}
             {conAceptacion && (
               <label className="flex items-start gap-3 rounded-xl bg-white p-3 text-sm">
                 <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={acepta} onChange={(e) => setAcepta(e.target.checked)} />
-                <span>Quien atiende la visita aceptó recibir el acta en este correo.</span>
+                <span>Quien atiende la visita aceptó recibir el acta en {variosCorreos && separarDirecciones(para).length > 1 ? 'estos correos' : 'este correo'}.</span>
               </label>
             )}
-            <button type="button" disabled={Boolean(ocupado) || (conAceptacion && !acepta)} onClick={enviarCorreo} className="min-h-11 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">Enviar con el PDF</button>
+            <button type="button" disabled={Boolean(ocupado) || (conAceptacion && !acepta) || (variosCorreos && !destinatariosOk)} onClick={enviarCorreo} className="min-h-11 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">Enviar con el PDF</button>
             {acta.envios.length > 0 && (
               <ul className="text-sm text-slate-700">
-                {acta.envios.map((e, i) => <li key={i}>Enviado a {e.para} · {fechaCO(e.en)}</li>)}
+                {acta.envios.map((e, i) => (
+                  <li key={i}>
+                    Enviado a {e.para} · {fechaCO(e.en)}
+                    {e.sinEnviar?.length ? <span className="block text-red-800">No se envió a: {e.sinEnviar.map((x) => `${x.para} (${x.estado === 'omitido' ? 'pidió la baja' : x.motivo ?? 'falló'})`).join('; ')}</span> : null}
+                  </li>
+                ))}
               </ul>
             )}
           </div>

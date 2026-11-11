@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -667,7 +668,7 @@ export async function agregarHistorial(e) {
  * Una página del historial, lo más reciente primero. comps: solo lo de esos componentes (quien lo hizo o sobre quien fue);
  * filtros: userId, modulo, desde/hasta (ISO), q (texto en la acción, la persona o sobre quién).
  */
-export async function listarHistorial({ comps = null, userId, modulo, desde, hasta, q, limite = 50, saltar = 0 } = {}) {
+export async function listarHistorial({ comps = null, userId, modulo, desde, hasta, q, limite = 50, saltar = 0, enDetalle = false } = {}) {
   const db = await pg()
   if (db) {
     const w = []
@@ -687,7 +688,8 @@ export async function listarHistorial({ comps = null, userId, modulo, desde, has
     if (hasta) w.push(`en < ${p(hasta)}`)
     if (q) {
       const x = p(`%${q}%`)
-      w.push(`(accion ILIKE ${x} OR nombre ILIKE ${x} OR COALESCE(objetivo, '') ILIKE ${x})`)
+      // NOVEDAD:historial-detalle-completo (enDetalle): la búsqueda también mira dentro del detalle y la IP
+      w.push(`(accion ILIKE ${x} OR nombre ILIKE ${x} OR COALESCE(objetivo, '') ILIKE ${x}${enDetalle ? ` OR COALESCE(detalle->'completo'->>'buscable', '') ILIKE ${x} OR COALESCE(ip, '') ILIKE ${x}` : ''})`)
     }
     const donde = w.length ? `WHERE ${w.join(' AND ')}` : ''
     const total = (await db.query(`SELECT COUNT(*)::int AS n FROM app_historial ${donde}`, v)).rows[0].n
@@ -697,9 +699,48 @@ export async function listarHistorial({ comps = null, userId, modulo, desde, has
   const t = (q ?? '').toLowerCase()
   const lista = (leer().historial ?? [])
     .filter((r) => (!comps || comps.includes(r.componente_id) || comps.includes(r.objetivo_componente_id)) && (!userId || r.user_id === userId) && (!modulo || r.modulo === modulo) && (!desde || r.en >= desde) && (!hasta || r.en < hasta))
-    .filter((r) => !t || `${r.accion} ${r.nombre} ${r.objetivo ?? ''}`.toLowerCase().includes(t))
+    .filter((r) => !t || `${r.accion} ${r.nombre} ${r.objetivo ?? ''}${enDetalle ? ` ${r.detalle?.completo?.buscable ?? ''} ${r.ip ?? ''}` : ''}`.toLowerCase().includes(t))
     .sort((a, b) => (a.en < b.en ? 1 : a.en > b.en ? -1 : b.id - a.id))
   return { total: lista.length, movimientos: lista.slice(saltar, saltar + limite).map(movimiento) }
+}
+
+/**
+ * NOVEDAD:historial-detalle-completo: lo mínimo del acta para el historial, SIN firmas, fotos ni textos: sus datos de control y una huella
+ * (md5) de cada campo, para saber QUÉ campos cambiaron sin leer su contenido. En Postgres las huellas se calculan en la base.
+ */
+export async function actaLiviana(id) {
+  const db = await pg()
+  const NOMBRES = ['nombreComercial', 'nombre', 'establecimiento', 'razonSocial', 'propietario', 'placa']
+  if (db) {
+    const r = (await db.query(`SELECT id, tipo, estado, numero, componente_id, subcomponente_id, visita_id, (eliminado IS NOT NULL) AS en_papelera,
+      CASE WHEN jsonb_typeof(envios) = 'array' THEN jsonb_array_length(envios) ELSE 0 END AS envios,
+      ${NOMBRES.map((n, i) => `datos->>'${n}' AS n${i}`).join(', ')},
+      (SELECT COALESCE(jsonb_object_agg(k, md5(v::text)), '{}'::jsonb) FROM jsonb_each(CASE WHEN jsonb_typeof(datos) = 'object' THEN datos ELSE '{}'::jsonb END) AS t(k, v)) AS h,
+      (SELECT COALESCE(jsonb_object_agg(k, md5(v::text)), '{}'::jsonb) FROM jsonb_each(CASE WHEN jsonb_typeof(datos->'respuestas') = 'object' THEN datos->'respuestas' ELSE '{}'::jsonb END) AS t(k, v)) AS hr
+      FROM app_actas WHERE id = $1`, [id])).rows[0]
+    if (!r) return null
+    const huellas = { ...r.h }
+    for (const [k, v] of Object.entries(r.hr ?? {})) huellas[`respuestas.${k}`] = v
+    return { id: r.id, tipo: r.tipo, estado: r.estado, numero: r.numero ?? null, componenteId: r.componente_id ?? null, subcomponenteId: r.subcomponente_id ?? null, visitaId: r.visita_id ?? null, envios: r.envios, enPapelera: r.en_papelera, establecimiento: NOMBRES.map((_, i) => String(r['n' + i] ?? '').trim()).find(Boolean) ?? '', huellas }
+  }
+  const r = (leer().actas ?? []).find((a) => a.id === id)
+  if (!r) return null
+  const datos = r.datos && typeof r.datos === 'object' ? r.datos : {}
+  const md5 = (v) => crypto.createHash('md5').update(JSON.stringify(v) ?? '').digest('hex')
+  const huellas = Object.fromEntries(Object.entries(datos).map(([k, v]) => [k, md5(v)]))
+  if (datos.respuestas && typeof datos.respuestas === 'object') for (const [k, v] of Object.entries(datos.respuestas)) huellas[`respuestas.${k}`] = md5(v)
+  return { id: r.id, tipo: r.tipo, estado: r.estado, numero: r.numero ?? null, componenteId: r.componente_id ?? null, subcomponenteId: r.subcomponente_id ?? null, visitaId: r.visita_id ?? null, envios: Array.isArray(r.envios) ? r.envios.length : 0, enPapelera: Boolean(r.eliminado), establecimiento: NOMBRES.map((n) => String(datos[n] ?? '').trim()).find(Boolean) ?? '', huellas }
+}
+
+/** NOVEDAD:historial-detalle-completo: una foto de evidencia SIN su imagen: a qué acta pertenece, su municipio y si está en la papelera. */
+export async function evidenciaLiviana(id) {
+  const db = await pg()
+  if (db) {
+    const r = (await db.query('SELECT acta_id, municipio, (eliminado IS NOT NULL) AS en_papelera FROM app_evidencias WHERE id = $1', [id])).rows[0]
+    return r ? { actaId: r.acta_id, municipio: r.municipio || null, enPapelera: r.en_papelera } : null
+  }
+  const e = (leer().evidencias ?? []).find((x) => x.id === id)
+  return e ? { actaId: e.acta_id, municipio: e.municipio || null, enPapelera: Boolean(e.eliminado) } : null
 }
 
 /** El acta aunque esté en la papelera (para el historial). */

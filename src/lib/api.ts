@@ -33,7 +33,7 @@ export const SESION_TERMINADA = 'sesion-terminada'
 /** El servidor contestó que la app está en pausa (Centro de control). */
 export const APP_EN_PAUSA = 'app-en-pausa'
 
-export async function api<T>(ruta: string, { method = 'GET', body, headers }: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
+export async function api<T>(ruta: string, { method = 'GET', body, headers, signal }: { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T> {
   const token = leerToken()
   let r: Response
   try {
@@ -41,6 +41,7 @@ export async function api<T>(ruta: string, { method = 'GET', body, headers }: { 
       method,
       headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
       body: body ? JSON.stringify(body) : undefined,
+      signal,
     })
   } catch {
     throw new ApiError(0, 'Sin conexión con el servidor. Revisa tu internet e inténtalo de nuevo.')
