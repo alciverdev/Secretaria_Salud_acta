@@ -8,4 +8,4 @@ export { leerZip, nombreBase, esPdf, esDeSistema, esRutaPeligrosa, hayDescompres
 export { analizarActa, verificarActa, camposActaVacios, legibilidadActa, calcularFin, diasDePeriodo, dineroCentavos, fechaDMA, sumarDias, diasEntre, MENSAJE_NO_ES_ACTA, MAX_CRONOGRAMA, MAX_IMPUESTOS, MAX_GARANTIAS, MAX_SUPERVISORES } from './actas.js'
 export { validarActa, MAX_FILAS_ACTAS } from './validarActa.js'
 // NOVEDAD:contratos-ficha-unica — el dato vigente del contrato y del acta, una sola vez y con su origen
-export { mezclarContratoActa, separarActa, reconstruirActa, compararComunes, rellenarActa, COMUNES } from './vigente.js'
+export { contieneFrase, mezclarContratoActa, separarActa, reconstruirActa, compararComunes, rellenarActa, COMUNES } from './vigente.js'

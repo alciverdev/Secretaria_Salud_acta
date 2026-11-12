@@ -1014,6 +1014,19 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'contratos-elegir-dato',
+    modulo: 'Usuarios',
+    titulo: 'Cuando el contrato y el acta dicen cosas distintas, se puede elegir cuál dato vale; si no se elige, vale el del acta',
+    corto: 'Elegir el dato del contrato o del acta',
+    desc: 'En la ficha del contrato, cada dato que el contrato y el acta dicen distinto muestra los dos textos (los largos con «Ver más») y dos botones: «Usar el del contrato» y «Usar el del acta». Si nadie elige, vale el del acta automáticamente, y así lo dice («Vale el del acta (automático)»). La elección se puede cambiar o quitar con «Volver al automático». La hacen el administrador general y quien tiene «Cargar contratos» o «Cargar actas» dentro del componente del contrato; los demás ven el aviso pero no los botones, y la persona dueña del contrato no elige. Solo se guarda la elección: el dato del contrato y el del acta no se tocan, y las fechas, la cuenta y el primer ingreso siguen igual. En el Historial solo queda «Eligió el dato del contrato (o del acta) del contrato N», sin valores ni nombres. Además, el aviso deja de contar como diferencia lo que solo cambia en tildes, mayúsculas, espacios o puntuación, o cuando un texto está completo dentro del otro. En la vista previa de las actas, la línea «Difiere» dice que se podrá elegir en la ficha. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-ficha-unica'],
+    perm: ['usuarios.admin', 'contratos.actas', 'contratos.cargar'],
+    // NOVEDAD:contratos-elegir-dato: la guía solo sale a quien puede elegir; lleva a la ficha real y, si ninguna tiene diferencias, muestra su ejemplo rotulado
+    pasos: [
+      { ruta: '/contratos', llevaA: 'contrato', objetivoActa: 'ficha-elegir', objetivo: 'ficha-elegir', titulo: 'Elegir el dato', texto: 'Si el contrato y el acta no coinciden, toca el botón del que vale; si no, vale el del acta.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Forma de pago: contrato «Mensual», acta «Pago único»', secundario: 'Vale el del acta (automático)', marca: 'Elegir' }] } },
+    ],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

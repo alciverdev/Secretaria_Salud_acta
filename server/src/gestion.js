@@ -72,6 +72,8 @@ export const contratosActivo = async (req) => hasDevKey(req) || novedadAprobada(
 export const contratosActasActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-actas-inicio')
 // NOVEDAD:contratos-ficha-unica
 export const fichaUnicaActiva = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-ficha-unica')
+// NOVEDAD:contratos-elegir-dato
+export const elegirDatoActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-elegir-dato')
 // NOVEDAD:primer-ingreso-cedula
 export const primerIngresoActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'primer-ingreso-cedula')
 

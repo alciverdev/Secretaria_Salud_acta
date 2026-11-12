@@ -11,8 +11,9 @@ interface Pago { item: number; fecha: string; descripcion: string; desde: string
 interface Garantia { aseguradora: string; numeroPoliza: string; amparo: string; valorAsegurado: number | null; vigenciaDesde: string; vigenciaHasta: string }
 // NOVEDAD:contratos-ficha-unica — con la novedad la respuesta trae `vigente`: cada dato del contrato y del acta una sola vez, con su origen (el acta manda) y las diferencias; sin ella la ficha queda idéntica
 interface Dato { valor: string | number; origen: 'acta' | 'contrato' }
-interface Diferencia { campo: string; etiqueta: string; contrato: string | number; acta: string | number }
-interface Vigente { origen: 'acta' | 'contrato'; campos: Record<string, Dato>; diferencias: Diferencia[] }
+// NOVEDAD:contratos-elegir-dato — con la novedad cada diferencia trae `eleccion` (null = automático: vale el del acta) y `puedeElegir` dice si esta persona puede elegir
+interface Diferencia { campo: string; etiqueta: string; contrato: string | number; acta: string | number; eleccion?: 'contrato' | 'acta' | null; elegible?: boolean }
+interface Vigente { origen: 'acta' | 'contrato'; campos: Record<string, Dato>; diferencias: Diferencia[]; puedeElegir?: boolean }
 interface Detalle { vigente?: Vigente; id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; activacion?: Activacion; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; garantias?: Garantia[] }
 // NOVEDAD:primer-ingreso-cedula — con la novedad, quien puede mandar el enlace de primer ingreso recibe esto; los demás no
 interface Activacion { puede: boolean; correo: string; enviado: string | null; vence: string | null; estado: string | null }
@@ -50,8 +51,63 @@ function SeccionCdp({ v }: { v: Vigente }) {
   )
 }
 
+const LARGO = 160
+/** NOVEDAD:contratos-elegir-dato — un texto; si pasa de ~160 caracteres se pliega con «Ver más». */
+function TextoDato({ rotulo, v }: { rotulo: string; v: string | number }) {
+  const t = ver(v)
+  return (
+    <div className="rounded-lg bg-white/70 p-2">
+      <p className="text-xs font-semibold text-slate-700">{rotulo}</p>
+      {t.length > LARGO ? <details><summary className="min-h-[44px] cursor-pointer break-words py-2 text-sm">{t.slice(0, LARGO)}… <span className="font-semibold underline">Ver más</span></summary><p className="break-words text-sm">{t}</p></details> : <p className="break-words text-sm">{t}</p>}
+    </div>
+  )
+}
+
+/** NOVEDAD:contratos-elegir-dato — cada diferencia con los dos textos y, para quien puede, los botones para elegir cuál vale; sin elegir vale el del acta (automático). */
+function AvisoElegir({ lista, id, puede, alCambiar }: { lista: Diferencia[]; id: number; puede: boolean; alCambiar: () => void }) {
+  const [ocupado, setOcupado] = useState('')
+  const [error, setError] = useState('')
+  const elegir = async (campo: string, valor: 'contrato' | 'acta' | null) => {
+    if (ocupado) return
+    setOcupado(campo)
+    setError('')
+    try {
+      await api(`/contratos/${id}/eleccion`, { method: 'PUT', body: { campo, valor } })
+      alCambiar()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo guardar la elección. Inténtalo de nuevo.')
+    } finally {
+      setOcupado('')
+    }
+  }
+  const boton = 'min-h-[44px] min-w-[44px] rounded-xl border border-amber-700 bg-white px-3 text-sm font-semibold text-amber-950 disabled:opacity-60'
+  return (
+    <section role="note" data-guia="ficha-elegir" className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+      <h3 className="font-bold">El contrato y el acta no coinciden</h3>
+      <ul className="space-y-3">
+        {lista.map((x) => (
+          <li key={x.campo} className="space-y-2 break-words text-sm">
+            <p className="font-semibold">{x.etiqueta}</p>
+            <div className="grid gap-2 sm:grid-cols-2"><TextoDato rotulo="El contrato dice" v={x.contrato} /><TextoDato rotulo="El acta dice" v={x.acta} /></div>
+            <p>{x.eleccion === 'contrato' ? 'Vale el del contrato (elegido).' : x.eleccion === 'acta' ? 'Vale el del acta (elegido).' : 'Vale el del acta (automático).'}</p>
+            {puede && x.elegible ? (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={Boolean(ocupado)} aria-pressed={x.eleccion === 'contrato'} onClick={() => void elegir(x.campo, 'contrato')} className={boton}>Usar el del contrato</button>
+                <button type="button" disabled={Boolean(ocupado)} aria-pressed={x.eleccion === 'acta'} onClick={() => void elegir(x.campo, 'acta')} className={boton}>Usar el del acta</button>
+                {x.eleccion ? <button type="button" disabled={Boolean(ocupado)} onClick={() => void elegir(x.campo, null)} className={boton}>Volver al automático</button> : null}
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <div aria-live="polite">{error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900">{error}</p> : null}</div>
+    </section>
+  )
+}
+
 /** NOVEDAD:contratos-ficha-unica — aviso cuando el contrato y el acta dicen cosas distintas: vale lo del acta. */
-function AvisoDiferencias({ lista }: { lista: Diferencia[] }) {
+function AvisoDiferencias({ lista, id, elegir, puede, alCambiar }: { lista: Diferencia[]; id: number; elegir: boolean; puede: boolean; alCambiar: () => void }) {
+  if (elegir) return <AvisoElegir lista={lista} id={id} puede={puede} alCambiar={alCambiar} />
   return (
     <section role="note" className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
       <h3 className="font-bold">El contrato y el acta no coinciden</h3>
@@ -162,7 +218,7 @@ export default function FichaContrato({ id }: { id: number }) {
             {d.fechas ? <div><dt className="text-slate-500">Supervisor actual</dt><dd className="break-words">{d.supervisor?.nombre ?? 'Sin supervisor registrado'}</dd></div> : null}
           </dl>
           {d.activacion ? <ActivarCuenta id={d.id} cuenta={d.cuenta} act={d.activacion} alCambiar={() => void cargar()} /> : null}
-          {vig?.diferencias.length ? <AvisoDiferencias lista={vig.diferencias} /> : null}
+          {vig?.diferencias.length ? <AvisoDiferencias lista={vig.diferencias} id={d.id} elegir={vig.puedeElegir !== undefined} puede={Boolean(vig.puedeElegir)} alCambiar={() => void cargar()} /> : null}
           {vig ? <SeccionCdp v={vig} /> : null}
           {GRUPOS.filter((g) => !(vig && g.titulo === 'CDP y rubro')).map((g) => (
             <section key={g.titulo} className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">

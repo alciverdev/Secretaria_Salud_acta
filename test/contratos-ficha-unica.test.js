@@ -71,7 +71,7 @@ test('la novedad está registrada: nueva, no interna, requiere las actas, corto 
   assert.ok(n.corto.split(/\s+/).length <= 8, n.corto)
   assert.equal(n.pasos.length, 1)
   assert.deepEqual(n.perm, ['usuarios.admin', 'contratos.ver', 'contratos.cargar', 'contratos.actas'])
-  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 1].id, 'primera-apertura')
+  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 1].id, 'contratos-elegir-dato')
   assert.match(n.pasos[0].ejemplo.etiqueta, /ilustrativo/i)
   const ficha = fs.readFileSync('src/pages/contratos/Ficha.tsx', 'utf8')
   assert.ok(ficha.includes('data-guia="ficha-cdp"'))

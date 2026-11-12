@@ -81,6 +81,34 @@ export const COMUNES = [
   directo('rubro', 'Rubro', 'rubro', 'rubro', 'clave'),
   directo('concepto', 'Concepto', 'concepto', 'concepto'),
 ]
+/**
+ * NOVEDAD:contratos-elegir-dato — comparación sin ruido (solo con `suave`): ya se ignoran tildes, mayúsculas, espacios y puntuación; además un texto que está
+ * COMPLETO dentro del otro (por palabras enteras) no cuenta como diferencia, con un equilibrio entre ruido y datos escondidos:
+ *   1. Contención general: el texto contenido debe tener al menos 3 palabras y lo EXTRA del largo no puede traer cifras, signos de moneda ni negaciones
+ *      (no, sin, ni, nunca, tampoco, excepto). Así «Pago mensual» frente a «Pago mensual de $5.000.000», «incluye IVA» frente a «no incluye IVA» o
+ *      «anticipo» frente a «sin anticipo» SIGUEN avisando, y «PRESTACIÓN DE SERVICIOS» dentro de «PRESTACION DE SERVICIOS PROFESIONALES» no.
+ *   2. Formas de pago conocidas: si el texto corto es una expresión de una lista corta (mensualidades cumplidas, mensualidades vencidas, pago único, anticipo y saldo),
+ *      basta con que esté contenida por palabras enteras en el largo, aunque el párrafo del acta traiga cifras; la negación sigue contando como diferencia.
+ *      Costo asumido: «pago único» frente a «pago único de $X» se da por igual (el valor ya se compara aparte en el valor del contrato).
+ * «Y DE APOYO A LA GESTIÓN» frente a «Y APOYO A LA GESTION» SÍ difiere (una palabra distinta, ninguno contiene al otro).
+ */
+const NEGACIONES = new Set(['no', 'sin', 'ni', 'nunca', 'tampoco', 'excepto'])
+export const FORMAS_DE_PAGO = ['mensualidades cumplidas', 'mensualidades vencidas', 'pago unico', 'anticipo y saldo']
+export const contieneFrase = (x, y) => {
+  const a = norm(x)
+  const b = norm(y)
+  if (!a || !b) return false
+  if (a === b) return true
+  const [corto, largo, rawLargo] = a.length <= b.length ? [a, b, y] : [b, a, x]
+  const dentro = ` ${largo} `.includes(` ${corto} `)
+  if (!dentro) return false
+  const extra = (` ${largo} `.replace(` ${corto} `, ' ')).trim().split(' ').filter(Boolean)
+  if (extra.some((p) => NEGACIONES.has(p)) || corto.split(' ').some((p) => NEGACIONES.has(p))) return false
+  if (FORMAS_DE_PAGO.includes(corto)) return true
+  if (corto.split(' ').length < 3) return false
+  return !extra.some((p) => /\d/.test(p)) && !/[$€£]/.test(String(rawLargo))
+}
+const igualQue = (c, vf, va, suave) => IGUALES[c.tipo](vf, va) || Boolean(suave && c.tipo === 'texto' && contieneFrase(vf, va))
 const texto = (c, v) => (c.tipo === 'plazo' ? plazoTexto(v) : v)
 
 /**
@@ -124,7 +152,7 @@ export function reconstruirActa(datos, ficha) {
  * Compara los comunes del acta recién leída con el contrato: una línea por dato (para la vista previa) y lo que el contrato aporta donde el acta no trae nada.
  * → { comunes: [{ campo, etiqueta, estado: 'coincide' | 'difiere' | 'sin-dato', contrato, acta, monto }], relleno: { rutaEnElActa: valor } }
  */
-export function compararComunes(ficha, acta, { montos = true } = {}) {
+export function compararComunes(ficha, acta, { montos = true, suave = false } = {}) {
   const comunes = []
   const relleno = {}
   for (const c of COMUNES) {
@@ -134,13 +162,13 @@ export function compararComunes(ficha, acta, { montos = true } = {}) {
     if (vacio(vf)) continue
     if (c.monto && !montos) {
       // la comparación se hace aquí, sin devolver el valor: solo coincide o difiere
-      comunes.push({ campo: c.campo, etiqueta: c.etiqueta, estado: vacio(va) ? 'sin-dato' : IGUALES[c.tipo](vf, va) ? 'coincide' : 'difiere', contrato: '', acta: '', monto: true })
+      comunes.push({ campo: c.campo, etiqueta: c.etiqueta, estado: vacio(va) ? 'sin-dato' : igualQue(c, vf, va, suave) ? 'coincide' : 'difiere', contrato: '', acta: '', monto: true })
       continue
     }
     if (vacio(va)) {
       Object.assign(relleno, c.valores(vf))
       comunes.push({ campo: c.campo, etiqueta: c.etiqueta, estado: 'sin-dato', contrato: texto(c, vf), acta: '', monto: Boolean(c.monto) })
-    } else comunes.push({ campo: c.campo, etiqueta: c.etiqueta, estado: IGUALES[c.tipo](vf, va) ? 'coincide' : 'difiere', contrato: texto(c, vf), acta: texto(c, va), monto: Boolean(c.monto) })
+    } else comunes.push({ campo: c.campo, etiqueta: c.etiqueta, estado: igualQue(c, vf, va, suave) ? 'coincide' : 'difiere', contrato: texto(c, vf), acta: texto(c, va), monto: Boolean(c.monto) })
   }
   return { comunes, relleno }
 }
@@ -149,7 +177,7 @@ export function compararComunes(ficha, acta, { montos = true } = {}) {
  * @param {{ ficha?: object, acta?: object | null, montos?: boolean }} o ficha = datos del contrato; acta = datos del acta YA completos (reconstruirActa) o null.
  * @returns {{ origen: 'acta' | 'contrato', campos: Record<string, { valor: string | number, origen: 'acta' | 'contrato' }>, diferencias: { campo: string, etiqueta: string, contrato: string | number, acta: string | number }[] }}
  */
-export function mezclarContratoActa({ ficha, acta, montos = false } = {}) {
+export function mezclarContratoActa({ ficha, acta, montos = false, suave = false, elecciones } = {}) {
   const f = ficha && typeof ficha === 'object' ? ficha : {}
   const a = acta && typeof acta === 'object' ? acta : null
   const deContrato = new Set(a?.deContrato ?? [])
@@ -163,7 +191,16 @@ export function mezclarContratoActa({ ficha, acta, montos = false } = {}) {
       if (a && !vacio(va)) campos[c.campo] = { valor: texto(c, va), origen: deContrato.has(c.campo) ? 'contrato' : 'acta' }
       else if (!vacio(vf)) campos[c.campo] = { valor: texto(c, vf), origen: 'contrato' }
     }
-    if (a && !vacio(va) && !vacio(vf) && !IGUALES[c.tipo](vf, va)) diferencias.push({ campo: c.campo, etiqueta: c.etiqueta, contrato: texto(c, vf), acta: texto(c, va) })
+    if (a && !vacio(va) && !vacio(vf) && !igualQue(c, vf, va, suave)) {
+      const d = { campo: c.campo, etiqueta: c.etiqueta, contrato: texto(c, vf), acta: texto(c, va) }
+      // NOVEDAD:contratos-elegir-dato: con elecciones, cada diferencia dice cuál se eligió (null = automático: vale el del acta) y la elegida es la vigente
+      if (elecciones) {
+        d.elegible = c.visible !== false && !c.monto
+        d.eleccion = elecciones[c.campo]?.valor === 'contrato' || elecciones[c.campo]?.valor === 'acta' ? elecciones[c.campo].valor : null
+        if (d.eleccion === 'contrato' && c.visible !== false) campos[c.campo] = { valor: texto(c, vf), origen: 'contrato' }
+      }
+      diferencias.push(d)
+    }
   }
   if (a) {
     if (!vacio(a.rp?.numero)) campos.rpNumero = { valor: a.rp.numero, origen: 'acta' }

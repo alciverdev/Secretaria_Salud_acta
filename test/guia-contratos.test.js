@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 process.env.DATABASE_URL = ''
 
 const CONTRATOS = ['contratos-carga', 'contratos-actas-inicio', 'primer-ingreso-cedula']
+const ELEGIR = 'contratos-elegir-dato' // NOVEDAD:contratos-elegir-dato: su único paso vive en la ficha y sale a quien puede elegir
 const UNICA = 'contratos-ficha-unica' // NOVEDAD:contratos-ficha-unica: su único paso vive en la ficha y sale a quien ve fichas
 const PERM = { 'contratos-carga': 'contratos.cargar', 'contratos-actas-inicio': 'contratos.actas', 'primer-ingreso-cedula': 'contratos.activar' }
 // espejo de rutaPermitida('/contratos') en src/lib/acceso-rutas.ts: la novedad de carga y algún permiso de contratos
@@ -62,6 +63,9 @@ test('guía de Contratos: cada novedad aprobada da sus pasos solo a quien tiene 
   // con la novedad de la ficha única: un paso más, a quien ve fichas, y nada sin permiso
   const conUnica = ['guia-por-modulo', ...CONTRATOS, UNICA]
   assert.equal(pasosDeModulo(m, ctxDe(conUnica, ['usuarios.admin'])).length, 10)
+  assert.equal(pasosDeModulo(m, ctxDe([...conUnica, ELEGIR], ['usuarios.admin'])).length, 11)
+  assert.ok(titulos(pasosDeModulo(m, ctxDe([...conUnica, ELEGIR], ['contratos.cargar']))).includes('Elegir el dato'))
+  assert.ok(!titulos(pasosDeModulo(m, ctxDe([...conUnica, ELEGIR], ['contratos.ver']))).includes('Elegir el dato'))
   assert.deepEqual(titulos(pasosDeModulo(m, ctxDe(conUnica, ['contratos.ver']))), ['Contratos cargados', 'CDP y rubro'])
   assert.ok(!titulos(pasosDeModulo(m, ctxDe(conUnica, ['contratos.activar']))).includes('CDP y rubro'))
   // quien solo ve contratos (contratos.ver) solo ve la lista
@@ -85,7 +89,12 @@ test('guía de Contratos: cada novedad sigue siendo nueva y condicionada, y todo
   const m = GUIA.find((x) => x.modulo === 'contratos')
   const usadas = new Set()
   for (const p of m.pasos) {
-    assert.ok(p.novedad && [...CONTRATOS, UNICA].includes(p.novedad), `${p.titulo}: sin novedad de contratos`)
+    assert.ok(p.novedad && [...CONTRATOS, UNICA, ELEGIR].includes(p.novedad), `${p.titulo}: sin novedad de contratos`)
+    if (p.novedad === ELEGIR) {
+      assert.deepEqual(p.perm, ['usuarios.admin', 'contratos.actas', 'contratos.cargar'])
+      assert.equal(p.llevaA, 'contrato')
+      continue
+    }
     if (p.novedad === UNICA) {
       assert.deepEqual(p.perm, ['usuarios.admin', 'contratos.ver', 'contratos.cargar', 'contratos.actas'])
       assert.equal(p.llevaA, 'contrato')

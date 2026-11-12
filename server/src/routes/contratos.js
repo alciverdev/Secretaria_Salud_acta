@@ -1,13 +1,13 @@
 import crypto from 'node:crypto'
 import { Router } from 'express'
-import { analizarActa, analizarContrato, compararComunes, mezclarContratoActa, reconstruirActa, rellenarActa, separarActa, MAX_FILAS, MAX_FILAS_ACTAS, MAX_TEXTO, resolverComponente, validarActa, validarFicha, verificarActa } from '../../../shared/contratos/index.js'
+import { analizarActa, analizarContrato, COMUNES, compararComunes, mezclarContratoActa, reconstruirActa, rellenarActa, separarActa, MAX_FILAS, MAX_FILAS_ACTAS, MAX_TEXTO, resolverComponente, validarActa, validarFicha, verificarActa } from '../../../shared/contratos/index.js'
 import { CORREO_OK } from '../../../shared/identidad.js'
 import { hashClave, requireAuth, requireIdentidad } from '../auth.js'
 import { DIAS_ENLACE, correoListo, fechaLarga, hoyColombia, nuevoToken, sha } from '../activacion.js' // NOVEDAD:primer-ingreso-cedula
 import { enviarCorreo } from '../correo.js'
 import { sumarIntento } from '../intentos.js'
-import { actaDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearActivacion, crearContratoConCuenta, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, ultimaActivacionDeUsuario, usuarioPorId, usuarioPorNombre, vigenciaDeCuenta } from '../datos.js'
-import { alcanceContratos, contratosActasActivo, fichaUnicaActiva, primerIngresoActivo } from '../gestion.js'
+import { actaDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearActivacion, crearContratoConCuenta, fijarEleccion, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, ultimaActivacionDeUsuario, usuarioPorId, usuarioPorNombre, vigenciaDeCuenta } from '../datos.js'
+import { alcanceContratos, contratosActasActivo, elegirDatoActivo, fichaUnicaActiva, primerIngresoActivo } from '../gestion.js'
 import { requireNovedad } from '../guardNovedad.js'
 import { clientIp, HttpError, rateLimit } from '../security.js'
 
@@ -22,6 +22,8 @@ const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
 router.use('/actas', requireNovedad('contratos-actas-inicio'))
 // NOVEDAD:primer-ingreso-cedula — lo del enlace de primer ingreso (/activacion y /:id/activacion) responde 403 NOVELTY_PENDING sin su novedad, antes de pedir sesión y sin tocar nada
 router.use((req, res, next) => (/^\/(activacion(\/|$)|\d+\/activacion\/?$)/.test(req.path) ? requireNovedad('primer-ingreso-cedula')(req, res, next) : next()))
+// NOVEDAD:contratos-elegir-dato — elegir cuál dato vale (/:id/eleccion) responde 403 NOVELTY_PENDING sin su novedad, antes de pedir sesión y sin tocar nada
+router.use((req, res, next) => (/^\/\d+\/eleccion\/?$/.test(req.path) ? requireNovedad('contratos-elegir-dato')(req, res, next) : next()))
 router.use(requireNovedad('contratos-carga'), requireAuth, requireIdentidad)
 
 /** Exige el permiso (el general o quien lo tiene) y deja su alcance en req.alcance. */
@@ -57,6 +59,15 @@ function puedeMontos(user, c) {
   if (actas && puedeEn(actas, c.componenteId)) return true
   const cargar = alcanceContratos(user, 'contratos.cargar')
   return Boolean(cargar && c.cargadoPor === user.id && puedeEn(cargar, c.componenteId))
+}
+
+/** NOVEDAD:contratos-elegir-dato — ¿puede elegir cuál dato vale? El administrador general, y quien tiene «cargar contratos» o «cargar actas» dentro del componente del contrato. La persona dueña no elige. */
+function puedeElegir(user, c) {
+  for (const perm of ['contratos.actas', 'contratos.cargar']) {
+    const a = alcanceContratos(user, perm)
+    if (a && puedeEn(a, c.componenteId)) return true
+  }
+  return false
 }
 
 /** NOVEDAD:contratos-ficha-unica — quita TODO el dinero de la respuesta de la ficha (valor, mensualidad, CDP, RP, cronograma, garantías, impuestos): quien no ve montos no recibe ninguno. */
@@ -178,8 +189,10 @@ router.post('/actas/analizar', rateLimit({ name: 'acta-analizar', max: 300, wind
   const existente = cont ? await actaDeContrato(cont.id) : null
   out.yaCargada = Boolean(existente && existente.numeroActa === c.numeroActa)
   if (cont) out.contrato = { id: cont.id, numeroContrato: cont.numero, componenteId: cont.componenteId, componente: nombreComp(await listarComponentes(), cont.componenteId), nombreContratista: `${cont.ficha?.nombres ?? ''} ${cont.ficha?.apellidos ?? ''}`.trim(), tieneActa: Boolean(existente) }
+  const elegir = await elegirDatoActivo(req) // NOVEDAD:contratos-elegir-dato: comparación sin ruido (tildes, mayúsculas, puntuación, frase contenida)
   // NOVEDAD:contratos-ficha-unica: una línea por dato común («coincide» o «difiere») y lo que el contrato aporta donde el acta no trae nada
-  if (cont && (await fichaUnicaActiva(req))) Object.assign(out, compararComunes({ ...cont.ficha, numeroContrato: cont.numero }, c, { montos: puedeMontos(req.user, cont) }))
+  if (cont && (await fichaUnicaActiva(req))) Object.assign(out, compararComunes({ ...cont.ficha, numeroContrato: cont.numero }, c, { montos: puedeMontos(req.user, cont), suave: elegir }))
+  if (cont && elegir && puedeElegir(req.user, cont)) out.elegir = true // NOVEDAD:contratos-elegir-dato: en la ficha podrán elegir cuál dato vale
   let v = verificarActa(c, cont ? paraActa(cont) : null, { tieneActa: Boolean(existente), yaCargada: out.yaCargada })
   if (fuera) v = [{ campo: 'numeroContrato', nivel: 'error', mensaje: OTRO_COMPONENTE }, ...v.filter((x) => !(x.campo === 'numeroContrato' && x.nivel === 'error'))]
   out.advertencias.push(...v)
@@ -356,6 +369,27 @@ router.get('/', rateLimit({ name: 'contrato-lista', max: 300, windowSec: 900 }),
   res.json({ contratos, ...activar, puedeCargar: Boolean(cargar), puedeVer: Boolean(ver), general: Boolean(cargar?.todo), componentes: cargar ? comps.filter((c) => c.activo && puedeEn(cargar, c.id)).map(sinComp) : [] })
 }))
 
+// NOVEDAD:contratos-elegir-dato — elegir (o quitar la elección de) cuál dato vale cuando el contrato y el acta difieren. Solo guarda la elección: el dato del contrato y el del acta no se tocan.
+router.put('/:id/eleccion', rateLimit({ name: 'contrato-eleccion', max: 120, windowSec: 900 }), h(async (req, res) => {
+  const id = Number(req.params.id)
+  const c = Number.isInteger(id) && id > 0 ? await contratoPorId(id) : null
+  if (!c || !puedeElegir(req.user, c)) throw new HttpError(404, NO_ENCONTRADO)
+  const { campo, valor } = req.body ?? {}
+  if (typeof campo !== 'string' || !COMUNES.some((x) => x.campo === campo && x.visible !== false && !x.monto)) throw new HttpError(400, 'Ese dato no se puede elegir.')
+  if (valor !== null && valor !== 'contrato' && valor !== 'acta') throw new HttpError(400, 'Elige el dato del contrato o el del acta.')
+  const acta = await actaDeContrato(c.id)
+  const fichaC = { ...c.ficha, numeroContrato: c.numero }
+  const v = mezclarContratoActa({ ficha: fichaC, acta: acta ? reconstruirActa(acta.datos, fichaC) : null, montos: false, suave: true })
+  // solo se puede elegir lo que de verdad difiere (para quitar la elección no hace falta)
+  if (valor !== null && !v.diferencias.some((x) => x.campo === campo)) throw new HttpError(409, 'Ese dato ya no difiere entre el contrato y el acta.')
+  const r = await fijarEleccion({ contratoId: c.id, campo, valor, userId: req.user.id })
+  if (r.estado === 'sin-contrato') throw new HttpError(404, NO_ENCONTRADO)
+  if (r.estado === 'cambiado') {
+    await agregarHistorial({ userId: req.user.id, nombre: req.user.nombre, rol: req.user.rol, componenteId: req.user.componenteId ?? null, objetivo: null, objetivoComponenteId: c.componenteId, modulo: 'Contratos', accion: valor === null ? `Volvió al dato automático del contrato ${c.numero}` : `Eligió el dato del ${valor === 'acta' ? 'acta' : 'contrato'} del contrato ${c.numero}`, detalle: {}, metodo: 'PUT', ruta: '/contratos/eleccion', ip: clientIp(req).slice(0, 60) }).catch((err) => console.error('historial', err?.message))
+  }
+  res.json({ ok: true, estado: r.estado })
+}))
+
 router.get('/:id', rateLimit({ name: 'contrato-ficha', max: 300, windowSec: 900 }), h(async (req, res) => {
   const id = Number(req.params.id)
   const c = Number.isInteger(id) && id > 0 ? await contratoPorId(id) : null
@@ -377,7 +411,10 @@ router.get('/:id', rateLimit({ name: 'contrato-ficha', max: 300, windowSec: 900 
     // NOVEDAD:contratos-ficha-unica: contrato y acta mezclados (el acta manda), cada dato una vez y con su origen; los montos solo para quien ya puede ver dinero. Sin la novedad no existe `vigente`.
     if (await fichaUnicaActiva(req)) {
       const montos = puedeMontos(req.user, c)
-      ficha.vigente = mezclarContratoActa({ ficha: { ...c.ficha, numeroContrato: c.numero }, acta: acta ? datosActa : null, montos })
+      // NOVEDAD:contratos-elegir-dato: sin ruido y con la elección guardada (quien puede elegir recibe `puedeElegir`; sin la novedad la respuesta es la de antes)
+      const elegir = await elegirDatoActivo(req)
+      ficha.vigente = mezclarContratoActa({ ficha: { ...c.ficha, numeroContrato: c.numero }, acta: acta ? datosActa : null, montos, ...(elegir ? { suave: true, elecciones: c.elecciones } : {}) })
+      if (elegir) ficha.vigente.puedeElegir = puedeElegir(req.user, c)
       if (!montos) sinMontos(ficha)
     }
   } else if (await fichaUnicaActiva(req) && !puedeMontos(req.user, c)) sinMontos(ficha)

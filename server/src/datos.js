@@ -103,6 +103,8 @@ export function ensureDatosReady() {
     await db.query('ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS fecha_fin text')
     await db.query('ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS fecha_suscripcion text')
     await db.query('ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS anticipo bigint')
+    // NOVEDAD:contratos-elegir-dato — solo se agrega: la elección de cuál dato vale cuando el contrato y el acta difieren, {campo: {valor: 'contrato'|'acta', por, cuando}}; no reescribe nada
+    await db.query("ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS elecciones jsonb NOT NULL DEFAULT '{}'")
     await db.query(`CREATE TABLE IF NOT EXISTS app_contrato_actas (
       id serial PRIMARY KEY, contrato_id int NOT NULL UNIQUE REFERENCES app_contratos(id), numero_acta text NOT NULL UNIQUE, datos jsonb NOT NULL DEFAULT '{}',
       impuestos jsonb NOT NULL DEFAULT '[]', garantias jsonb NOT NULL DEFAULT '[]', cargado_por int NOT NULL REFERENCES app_users(id), creado timestamptz NOT NULL DEFAULT now())`)
@@ -1013,6 +1015,8 @@ const contrato = (r) =>
     fechaFin: r.fecha_fin || null,
     fechaSuscripcion: r.fecha_suscripcion || null,
     anticipo: r.anticipo === null || r.anticipo === undefined ? null : Number(r.anticipo),
+    // NOVEDAD:contratos-elegir-dato
+    elecciones: r.elecciones && typeof r.elecciones === 'object' && !Array.isArray(r.elecciones) ? r.elecciones : {},
   }
 
 export async function listarContratos() {
@@ -1023,6 +1027,51 @@ export async function listarContratos() {
 export async function contratoPorId(id) {
   const db = await pg()
   return contrato(db ? (await db.query(`SELECT * FROM app_contratos WHERE id = $1 AND ${V()}`, [id])).rows[0] : (leer().contratos ?? []).find((c) => c.id === id && vivo(c)))
+}
+/**
+ * NOVEDAD:contratos-elegir-dato — fija (valor 'contrato' | 'acta') o quita (valor null) la elección de un dato que difiere. Idempotente: repetirla no cambia nada.
+ * No toca el dato del contrato ni el del acta. → { estado: 'sin-contrato' | 'igual' | 'cambiado' }
+ */
+export async function fijarEleccion({ contratoId, campo, valor, userId }) {
+  const db = await pg()
+  const cuando = new Date().toISOString()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const c = (await cli.query(`SELECT elecciones FROM app_contratos WHERE id = $1 AND ${V()} FOR UPDATE`, [contratoId])).rows[0]
+      if (!c) {
+        await cli.query('ROLLBACK')
+        return { estado: 'sin-contrato' }
+      }
+      const e = c.elecciones && typeof c.elecciones === 'object' ? c.elecciones : {}
+      if ((e[campo]?.valor ?? null) === valor) {
+        await cli.query('ROLLBACK')
+        return { estado: 'igual' }
+      }
+      const nuevo = { ...e }
+      if (valor === null) delete nuevo[campo]
+      else nuevo[campo] = { valor, por: userId, cuando }
+      await cli.query('UPDATE app_contratos SET elecciones = $2 WHERE id = $1', [contratoId, JSON.stringify(nuevo)])
+      await cli.query('COMMIT')
+      return { estado: 'cambiado' }
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  const c = (d.contratos ?? []).find((x) => x.id === contratoId && vivo(x))
+  if (!c) return { estado: 'sin-contrato' }
+  const e = c.elecciones && typeof c.elecciones === 'object' ? c.elecciones : {}
+  if ((e[campo]?.valor ?? null) === valor) return { estado: 'igual' }
+  if (valor === null) delete e[campo]
+  else e[campo] = { valor, por: userId, cuando }
+  c.elecciones = e
+  escribir(d)
+  return { estado: 'cambiado' }
 }
 export async function contratoPorNumero(numero) {
   const db = await pg()
