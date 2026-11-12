@@ -238,7 +238,9 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
   const exacto = novedadAprobada(content, 'guia-senala-lo-exacto')
   const ejemplo = exacto && paso?.ejemploExacto ? paso.ejemploExacto : paso?.ejemplo
   const [actaReal, setActaReal] = useState<boolean | null>(null)
-  const esperaActa = llevaAlActa && Boolean(paso?.llevaA)
+  // NOVEDAD:guia-contratos — los pasos de la ficha de un contrato (correo, envío) llevan a la ficha REAL del primer contrato que la persona ve (el primero con cuenta lista para activar si el paso lo pide)
+  const llevaFicha = paso?.llevaA === 'contrato' || paso?.llevaA === 'contrato-activable'
+  const esperaActa = llevaFicha || (llevaAlActa && Boolean(paso?.llevaA))
   const ejemploPaso = esperaActa && actaReal !== false ? null : ejemploDePaso(paso, completos)
   // «guia-no-tapa»: el cuadro va arriba o abajo según dónde está lo señalado, y si aun así se solapan, la pantalla se desplaza
   const noTapa = novedadAprobada(content, 'guia-no-tapa')
@@ -460,7 +462,11 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
         // el acta no trae lo señalado (otra versión del formato): se queda en el paso con su ejemplo
         objReal = undefined
         setActaReal(false)
-        rendir()
+        if (llevaFicha) {
+          // la ficha tampoco lo trae: se sigue con el ejemplo rotulado o se salta
+          intentos = 0
+          t = window.setTimeout(buscar, 0)
+        } else rendir()
       } else if (exacto && paso.objetivoExacto && !abandonar && !(conEjemplos && ejemplo)) {
         // sin ejemplo propio: se vuelve al objetivo de siempre
         abandonar = true
@@ -481,7 +487,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
       } else rendir()
     }
     armarTope()
-    if (llevaAlActa && paso.llevaA && paso.objetivoActa) {
+    if (llevaAlActa && paso.llevaA && !llevaFicha && paso.objetivoActa) {
       // solo lectura de la lista de actas que la persona ya ve: la más reciente en el estado que pide el paso
       api<{ actas: { id: number; estado: string; actualizado: string }[] }>('/actas', ac ? { signal: ac.signal } : undefined)
         .then((d) => {
@@ -505,6 +511,30 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
           if (!vivo || terminado) return
           setActaReal(false)
           rendir()
+        })
+    } else if (llevaFicha && paso.objetivoActa) {
+      // solo lectura de la lista de contratos que la persona ya ve; si no hay ninguno, el paso muestra su ejemplo rotulado o se salta
+      const seguir = () => {
+        armado = true
+        if (natural) armarBusqueda()
+        buscar()
+      }
+      api<{ contratos: { id: number; cuenta: string }[] }>('/contratos', ac ? { signal: ac.signal } : undefined)
+        .then((d) => {
+          if (!vivo) return
+          const c = d.contratos.find((x) => paso.llevaA !== 'contrato-activable' || x.cuenta === 'completa' || x.cuenta === 'invitada')
+          if (c) {
+            objReal = paso.objetivoActa
+            rutaActa = `/contratos/${c.id}`
+            setActaReal(true)
+            navegar(rutaActa)
+          } else setActaReal(false)
+          seguir()
+        })
+        .catch(() => {
+          if (!vivo || terminado) return
+          setActaReal(false)
+          seguir()
         })
     } else if (natural) {
       armarBusqueda()

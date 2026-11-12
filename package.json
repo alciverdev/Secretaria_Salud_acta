@@ -12,7 +12,7 @@
     "android": "npm run cap:sync && cap open android",
     "ios": "npm run cap:sync && cap open ios",
     "server": "node --watch server/src/index.js",
-    "test": "node --test --test-timeout=60000 test/control.test.js test/api.test.js test/usuarios-visitas.test.js test/identidad.test.js test/actas.test.js test/evidencias.test.js test/legal.test.js test/acta-correo-varios.test.js test/consola-limpia.test.js test/mejoras.test.js test/historial-paginado.test.js test/historial-detalle.test.js test/guia-movimiento.test.js test/seguridad-servidor.test.js test/seguridad-acceso.test.js test/contratos-carga.test.js test/contratos-lecturas.test.js test/contratos-pantallas.test.js test/contratos-actas.test.js",
+    "test": "node --test --test-timeout=60000 test/control.test.js test/api.test.js test/usuarios-visitas.test.js test/identidad.test.js test/actas.test.js test/evidencias.test.js test/legal.test.js test/acta-correo-varios.test.js test/consola-limpia.test.js test/mejoras.test.js test/historial-paginado.test.js test/historial-detalle.test.js test/guia-movimiento.test.js test/seguridad-servidor.test.js test/seguridad-acceso.test.js test/contratos-carga.test.js test/contratos-lecturas.test.js test/contratos-pantallas.test.js test/contratos-actas.test.js test/contratos-activacion.test.js test/guia-contratos.test.js",
     "apk": "node scripts/build-movil.mjs",
     "modelos": "node scripts/modelos.mjs"
   },

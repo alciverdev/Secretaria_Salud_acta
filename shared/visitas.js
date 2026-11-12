@@ -49,10 +49,12 @@ export const PERMISOS = [
   { id: 'contratos.ver', label: 'Ver contratos y fichas de su componente', desc: 'Ver los contratos y las fichas (con sus valores) de las personas de su componente.', novedad: 'contratos-carga' },
   // NOVEDAD:contratos-actas-inicio — INDIVIDUAL como los otros dos: solo con su novedad aprobada y solo dentro del componente de quien lo tiene
   { id: 'contratos.actas', label: 'Cargar actas de inicio de su componente', desc: 'Subir las actas de inicio en PDF de los contratos ya cargados de su componente (completan fechas, cronograma de pagos y supervisor).', novedad: 'contratos-actas-inicio' },
+  // NOVEDAD:primer-ingreso-cedula — INDIVIDUAL como los otros: solo con su novedad aprobada, no va por defecto al administrador de componente y se ejerce solo en el componente de quien lo tiene
+  { id: 'contratos.activar', label: 'Enviar el enlace de primer ingreso', desc: 'Confirmar el correo de la persona contratista y mandarle el enlace de un solo uso con el que activa su cuenta (solo si su contrato ya tiene acta de inicio), dentro de su componente.', novedad: 'primer-ingreso-cedula' },
 ]
 // NOVEDAD:contratos-carga — los permisos de contratos son INDIVIDUALES: no van en los de siempre del administrador de componente; solo el administrador
 // general los tiene implícitos, y solo con la novedad aprobada (la fija el servidor, como fijarPermisosAdminComponente). Sin ella no existen en ningún rol.
-export const PERMISOS_CONTRATOS = ['contratos.cargar', 'contratos.ver', 'contratos.actas']
+export const PERMISOS_CONTRATOS = ['contratos.cargar', 'contratos.ver', 'contratos.actas', 'contratos.activar']
 let contratosActivos = false
 export const fijarContratos = (v) => {
   contratosActivos = Boolean(v)
@@ -62,8 +64,13 @@ let actasActivas = false
 export const fijarContratosActas = (v) => {
   actasActivas = Boolean(v)
 }
+// NOVEDAD:primer-ingreso-cedula — «contratos.activar» existe solo con su propia novedad (la fija el servidor igual que las de arriba)
+let activarActivo = false
+export const fijarContratosActivar = (v) => {
+  activarActivo = Boolean(v)
+}
 const esContratos = (id) => PERMISOS_CONTRATOS.includes(id)
-const contratoVigente = (id) => (id === 'contratos.actas' ? contratosActivos && actasActivas : contratosActivos)
+const contratoVigente = (id) => (id === 'contratos.activar' ? contratosActivos && actasActivas && activarActivo : id === 'contratos.actas' ? contratosActivos && actasActivas : contratosActivos)
 const contratosVigentes = () => PERMISOS_CONTRATOS.filter(contratoVigente)
 const IDS_BASE = PERMISOS.map((p) => p.id).filter((id) => !esContratos(id))
 export const PERMISOS_ADMIN = ['usuarios.admin', ...IDS_BASE]

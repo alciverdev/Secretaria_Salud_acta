@@ -111,6 +111,12 @@ export function ensureDatosReady() {
       actual boolean NOT NULL DEFAULT false, creado timestamptz NOT NULL DEFAULT now())`)
     await db.query('CREATE UNIQUE INDEX IF NOT EXISTS app_supervisores_actual ON app_supervisores (contrato_id) WHERE actual')
     await db.query('CREATE INDEX IF NOT EXISTS app_contrato_pagos_contrato ON app_contrato_pagos (contrato_id, item)')
+    // NOVEDAD:primer-ingreso-cedula — enlaces de primer ingreso de un solo uso: solo se guarda el HASH (sha256) del enlace, con su vencimiento y su estado (solo se agrega)
+    await db.query(`CREATE TABLE IF NOT EXISTS app_activaciones (
+      id serial PRIMARY KEY, user_id int NOT NULL REFERENCES app_users(id), contrato_id int NOT NULL REFERENCES app_contratos(id), token_hash text NOT NULL UNIQUE,
+      correo text NOT NULL, estado text NOT NULL DEFAULT 'vigente', vence timestamptz NOT NULL, creado_por int REFERENCES app_users(id),
+      creado timestamptz NOT NULL DEFAULT now(), usado timestamptz)`)
+    await db.query('CREATE INDEX IF NOT EXISTS app_activaciones_user ON app_activaciones (user_id, id DESC)')
   })()
   return ready
 }
@@ -1105,4 +1111,163 @@ export async function guardarActaDeContrato({ contratoId, acta: a, cargadoPor })
   if (cuentaCompleta) u.acceso = 'completa'
   escribir(d)
   return { estado: 'creado', acta: actaInicio(filaActa), contrato: contrato(c), cuentaCompleta }
+}
+
+// ---------- NOVEDAD:primer-ingreso-cedula: enlaces de primer ingreso de un solo uso ----------
+// Solo se guarda el HASH del enlace. Estados: 'vigente' (se puede usar hasta que venza), 'usado' (ya se usó: nunca más) y 'reemplazado' (se mandó uno nuevo).
+const activacion = (r) =>
+  r && {
+    id: r.id,
+    userId: r.user_id,
+    contratoId: r.contrato_id,
+    correo: r.correo,
+    estado: r.estado,
+    vence: new Date(r.vence).toISOString(),
+    creadoPor: r.creado_por ?? null,
+    creado: new Date(r.creado).toISOString(),
+    usado: r.usado ? new Date(r.usado).toISOString() : null,
+  }
+
+/** Las fechas de la cuenta: el inicio más temprano y el fin más tardío de todos sus contratos con acta (null = sin esa fecha). Fechas AAAA-MM-DD. */
+export async function vigenciaDeCuenta(userId) {
+  const db = await pg()
+  if (db) {
+    const r = (await db.query('SELECT min(fecha_inicio) AS i, max(fecha_fin) AS f FROM app_contratos WHERE user_id = $1', [userId])).rows[0]
+    return { inicio: r?.i || null, fin: r?.f || null }
+  }
+  const cs = (leer().contratos ?? []).filter((c) => c.user_id === userId)
+  return { inicio: cs.map((c) => c.fecha_inicio).filter(Boolean).sort()[0] ?? null, fin: cs.map((c) => c.fecha_fin).filter(Boolean).sort().at(-1) ?? null }
+}
+
+/** El último enlace mandado a esa persona (el más reciente), sea cual sea su estado. */
+export async function ultimaActivacionDeUsuario(userId) {
+  const db = await pg()
+  if (db) return activacion((await db.query('SELECT * FROM app_activaciones WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [userId])).rows[0])
+  return activacion((leer().activaciones ?? []).filter((a) => a.user_id === userId).sort((a, b) => b.id - a.id)[0])
+}
+
+/** Solo mira (no cambia nada): el enlace con ese hash y la persona a la que es. null si no existe. */
+export async function consultarActivacion(tokenHash) {
+  const db = await pg()
+  const a = activacion(db ? (await db.query('SELECT * FROM app_activaciones WHERE token_hash = $1', [tokenHash])).rows[0] : (leer().activaciones ?? []).find((x) => x.token_hash === tokenHash))
+  if (!a) return null
+  return { activacion: a, usuario: await usuarioPorId(a.userId) }
+}
+
+/**
+ * Guarda un enlace nuevo para el contrato (todo junto: o queda todo o nada): los enlaces vigentes de esa persona pasan a «reemplazado», la cuenta pasa a
+ * 'invitada' y el correo queda en la ficha del contrato. Solo si la cuenta está 'completa' (tiene contrato y acta) o 'invitada' (reenvío).
+ * → { estado: 'creado', activacion, usuario } | { estado: 'sin-contrato' } | { estado: 'no-aplica', acceso }
+ */
+export async function crearActivacion({ contratoId, tokenHash, correo, vence, creadoPor }) {
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const c = (await cli.query('SELECT * FROM app_contratos WHERE id = $1 FOR UPDATE', [contratoId])).rows[0]
+      if (!c) {
+        await cli.query('ROLLBACK')
+        return { estado: 'sin-contrato' }
+      }
+      const u = (await cli.query('SELECT * FROM app_users WHERE id = $1 FOR UPDATE', [c.user_id])).rows[0]
+      if (!u || !['completa', 'invitada'].includes(u.acceso)) {
+        await cli.query('ROLLBACK')
+        return { estado: 'no-aplica', acceso: u?.acceso ?? null }
+      }
+      await cli.query("UPDATE app_activaciones SET estado = 'reemplazado' WHERE user_id = $1 AND estado = 'vigente'", [u.id])
+      const ins = (await cli.query('INSERT INTO app_activaciones (user_id, contrato_id, token_hash, correo, vence, creado_por) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *', [u.id, contratoId, tokenHash, correo, new Date(vence).toISOString(), creadoPor])).rows[0]
+      const nuevo = (await cli.query("UPDATE app_users SET acceso = 'invitada', actualizado = now() WHERE id = $1 RETURNING *", [u.id])).rows[0]
+      await cli.query('UPDATE app_contratos SET ficha = $2, actualizado = now() WHERE id = $1', [contratoId, JSON.stringify({ ...(c.ficha && typeof c.ficha === 'object' ? c.ficha : {}), correo })])
+      await cli.query('COMMIT')
+      return { estado: 'creado', activacion: activacion(ins), usuario: fila(nuevo) }
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  const c = (d.contratos ?? []).find((x) => x.id === contratoId)
+  if (!c) return { estado: 'sin-contrato' }
+  const u = d.users.find((x) => x.id === c.user_id)
+  if (!u || !['completa', 'invitada'].includes(u.acceso)) return { estado: 'no-aplica', acceso: u?.acceso ?? null }
+  d.activaciones = d.activaciones ?? []
+  for (const a of d.activaciones) if (a.user_id === u.id && a.estado === 'vigente') a.estado = 'reemplazado'
+  d.seq.activaciones = (d.seq.activaciones ?? 0) + 1
+  const ahora = new Date().toISOString()
+  const a = { id: d.seq.activaciones, user_id: u.id, contrato_id: contratoId, token_hash: tokenHash, correo, estado: 'vigente', vence: new Date(vence).toISOString(), creado_por: creadoPor ?? null, creado: ahora, usado: null }
+  d.activaciones.push(a)
+  u.acceso = 'invitada'
+  c.ficha = { ...(c.ficha ?? {}), correo }
+  c.actualizado = ahora
+  escribir(d)
+  return { estado: 'creado', activacion: activacion(a), usuario: fila(u) }
+}
+
+/**
+ * Gasta el enlace y activa la cuenta, todo junto y UNA sola vez (a prueba de doble envío y de carreras: en Postgres la persona y el enlace se bloquean
+ * en un orden fijo; con archivo, todo el cambio ocurre sin esperas). Respeta las fechas del acta (hoy = AAAA-MM-DD de Colombia): antes del inicio o
+ * después del fin NO se gasta el enlace y no se cambia nada. `identidad`/`identidadInfo` (opcionales) se aplican a la persona en el mismo paso.
+ * → { estado: 'ok', usuario } | { estado: 'invalido' } | { estado: 'antes', inicio } | { estado: 'despues', fin }
+ */
+export async function activarCuenta({ tokenHash, hash, correo, hoy, identidad, identidadInfo }) {
+  const fuera = (v) => (v.inicio && hoy < v.inicio ? { estado: 'antes', inicio: v.inicio } : v.fin && hoy > v.fin ? { estado: 'despues', fin: v.fin } : null)
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const previa = (await cli.query('SELECT user_id FROM app_activaciones WHERE token_hash = $1', [tokenHash])).rows[0]
+      if (!previa) {
+        await cli.query('ROLLBACK')
+        return { estado: 'invalido' }
+      }
+      const u = (await cli.query('SELECT * FROM app_users WHERE id = $1 FOR UPDATE', [previa.user_id])).rows[0]
+      const a = (await cli.query('SELECT * FROM app_activaciones WHERE token_hash = $1 FOR UPDATE', [tokenHash])).rows[0]
+      if (!u || !a || a.estado !== 'vigente' || new Date(a.vence).getTime() <= Date.now() || u.acceso !== 'invitada') {
+        await cli.query('ROLLBACK')
+        return { estado: 'invalido' }
+      }
+      const v = (await cli.query('SELECT min(fecha_inicio) AS i, max(fecha_fin) AS f FROM app_contratos WHERE user_id = $1', [u.id])).rows[0]
+      const no = fuera({ inicio: v?.i || null, fin: v?.f || null })
+      if (no) {
+        await cli.query('ROLLBACK')
+        return no
+      }
+      await cli.query("UPDATE app_activaciones SET estado = 'usado', usado = now() WHERE id = $1", [a.id])
+      const sets = ['hash = $2', 'email = $3', 'activo = true', "acceso = 'activa'", 'actualizado = now()']
+      const vals = [u.id, hash, correo]
+      if (identidad !== undefined) {
+        vals.push(identidad)
+        sets.push(`identidad = $${vals.length}`)
+      }
+      if (identidadInfo) {
+        vals.push(JSON.stringify(identidadInfo))
+        sets.push(`identidad_info = COALESCE(identidad_info, '{}'::jsonb) || $${vals.length}::jsonb`)
+      }
+      const nuevo = (await cli.query(`UPDATE app_users SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, vals)).rows[0]
+      await cli.query('COMMIT')
+      return { estado: 'ok', usuario: fila(nuevo) }
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  const a = (d.activaciones ?? []).find((x) => x.token_hash === tokenHash)
+  const u = a && d.users.find((x) => x.id === a.user_id)
+  if (!a || !u || a.estado !== 'vigente' || new Date(a.vence).getTime() <= Date.now() || u.acceso !== 'invitada') return { estado: 'invalido' }
+  const cs = (d.contratos ?? []).filter((c) => c.user_id === u.id)
+  const no = fuera({ inicio: cs.map((c) => c.fecha_inicio).filter(Boolean).sort()[0] ?? null, fin: cs.map((c) => c.fecha_fin).filter(Boolean).sort().at(-1) ?? null })
+  if (no) return no
+  Object.assign(a, { estado: 'usado', usado: new Date().toISOString() })
+  Object.assign(u, { hash, email: correo, activo: true, acceso: 'activa' })
+  if (identidad !== undefined) u.identidad = identidad
+  if (identidadInfo) u.identidad_info = { ...(u.identidad_info ?? {}), ...identidadInfo }
+  escribir(d)
+  return { estado: 'ok', usuario: fila(u) }
 }

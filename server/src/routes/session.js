@@ -8,6 +8,7 @@ import { requireNovedad } from '../guardNovedad.js'
 import { readContent } from '../store.js'
 import { novedadActiva } from '../novedadCache.js'
 import { clientIp, HttpError, rateLimit } from '../security.js'
+import { cuentaVencida, MENSAJE_VENCIDA } from '../activacion.js' // NOVEDAD:primer-ingreso-cedula
 
 // Entrar con usuario y contraseña, ver quién soy y cambiar mi contraseña. Existe solo con la novedad «Usuarios y contraseñas» aprobada.
 const router = Router()
@@ -60,6 +61,9 @@ router.post('/', rateLimit({ name: 'login', max: 10, windowSec: 900 }), h(async 
     throw new HttpError(401, 'Usuario o contraseña incorrectos.')
   }
   await borrarIntento(bloqueo)
+  // NOVEDAD:primer-ingreso-cedula: la cuenta activada por enlace cuyo contrato ya terminó queda desactivada (no se borra) y lo dice claro; sin la novedad no hace nada
+  const termino = await cuentaVencida(u)
+  if (termino) throw new HttpError(403, MENSAJE_VENCIDA(termino), { code: 'CONTRATO_TERMINADO' })
   if (!u.activo) throw new HttpError(403, 'Este usuario está desactivado. Habla con el administrador.')
   // la entrada /admin es solo para el administrador (se revisa después de la contraseña, para no revelar quién es administrador)
   if (req.body?.admin === true && u.rol !== 'admin' && novedadAprobada(await readContent(), 'admin-entrada-propia')) throw new HttpError(403, 'Esta entrada es solo para el administrador. Entra desde la dirección normal de la app.', { code: 'NOT_ADMIN' })

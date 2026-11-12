@@ -25,6 +25,7 @@ import ValidarIdentidad from './pages/ValidarIdentidad.tsx'
 import Visitas from './pages/Visitas.tsx'
 import Historial from './pages/Historial.tsx'
 import Contratos from './pages/Contratos.tsx' // NOVEDAD:contratos-carga
+import PrimerIngreso from './pages/PrimerIngreso.tsx' // NOVEDAD:primer-ingreso-cedula
 
 interface Seccion extends ItemEscudo {
   modulo: string
@@ -167,6 +168,8 @@ export default function App() {
   const legal = PAGINAS_LEGALES.find((p) => p.ruta === ruta && novedadAprobada(content, p.novedad))
   if (legal) return <PaginaLegal ruta={legal.ruta} />
   if (ruta === '/baja' && novedadAprobada(content, 'correo-acepta-baja')) return <Baja />
+  // NOVEDAD:primer-ingreso-cedula: la página del enlace de primer ingreso es pública (sin sesión) y solo existe con la novedad aprobada; sin ella, la ruta no existe
+  if (ruta === '/primer-ingreso' && novedadAprobada(content, 'primer-ingreso-cedula')) return <PrimerIngreso />
 
   // Con «Usuarios y contraseñas» aprobada en el Centro, nada se ve sin entrar.
   if (conAcceso && cargando) return <main className="grid min-h-dvh place-items-center text-slate-500">Cargando…</main>

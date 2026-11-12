@@ -26,7 +26,7 @@ export const ACCESO: Record<string, { modulo: string; visible?: (c: Content, u: 
   '/permisos': { modulo: 'permisos', visible: (c, u) => novedadAprobada(c, 'permisos-modulo') && gestionaCon(c, u, 'permisos.componente') },
   '/historial': { modulo: 'historial', visible: (c, u) => novedadAprobada(c, 'historial') && gestionaCon(c, u, 'historial.componente') },
   // NOVEDAD:contratos-carga
-  '/contratos': { modulo: 'contratos', visible: (c, u) => novedadAprobada(c, 'contratos-carga') && (puede(u, 'usuarios.admin') || puede(u, 'contratos.ver') || puede(u, 'contratos.cargar') || puede(u, 'contratos.actas')) }, // NOVEDAD:contratos-actas-inicio: quien solo carga actas también entra (el permiso solo existe con su novedad)
+  '/contratos': { modulo: 'contratos', visible: (c, u) => novedadAprobada(c, 'contratos-carga') && (puede(u, 'usuarios.admin') || puede(u, 'contratos.ver') || puede(u, 'contratos.cargar') || puede(u, 'contratos.actas') || puede(u, 'contratos.activar')) }, // NOVEDAD:primer-ingreso-cedula: quien solo manda enlaces también entra; NOVEDAD:contratos-actas-inicio: quien solo carga actas también entra (el permiso solo existe con su novedad)
   '/ajustes': { modulo: 'ajustes' },
 }
 

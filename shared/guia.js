@@ -112,6 +112,23 @@ export const GUIA = [
       { objetivo: 'historial-paginas', novedad: 'historial-paginado', titulo: 'Pasa de página', texto: 'Usa «Anterior» y «Siguiente» para ver los movimientos de 10 en 10.', fijo: true },
     ],
   },
+  // NOVEDAD:guia-contratos — el módulo «Contratos» solo existe con sus novedades (cada paso lleva su novedad y su permiso; la ruta ya exige contratos-carga): sin ellas la guía queda como antes
+  {
+    modulo: 'contratos',
+    ruta: '/contratos',
+    titulo: 'Contratos',
+    pasos: [
+      { fijo: true, novedad: 'contratos-carga', objetivo: 'contratos-lista', titulo: 'Contratos cargados', texto: 'Cada fila es un contrato: tócala para abrir su ficha.' },
+      { fijo: true, novedad: 'contratos-carga', perm: ['usuarios.admin', 'contratos.cargar'], objetivo: 'contratos-cargar', titulo: 'Cargar contratos', texto: 'Toca aquí para subir los PDF de los contratos iniciales.' },
+      { ruta: '/contratos/cargar', fijo: true, novedad: 'contratos-carga', perm: ['usuarios.admin', 'contratos.cargar'], objetivo: 'contratos-origen', titulo: 'Carpeta, ZIP o PDF', texto: 'Elige hasta 30 PDF por tanda; si son más, cárgalos en tandas.' },
+      { fijo: true, novedad: 'contratos-actas-inicio', perm: ['usuarios.admin', 'contratos.actas'], objetivo: 'cargar-actas', titulo: 'Cargar actas', texto: 'Toca aquí para subir las actas de inicio de contratos ya cargados.' },
+      { ruta: '/contratos/actas', fijo: true, novedad: 'contratos-actas-inicio', perm: ['usuarios.admin', 'contratos.actas'], objetivo: 'actas-origen', titulo: 'Carpeta con las actas', texto: 'Toca «Carpeta» para elegir hasta 30 actas; también hay ZIP y PDF sueltos.' },
+      { ruta: '/contratos/actas', novedad: 'contratos-actas-inicio', perm: ['usuarios.admin', 'contratos.actas'], objetivo: 'actas-vista-previa', titulo: 'Vista previa', texto: 'Cada acta sale con sus datos y advertencias: corrige lo marcado «Error».', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Acta SSD-0000 · contrato 000123', secundario: '2 por revisar · cronograma de 6 pagos', marca: 'Revisar' }] } },
+      { fijo: true, novedad: 'primer-ingreso-cedula', perm: ['usuarios.admin', 'contratos.activar'], objetivo: 'activar-lote', titulo: 'Enviar a varias personas', texto: 'Manda el enlace a quienes ya tienen contrato y acta (hasta 30).' },
+      { llevaA: 'contrato-activable', objetivoActa: 'activar-correo', novedad: 'primer-ingreso-cedula', perm: ['usuarios.admin', 'contratos.activar'], objetivo: 'activar-correo', titulo: 'Correo de la persona', texto: 'En la ficha del contrato confirma o escribe el correo de la persona.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Correo de la persona: persona@ejemplo.com', secundario: 'Se confirma o se corrige antes de enviar' }] } },
+      { llevaA: 'contrato-activable', objetivoActa: 'activar-enviar', novedad: 'primer-ingreso-cedula', perm: ['usuarios.admin', 'contratos.activar'], objetivo: 'activar-enviar', titulo: 'Enviar el enlace', texto: 'Toca «Enviar enlace de primer ingreso»: sirve una vez y vence en 7 días.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una cuenta real', filas: [{ principal: 'Contrato 000123 · Persona de Ejemplo', secundario: 'Cuenta: Enlace enviado · vence en 7 días', marca: 'Enviado' }] } },
+    ],
+  },
   {
     modulo: 'ajustes',
     ruta: '/ajustes',

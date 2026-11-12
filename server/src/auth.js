@@ -7,6 +7,7 @@ import { readContent, writeContent } from './store.js'
 import { verIntento } from './intentos.js'
 import { contenidoCorto, novedadActiva } from './novedadCache.js'
 import { claveFuerteActiva, motivoClaveDebil } from './politicaClave.js'
+import { cuentaVencida } from './activacion.js' // NOVEDAD:primer-ingreso-cedula
 
 // Contraseñas (scrypt, con sal) y sesiones firmadas con JWT_SECRET. La sesión dura 30 días y deja de servir si la persona cambia de contraseña
 // o el administrador la desactiva.
@@ -94,6 +95,7 @@ async function usuarioDelToken(token) {
   const u = await usuarioPorId(p.sub)
   if (!u || !u.activo || huella(u.hash) !== p.st) return null
   if (await estaRevocado(token)) return null // NOVEDAD:sesion-cierre-real
+  if (await cuentaVencida(u)) return null // NOVEDAD:primer-ingreso-cedula: pasada la fecha de fin del acta, la cuenta se desactiva (no se borra) y la sesión deja de servir
   return u
 }
 

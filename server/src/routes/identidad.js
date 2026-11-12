@@ -34,7 +34,8 @@ const b64 = (v, max, que) => {
 }
 const huella = (v) => (Array.isArray(v) && v.length === 128 && v.every((n) => Number.isFinite(n) && Math.abs(n) < 10) ? v.map(Number) : null)
 
-async function mandarEnlace(req, u, email) {
+// NOVEDAD:primer-ingreso-cedula: se exporta para reutilizar el correo de confirmación (sin duplicarlo) cuando la persona cambia su correo al activar su cuenta
+export async function mandarEnlace(req, u, email) {
   const token = crypto.randomBytes(32).toString('base64url')
   const info = { ...u.identidadInfo, correoToken: sha(token), correoVence: Date.now() + 48 * 3600 * 1000 }
   await actualizarUsuario(u.id, { identidadInfo: info })

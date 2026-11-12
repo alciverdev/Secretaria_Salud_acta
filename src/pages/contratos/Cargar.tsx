@@ -128,7 +128,7 @@ function Tarjeta({ it, comps, bloqueada, cambiar, cambiarComp, incluir, quitarEs
 
 /** Diálogo propio para confirmar el guardado (no usa los avisos del navegador). */
 // NOVEDAD:contratos-actas-inicio — la pantalla de actas usa este mismo diálogo con su propio texto (sin `texto`, sale el de siempre)
-export function ConfirmarGuardar({ n, alSeguir, alCancelar, devolverFoco, singular = 'contrato', plural = 'contratos', texto }: { n: number; alSeguir: () => void; alCancelar: () => void; devolverFoco: React.RefObject<HTMLButtonElement | null>; singular?: string; plural?: string; texto?: string }) {
+export function ConfirmarGuardar({ n, alSeguir, alCancelar, devolverFoco, singular = 'contrato', plural = 'contratos', texto, verbo = 'Guardar', boton = 'Sí, guardar' }: { n: number; alSeguir: () => void; alCancelar: () => void; devolverFoco: React.RefObject<HTMLButtonElement | null>; singular?: string; plural?: string; texto?: string; verbo?: string; boton?: string }) { // NOVEDAD:primer-ingreso-cedula: verbo y boton opcionales
   const ref = useRef<HTMLButtonElement>(null)
   const dialogo = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -156,11 +156,11 @@ export function ConfirmarGuardar({ n, alSeguir, alCancelar, devolverFoco, singul
   return (
     <div ref={dialogo} onKeyDown={atrapar} role="dialog" aria-modal="true" aria-labelledby="cg-t" aria-describedby="cg-d" className="fixed inset-0 z-[1300] grid place-items-center bg-black/50 p-4">
       <div className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
-        <h3 id="cg-t" className="text-lg font-bold">¿Guardar {n} {n === 1 ? singular : plural}?</h3>
+        <h3 id="cg-t" className="text-lg font-bold">¿{verbo} {n} {n === 1 ? singular : plural}?</h3>
         <p id="cg-d" className="text-sm text-slate-700">{texto ?? 'Se creará la ficha de cada contrato y la cuenta pendiente de cada persona (usuario = su cédula, sin ingreso hasta que se active). Los datos que corregiste son los que se guardan.'}</p>
         <div className="grid grid-cols-2 gap-2">
           <button ref={ref} type="button" onClick={alCancelar} className="min-h-12 rounded-xl border border-slate-300 font-medium">Revisar otra vez</button>
-          <button type="button" onClick={alSeguir} className="min-h-12 rounded-xl bg-sky-700 font-bold text-white">Sí, guardar</button>
+          <button type="button" onClick={alSeguir} className="min-h-12 rounded-xl bg-sky-700 font-bold text-white">{boton}</button>
         </div>
       </div>
     </div>

@@ -970,6 +970,21 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'primer-ingreso-cedula',
+    modulo: 'Usuarios',
+    titulo: 'Activación de cuentas por un enlace de un solo uso que se manda al correo cuando el contrato ya tiene su acta',
+    corto: 'Enlace de un solo uso para activar cuentas',
+    desc: 'Quien tiene el permiso «Enviar el enlace de primer ingreso» (el administrador general lo tiene siempre; el de componente solo si se lo dan y solo en su componente) confirma o escribe el correo de la persona contratista en la ficha de su contrato y toca «Enviar enlace de primer ingreso» (en la lista también puede mandarlo a varias a la vez, hasta 30). El correo sale SOLO si el contrato ya tiene su acta de inicio (cuenta «completa»), sin la cédula en el asunto. El enlace sirve una sola vez, vence a los 7 días y, si se vuelve a mandar, el anterior deja de servir; la cuenta pasa a «Enlace enviado». La persona lo abre sin haber entrado antes, escribe su contraseña nueva (la cédula nunca es la contraseña), confirma o cambia su correo y queda con la cuenta activa: entra y sigue con la validación de identidad de siempre. Si el acta dice que el contrato aún no empieza o ya terminó, no entra y se le explica; al pasar la fecha de fin la cuenta se desactiva (no se borra). Sin correo configurado se avisa claro y solo el administrador general puede copiar el enlace, una vez. En el Historial solo queda «Envió el enlace de primer ingreso del contrato N» y «Activó su cuenta», sin cédulas, correos ni enlaces. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-actas-inicio'],
+    perm: ['usuarios.admin', 'contratos.activar'],
+    // NOVEDAD:primer-ingreso-cedula: la guía solo sale a quien manda enlaces (o al administrador general); el primer paso señala el botón real de la lista y los otros dos, que viven dentro de la ficha de un contrato real, muestran su ejemplo rotulado
+    pasos: [
+      { ruta: '/contratos', objetivo: 'activar-lote', titulo: 'Enviar a varias personas', texto: 'Toca aquí para mandar el enlace a las personas que ya tienen contrato y acta (hasta 30 por vez).' },
+      { ruta: '/contratos', llevaA: 'contrato-activable', objetivoActa: 'activar-correo', objetivo: 'activar-correo', titulo: 'Correo de la persona', texto: 'En la ficha de cada contrato confirma o escribe el correo de la persona: ahí le llega el enlace.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Correo de la persona: persona@ejemplo.com', secundario: 'Se confirma o se corrige antes de enviar' }] } },
+      { ruta: '/contratos', llevaA: 'contrato-activable', objetivoActa: 'activar-enviar', objetivo: 'activar-enviar', titulo: 'Enviar el enlace', texto: 'Toca «Enviar enlace de primer ingreso»: sirve una sola vez, vence a los 7 días y la cuenta queda como «Enlace enviado».', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una cuenta real', filas: [{ principal: 'Contrato 000123 · Persona de Ejemplo', secundario: 'Cuenta: Enlace enviado · vence en 7 días', marca: 'Enviado' }] } },
+    ],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

@@ -1,9 +1,13 @@
 import crypto from 'node:crypto'
 import { Router } from 'express'
 import { analizarActa, analizarContrato, MAX_FILAS, MAX_FILAS_ACTAS, MAX_TEXTO, resolverComponente, validarActa, validarFicha, verificarActa } from '../../../shared/contratos/index.js'
+import { CORREO_OK } from '../../../shared/identidad.js'
 import { hashClave, requireAuth, requireIdentidad } from '../auth.js'
-import { actaDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearContratoConCuenta, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, usuarioPorId, usuarioPorNombre } from '../datos.js'
-import { alcanceContratos, contratosActasActivo } from '../gestion.js'
+import { DIAS_ENLACE, correoListo, fechaLarga, hoyColombia, nuevoToken, sha } from '../activacion.js' // NOVEDAD:primer-ingreso-cedula
+import { enviarCorreo } from '../correo.js'
+import { sumarIntento } from '../intentos.js'
+import { actaDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearActivacion, crearContratoConCuenta, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, ultimaActivacionDeUsuario, usuarioPorId, usuarioPorNombre, vigenciaDeCuenta } from '../datos.js'
+import { alcanceContratos, contratosActasActivo, primerIngresoActivo } from '../gestion.js'
 import { requireNovedad } from '../guardNovedad.js'
 import { clientIp, HttpError, rateLimit } from '../security.js'
 
@@ -16,6 +20,8 @@ const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
 // NOVEDAD:contratos-actas-inicio — todo lo de /actas responde 403 NOVELTY_PENDING sin su novedad (antes de pedir sesión y sin tocar nada)
 router.use('/actas', requireNovedad('contratos-actas-inicio'))
+// NOVEDAD:primer-ingreso-cedula — lo del enlace de primer ingreso (/activacion y /:id/activacion) responde 403 NOVELTY_PENDING sin su novedad, antes de pedir sesión y sin tocar nada
+router.use((req, res, next) => (/^\/(activacion(\/|$)|\d+\/activacion\/?$)/.test(req.path) ? requireNovedad('primer-ingreso-cedula')(req, res, next) : next()))
 router.use(requireNovedad('contratos-carga'), requireAuth, requireIdentidad)
 
 /** Exige el permiso (el general o quien lo tiene) y deja su alcance en req.alcance. */
@@ -36,7 +42,10 @@ function puedeVer(user, c) {
   if (ver?.todo) return true
   if (ver && puedeEn(ver, c.componenteId)) return true
   const cargar = alcanceContratos(user, 'contratos.cargar')
-  return Boolean(cargar && c.cargadoPor === user.id && puedeEn(cargar, c.componenteId))
+  if (cargar && c.cargadoPor === user.id && puedeEn(cargar, c.componenteId)) return true
+  // NOVEDAD:primer-ingreso-cedula: quien manda enlaces ve los contratos de su componente (el permiso solo existe con la novedad)
+  const activar = alcanceContratos(user, 'contratos.activar')
+  return Boolean(activar && puedeEn(activar, c.componenteId))
 }
 
 // ---------- analizar: uno por petición; NO escribe nada ----------
@@ -199,6 +208,91 @@ router.post('/actas/guardar', rateLimit({ name: 'acta-guardar', max: 60, windowS
   res.json({ resultados })
 }))
 
+const MAX_LOTE_ACTIVACION = 30
+
+// ---------- NOVEDAD:primer-ingreso-cedula: el enlace de primer ingreso ----------
+// Quien tiene «contratos.activar» (o el administrador general) confirma el correo de la persona y le manda un enlace de UN SOLO USO, solo cuando su
+// cuenta está «completa» (contrato Y acta). El enlace se guarda como hash (nunca en claro) y vence a los 7 días; reenviar invalida el anterior.
+// Sin correo configurado se dice claro; solo el administrador general puede copiar el enlace (una vez, en esa respuesta). En el Historial solo queda
+// «Envió el enlace de primer ingreso del contrato N» (nunca la cédula, el correo ni el enlace).
+const exigirActivar = exigir('contratos.activar')
+const baseApp = (req) => process.env.APP_URL?.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
+const MSJ_SIN_ACTA = 'Este contrato todavía no tiene su acta de inicio: cárgala primero y después manda el enlace.'
+const MSJ_NO_MAIL = 'El correo de la app no está configurado. Avísale al proveedor.'
+
+/** Manda (o reenvía) el enlace de un contrato. → { estado: 'enviado' | 'sin-envio' | 'sin-correo' | 'no-aplica' | 'error', motivo?, code?, enlace?, vence? } */
+async function enviarEnlace(req, c, correoPedido, { general = false, soloCompletas = false } = {}) {
+  const cuenta = await usuarioPorId(c.userId)
+  if (!cuenta || cuenta.rol !== 'usuario') return { estado: 'no-aplica', motivo: 'Esa cuenta no es de una persona contratista.' }
+  if (cuenta.acceso === 'activa') return { estado: 'no-aplica', motivo: 'Esta cuenta ya está activa.' }
+  if (cuenta.acceso === 'pendiente' || !(await actaDeContrato(c.id))) return { estado: 'no-aplica', motivo: MSJ_SIN_ACTA }
+  if (!['completa', 'invitada'].includes(cuenta.acceso) || (soloCompletas && cuenta.acceso !== 'completa')) return { estado: 'no-aplica', motivo: cuenta.acceso === 'invitada' ? 'Ya se le mandó el enlace: para reenviarlo abre la ficha del contrato.' : 'Esta cuenta no se activa con enlace.' }
+  const { fin } = await vigenciaDeCuenta(cuenta.id)
+  if (fin && hoyColombia() > fin) return { estado: 'no-aplica', motivo: `El contrato terminó el ${fechaLarga(fin)}: ya no se puede activar la cuenta.` }
+  const correo = String(correoPedido ?? c.ficha?.correo ?? '').trim().toLowerCase()
+  if (!correo) return { estado: 'sin-correo', motivo: 'Falta el correo de la persona: escríbelo en la ficha del contrato.' }
+  if (!CORREO_OK.test(correo) || correo.length > 254) return { estado: 'sin-correo', motivo: 'El correo no es válido: corrígelo en la ficha del contrato.' }
+  if ((await sumarIntento(`activacion-envio|${c.id}`, 3600)).cuenta > 5) return { estado: 'error', code: 'DEMASIADOS_ENVIOS', motivo: 'Ya se mandaron varios enlaces para este contrato en la última hora. Espera un rato.' }
+  const token = nuevoToken()
+  const enlace = `${baseApp(req)}/#/primer-ingreso?token=${token}`
+  let fallo = null
+  try {
+    await enviarCorreo({
+      para: correo,
+      asunto: 'Activa tu cuenta — Secretaría de Salud',
+      texto: `Hola, ${cuenta.nombre}.\n\nTu contrato con la Secretaría de Salud ya tiene su acta de inicio. Para activar tu cuenta y elegir tu contraseña, abre este enlace:\n\n${enlace}\n\nEl enlace sirve una sola vez y vence en ${DIAS_ENLACE} días. Si no lo esperabas, ignora este mensaje.`,
+    })
+  } catch (err) {
+    fallo = err
+  }
+  const motivoFallo = fallo && (fallo.code === 'NO_MAIL' ? MSJ_NO_MAIL : fallo.expose ? fallo.message : 'No se pudo enviar el correo. Inténtalo de nuevo más tarde.')
+  if (fallo && !general) return { estado: 'error', code: fallo.code === 'NO_MAIL' ? 'NO_MAIL' : 'CORREO_NO_ENVIADO', motivo: motivoFallo }
+  if (fallo) console.error('primer ingreso: correo', fallo?.message)
+  const r = await crearActivacion({ contratoId: c.id, tokenHash: sha(token), correo, vence: Date.now() + DIAS_ENLACE * 86400000, creadoPor: req.user.id })
+  if (r.estado !== 'creado') return { estado: 'no-aplica', motivo: 'El estado de la cuenta cambió: abre la ficha otra vez.' }
+  await agregarHistorial({ userId: req.user.id, nombre: req.user.nombre, rol: req.user.rol, componenteId: req.user.componenteId ?? null, objetivo: null, objetivoComponenteId: c.componenteId, modulo: 'Contratos', accion: `${fallo ? 'Generó' : 'Envió'} el enlace de primer ingreso del contrato ${c.numero}`, detalle: {}, metodo: 'POST', ruta: '/contratos/activacion', ip: clientIp(req).slice(0, 60) }).catch((err) => console.error('historial', err?.message))
+  if (fallo) return { estado: 'sin-envio', code: fallo.code === 'NO_MAIL' ? 'NO_MAIL' : 'CORREO_NO_ENVIADO', motivo: motivoFallo, enlace, vence: r.activacion.vence }
+  return { estado: 'enviado', vence: r.activacion.vence }
+}
+const comoError = (r) => new HttpError(r.code === 'NO_MAIL' ? 503 : r.code === 'DEMASIADOS_ENVIOS' ? 429 : r.estado === 'sin-correo' ? 400 : r.estado === 'no-aplica' ? 409 : 502, r.motivo, { code: r.code ?? (r.estado === 'sin-correo' ? 'SIN_CORREO' : 'NO_APLICA') })
+
+router.post('/activacion/lote', rateLimit({ name: 'activacion-lote', max: 20, windowSec: 3600 }), exigirActivar, h(async (req, res) => {
+  const ids = req.body?.ids
+  if (!Array.isArray(ids) || !ids.length) throw new HttpError(400, 'Elige al menos un contrato.')
+  if (ids.length > MAX_LOTE_ACTIVACION) throw new HttpError(400, `Se pueden mandar hasta ${MAX_LOTE_ACTIVACION} enlaces por envío.`)
+  if (ids.some((x) => !Number.isInteger(x) || x < 1)) throw new HttpError(400, 'Los contratos no vienen en el formato esperado.')
+  if (!(await correoListo())) throw new HttpError(503, MSJ_NO_MAIL, { code: 'NO_MAIL' })
+  const resultados = []
+  for (const id of [...new Set(ids)]) {
+    const c = await contratoPorId(id)
+    if (!c || !puedeEn(req.alcance, c.componenteId)) {
+      resultados.push({ contratoId: id, numeroContrato: '', estado: 'error', mensaje: NO_ENCONTRADO })
+      continue
+    }
+    try {
+      const r = await enviarEnlace(req, c, undefined, { soloCompletas: true })
+      resultados.push({ contratoId: id, numeroContrato: c.numero, estado: r.estado, mensaje: r.estado === 'enviado' ? 'Enlace enviado.' : r.motivo })
+    } catch (err) {
+      console.error('activacion', err?.message)
+      resultados.push({ contratoId: id, numeroContrato: c.numero, estado: 'error', mensaje: 'No se pudo mandar este enlace. Inténtalo de nuevo.' })
+    }
+  }
+  res.json({ resultados })
+}))
+
+router.post('/:id/activacion', rateLimit({ name: 'activacion-enviar', max: 60, windowSec: 3600 }), exigirActivar, h(async (req, res) => {
+  const id = Number(req.params.id)
+  const c = Number.isInteger(id) && id > 0 ? await contratoPorId(id) : null
+  if (!c || !puedeEn(req.alcance, c.componenteId)) throw new HttpError(404, NO_ENCONTRADO)
+  const pedido = req.body?.correo
+  if (pedido !== undefined && typeof pedido !== 'string') throw new HttpError(400, 'El correo no es válido.')
+  const r = await enviarEnlace(req, c, pedido, { general: req.alcance.todo })
+  if (r.estado === 'enviado') return res.json({ ok: true, enviado: true, cuenta: 'invitada', vence: r.vence, mensaje: 'Enlace enviado. Sirve una sola vez y vence en 7 días.' })
+  // sin correo configurado: solo el administrador general recibe el enlace para copiarlo (una vez, aquí; no se vuelve a mostrar)
+  if (r.estado === 'sin-envio') return res.json({ ok: true, enviado: false, cuenta: 'invitada', code: r.code, mensaje: `${r.motivo} Copia el enlace y mándaselo por otro medio: no se vuelve a mostrar.`, enlace: r.enlace, vence: r.vence })
+  throw comoError(r)
+}))
+
 // ---------- lista y ficha ----------
 const nombreComp = (comps, id) => comps.find((c) => c.id === id)?.nombre ?? null
 const estadoCuenta = (u) => u?.acceso ?? 'activa'
@@ -215,7 +309,9 @@ router.get('/', rateLimit({ name: 'contrato-lista', max: 300, windowSec: 900 }),
   }
   const cargar = alcanceContratos(req.user, 'contratos.cargar')
   const ver = alcanceContratos(req.user, 'contratos.ver')
-  res.json({ contratos, puedeCargar: Boolean(cargar), puedeVer: Boolean(ver), general: Boolean(cargar?.todo), componentes: cargar ? comps.filter((c) => c.activo && puedeEn(cargar, c.id)).map(sinComp) : [] })
+  // NOVEDAD:primer-ingreso-cedula: solo con la novedad aprobada y el permiso; sin ella la respuesta es idéntica a hoy
+  const activar = (await primerIngresoActivo(req)) && alcanceContratos(req.user, 'contratos.activar') ? { puedeActivar: true } : {}
+  res.json({ contratos, ...activar, puedeCargar: Boolean(cargar), puedeVer: Boolean(ver), general: Boolean(cargar?.todo), componentes: cargar ? comps.filter((c) => c.activo && puedeEn(cargar, c.id)).map(sinComp) : [] })
 }))
 
 router.get('/:id', rateLimit({ name: 'contrato-ficha', max: 300, windowSec: 900 }), h(async (req, res) => {
@@ -234,6 +330,12 @@ router.get('/:id', rateLimit({ name: 'contrato-ficha', max: 300, windowSec: 900 
       cronograma: pagos.map((p) => ({ item: p.item, fecha: p.fecha, descripcion: p.descripcion, desde: p.desde, hasta: p.hasta, valor: p.valor, origen: p.origen })),
       garantias: acta ? acta.garantias : [],
     })
+  }
+  // NOVEDAD:primer-ingreso-cedula: quien puede mandar el enlace ve el correo por confirmar y el estado del último enlace (nunca el enlace ni su hash)
+  const activar = (await primerIngresoActivo(req)) ? alcanceContratos(req.user, 'contratos.activar') : null
+  if (activar && puedeEn(activar, c.componenteId)) {
+    const ult = await ultimaActivacionDeUsuario(c.userId)
+    ficha.activacion = { puede: ['completa', 'invitada'].includes(cuenta?.acceso), correo: c.ficha?.correo ?? '', enviado: ult?.creado ?? null, vence: ult?.estado === 'vigente' ? ult.vence : null, estado: ult?.estado ?? null }
   }
   res.json({ contrato: ficha })
 }))

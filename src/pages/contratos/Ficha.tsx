@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../../lib/api.ts'
 import { CUENTA, pesos } from '../../lib/contratos/formato.ts'
 
@@ -7,7 +7,10 @@ type Ficha = Record<string, string | number | null | string[]>
 // NOVEDAD:contratos-actas-inicio — con la novedad la respuesta trae además fechas, supervisor, cronograma y garantías; sin ella la ficha queda idéntica
 interface Pago { item: number; fecha: string; descripcion: string; desde: string; hasta: string; valor: number }
 interface Garantia { aseguradora: string; numeroPoliza: string; amparo: string; valorAsegurado: number | null; vigenciaDesde: string; vigenciaHasta: string }
-interface Detalle { id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; garantias?: Garantia[] }
+interface Detalle { id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; activacion?: Activacion; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; garantias?: Garantia[] }
+// NOVEDAD:primer-ingreso-cedula — con la novedad, quien puede mandar el enlace de primer ingreso recibe esto; los demás no
+interface Activacion { puede: boolean; correo: string; enviado: string | null; vence: string | null; estado: string | null }
+const diaHora = (iso: string | null | undefined) => (iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleDateString('es-CO') : '—')
 const fecha = (f: string | null | undefined) => (f && /^\d{4}-\d{2}-\d{2}$/.test(f) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : '—')
 /** El valor asegurado viene en centavos. */
 const pesosCentavos = (c: number | null | undefined) => (typeof c === 'number' ? pesos(Math.round(c / 100)) : '—')
@@ -19,12 +22,80 @@ const GRUPOS: { titulo: string; campos: [string, string][] }[] = [
   { titulo: 'CDP y rubro', campos: [['cdpNumero', 'Número del CDP'], ['cdpFecha', 'Fecha del CDP'], ['rubro', 'Rubro'], ['concepto', 'Concepto'], ['formaPago', 'Forma de pago']] },
 ]
 
+/** NOVEDAD:primer-ingreso-cedula — confirmar el correo de la persona y mandarle el enlace de primer ingreso (un solo uso, 7 días). */
+function ActivarCuenta({ id, cuenta, act, alCambiar }: { id: number; cuenta: string; act: Activacion; alCambiar: () => void }) {
+  const [correo, setCorreo] = useState(act.correo)
+  const [enviando, setEnviando] = useState(false)
+  const [error, setError] = useState('')
+  const [aviso, setAviso] = useState('')
+  const [enlace, setEnlace] = useState('')
+  const [copiado, setCopiado] = useState(false)
+  const enviar = async (e: FormEvent) => {
+    e.preventDefault()
+    setEnviando(true)
+    setError('')
+    setAviso('')
+    setEnlace('')
+    setCopiado(false)
+    try {
+      const r = await api<{ enviado: boolean; mensaje: string; enlace?: string }>(`/contratos/${id}/activacion`, { method: 'POST', body: { correo: correo.trim() } })
+      setAviso(r.mensaje)
+      if (r.enlace) setEnlace(r.enlace)
+      alCambiar()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo mandar el enlace. Inténtalo de nuevo.')
+    } finally {
+      setEnviando(false)
+    }
+  }
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(enlace)
+      setCopiado(true)
+    } catch {
+      setError('No se pudo copiar: selecciona el enlace y cópialo a mano.')
+    }
+  }
+  return (
+    <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+      <h3 className="font-bold">Primer ingreso de la persona</h3>
+      {act.puede ? (
+        <form onSubmit={(e) => void enviar(e)} className="space-y-3">
+          <label className="block space-y-1">
+            <span className="text-sm text-slate-700">Correo de la persona (confirma o corrige antes de enviar)</span>
+            <input data-guia="activar-correo" type="email" inputMode="email" autoComplete="off" maxLength={254} required value={correo} onChange={(e) => setCorreo(e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3" />
+          </label>
+          <p className="text-sm text-slate-600">{cuenta === 'invitada' ? 'Ya se mandó un enlace. Si lo vuelves a mandar, el anterior deja de servir.' : 'El enlace sirve una sola vez y vence a los 7 días.'}</p>
+          <button data-guia="activar-enviar" disabled={enviando} className="min-h-[44px] min-w-[44px] rounded-xl bg-sky-700 px-4 font-semibold text-white disabled:opacity-60">{enviando ? 'Enviando…' : cuenta === 'invitada' ? 'Reenviar enlace de primer ingreso' : 'Enviar enlace de primer ingreso'}</button>
+        </form>
+      ) : (
+        <p className="text-sm text-slate-600">{cuenta === 'activa' ? 'La cuenta ya está activa.' : 'El enlace se podrá mandar cuando el contrato tenga su acta de inicio.'}</p>
+      )}
+      {act.enviado ? <p className="text-sm text-slate-700">Último enlace mandado el {diaHora(act.enviado)}{act.vence ? `; vence el ${diaHora(act.vence)}` : act.estado === 'usado' ? '; ya se usó' : '; ya no sirve'}.</p> : null}
+      <div aria-live="polite">
+        {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900">{error}</p> : null}
+        {aviso ? <p role="status" className="rounded-lg bg-green-50 p-3 text-green-900">{aviso}</p> : null}
+      </div>
+      {enlace ? (
+        <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
+          <label className="block space-y-1">
+            <span className="text-sm font-semibold">Enlace de un solo uso (solo se muestra ahora)</span>
+            <input readOnly value={enlace} onFocus={(e) => e.currentTarget.select()} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" />
+          </label>
+          <button type="button" onClick={() => void copiar()} className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-400 bg-white px-4 font-semibold">{copiado ? 'Copiado' : 'Copiar enlace'}</button>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
 export default function FichaContrato({ id }: { id: number }) {
   const [d, setD] = useState<Detalle | null>(null)
   const [error, setError] = useState('')
+  const cargar = useCallback(() => api<{ contrato: Detalle }>(`/contratos/${id}`).then((r) => setD(r.contrato)).catch((e) => setError(e instanceof ApiError ? e.message : 'No se pudo cargar la ficha.')), [id])
   useEffect(() => {
-    api<{ contrato: Detalle }>(`/contratos/${id}`).then((r) => setD(r.contrato)).catch((e) => setError(e instanceof ApiError ? e.message : 'No se pudo cargar la ficha.'))
-  }, [id])
+    void cargar()
+  }, [cargar])
   const f = d?.ficha ?? {}
   const meses = Number(f.plazoMeses) || 0
   const dias = Number(f.plazoDias) || 0
@@ -48,6 +119,7 @@ export default function FichaContrato({ id }: { id: number }) {
             {d.fechas ? <><div><dt className="text-slate-500">Inicio</dt><dd>{fecha(d.fechas.inicio)}</dd></div><div><dt className="text-slate-500">Fin</dt><dd>{fecha(d.fechas.fin)}</dd></div></> : null}
             {d.fechas ? <div><dt className="text-slate-500">Supervisor actual</dt><dd className="break-words">{d.supervisor?.nombre ?? 'Sin supervisor registrado'}</dd></div> : null}
           </dl>
+          {d.activacion ? <ActivarCuenta id={d.id} cuenta={d.cuenta} act={d.activacion} alCambiar={() => void cargar()} /> : null}
           {GRUPOS.map((g) => (
             <section key={g.titulo} className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
               <h3 className="font-bold">{g.titulo}</h3>

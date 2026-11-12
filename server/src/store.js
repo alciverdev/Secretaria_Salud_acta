@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { novedadAprobada } from '../../shared/control.js'
 import { fijarClaveFuerte } from './politicaClave.js'
-import { fijarContratos, fijarContratosActas, fijarPermisosAdminComponente } from '../../shared/visitas.js'
+import { fijarContratos, fijarContratosActas, fijarContratosActivar, fijarPermisosAdminComponente } from '../../shared/visitas.js'
 
 // Dónde vive el «contenido» de la app (la misma idea que brand_settings.content en JOYERIAS): un solo documento JSON con lo que el
 // desarrollador decide (devModules, devSettings, devNovedades, devService, devLimits…). El usuario de la app no puede editarlo.
@@ -54,6 +54,7 @@ export async function readContent() {
   fijarClaveFuerte(novedadAprobada(content, 'acceso-bloqueo-justo')) // NOVEDAD:acceso-bloqueo-justo: política de clave fuerte para claves nuevas
   fijarContratos(novedadAprobada(content, 'contratos-carga')) // NOVEDAD:contratos-carga: sin ella los permisos de contratos no existen en ningún rol
   fijarContratosActas(novedadAprobada(content, 'contratos-actas-inicio')) // NOVEDAD:contratos-actas-inicio: sin ella «contratos.actas» no existe en ningún rol
+  fijarContratosActivar(novedadAprobada(content, 'primer-ingreso-cedula')) // NOVEDAD:primer-ingreso-cedula: sin ella «contratos.activar» no existe en ningún rol
   return content
 }
 

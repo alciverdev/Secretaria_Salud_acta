@@ -20,6 +20,7 @@ import visitasRoutes from './routes/visitas.js'
 import papeleraRoutes from './routes/papelera.js'
 import historialRoutes from './routes/historial.js'
 import contratosRoutes from './routes/contratos.js'
+import primerIngresoRoutes from './routes/primerIngreso.js' // NOVEDAD:primer-ingreso-cedula
 import { novedadActiva } from './novedadCache.js'
 import { registrarMovimientos } from './historial.js'
 import { asegurarAdmin } from './auth.js'
@@ -72,6 +73,7 @@ app.use('/api/legal', legalRoutes)
 app.use('/api/mis-datos', misDatosRoutes)
 app.use('/api/visitas', visitasRoutes)
 app.use('/api/contratos', contratosRoutes) // NOVEDAD:contratos-carga
+app.use('/api/primer-ingreso', primerIngresoRoutes) // NOVEDAD:primer-ingreso-cedula: página pública del enlace de un solo uso (sin la novedad responde 403 antes de tocar nada)
 
 // Descarga directa de la app móvil (APK) por internet: archivos de la carpeta server/descargas (o DESCARGAS_DIR). Solo .apk/.aab con nombre simple.
 app.get('/descargas/:file', (req, res) => {
