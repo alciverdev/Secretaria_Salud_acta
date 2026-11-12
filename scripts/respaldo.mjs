@@ -1,7 +1,7 @@
 // Copia de seguridad diaria (la corre .github/workflows/respaldo.yml a las 10:00 p. m. de Colombia), FUERA de la app:
 //   1. pone la app en pausa con un aviso (si ya estaba en pausa por otra razón, la deja como estaba)
 //   2. abre dos «túneles» de un solo uso: un usuario con clave nueva en la base principal y otro en la base de respaldo (Neon)
-//   (pg_dump copia TODAS las tablas de la base, también las nuevas: app_contratos, la columna app_users.acceso y las que lleguen después; el conteo de filas las compara una por una)
+//   (pg_dump copia TODAS las tablas de la base, también las nuevas: app_contratos, la columna app_users.acceso, y (NOVEDAD:contratos-actas-inicio) app_contrato_actas, app_contrato_pagos, app_supervisores y las columnas nuevas de app_contratos, y las que lleguen después; el conteo de filas las compara una por una)
 //   3. copia todo a una rama nueva del respaldo con la fecha (respaldo-AAAA-MM-DD) y comprueba que las tablas quedaron iguales
 //   4. cierra los túneles (borra los dos usuarios temporales y apaga el cómputo de la rama) y reactiva la app
 //   5. deja solo los últimos 7 respaldos

@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { api, ApiError } from '../lib/api.ts'
+import { novedadAprobada } from '../../shared/control.js'
 import { pagina } from '../../shared/contratos/index.js'
 import { CUENTA, pesos } from '../lib/contratos/formato.ts'
+import { useControl } from '../lib/control.tsx'
 import { useRuta } from '../lib/ruta.ts'
 import { puede, useSesion } from '../lib/sesion.tsx'
+import Actas from './contratos/Actas.tsx'
 import Cargar from './contratos/Cargar.tsx'
 import Ficha from './contratos/Ficha.tsx'
 
@@ -16,6 +19,10 @@ interface Lista { contratos: Fila[]; puedeCargar: boolean; puedeVer: boolean }
 const POR_PAGINA = 10
 
 function ListaContratos() {
+  const { usuario } = useSesion()
+  const { content } = useControl()
+  // NOVEDAD:contratos-actas-inicio: el botón solo con la novedad aprobada y el permiso (el administrador general lo tiene al aprobarse)
+  const puedeActas = novedadAprobada(content, 'contratos-actas-inicio') && puede(usuario, 'contratos.actas')
   const [d, setD] = useState<Lista | null>(null)
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
@@ -30,7 +37,10 @@ function ListaContratos() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-bold sm:text-2xl">Contratos</h2>
-        {d?.puedeCargar ? <a data-guia="contratos-cargar" href="#/contratos/cargar" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl bg-sky-700 px-4 font-semibold text-white">Cargar contratos</a> : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {d?.puedeCargar ? <a data-guia="contratos-cargar" href="#/contratos/cargar" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl bg-sky-700 px-4 font-semibold text-white">Cargar contratos</a> : null}
+          {puedeActas ? <a data-guia="cargar-actas" href="#/contratos/actas" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl border border-sky-700 px-4 font-semibold text-sky-900">Cargar actas</a> : null}
+        </div>
       </div>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900">{error}</p> : null}
       <label className="relative block">
@@ -66,9 +76,12 @@ function ListaContratos() {
 export default function Contratos() {
   const ruta = useRuta()
   const { usuario } = useSesion()
+  const { content } = useControl()
   const resto = ruta.split('/')[2]
   // quien solo puede ver no abre la pantalla de carga (el servidor ya la bloquea): vuelve a la lista
   if (resto === 'cargar') return puede(usuario, 'contratos.cargar') || puede(usuario, 'usuarios.admin') ? <Cargar /> : <ListaContratos />
+  // NOVEDAD:contratos-actas-inicio: #/contratos/actas solo existe con la novedad aprobada y el permiso (el servidor lo vuelve a exigir)
+  if (resto === 'actas') return novedadAprobada(content, 'contratos-actas-inicio') && puede(usuario, 'contratos.actas') ? <Actas /> : <ListaContratos />
   const id = Number(resto)
   if (Number.isInteger(id) && id > 0) return <Ficha id={id} />
   return <ListaContratos />

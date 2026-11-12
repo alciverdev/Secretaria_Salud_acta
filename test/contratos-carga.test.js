@@ -328,7 +328,9 @@ test('la novedad está registrada: nueva, con su guía, «corto» de máximo 8 p
   for (const p of n.pasos) { assert.ok(p.titulo.split(/s+/).length <= 4); assert.ok(p.texto.split(/s+/).length <= 14) }
   assert.ok(n.corto.split(' ').length <= 8)
   assert.deepEqual(n.requiere, ['usuarios-acceso', 'admin-componente'])
-  assert.equal(NOVEDADES.indexOf(n) + 1, NOVEDADES.findIndex((x) => x.id === 'primera-apertura'))
+  // otras novedades nuevas (contratos-actas-inicio) se insertan entre ella y «primera-apertura»
+  assert.ok(NOVEDADES.indexOf(n) < NOVEDADES.findIndex((x) => x.id === 'primera-apertura'))
+  assert.ok(['contratos-actas-inicio', 'primera-apertura'].includes(NOVEDADES[NOVEDADES.indexOf(n) + 1].id))
   assert.equal(novedadAprobada({}, 'contratos-carga'), false)
   // los dos permisos individuales: solo se ofrecen con la novedad
   const { PERMISOS, permisosOfrecidos } = await import('../shared/visitas.js')

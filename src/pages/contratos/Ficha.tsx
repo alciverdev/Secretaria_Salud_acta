@@ -4,7 +4,13 @@ import { CUENTA, pesos } from '../../lib/contratos/formato.ts'
 
 // NOVEDAD:contratos-carga — ficha del contrato, solo lectura.
 type Ficha = Record<string, string | number | null | string[]>
-interface Detalle { id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha }
+// NOVEDAD:contratos-actas-inicio — con la novedad la respuesta trae además fechas, supervisor, cronograma y garantías; sin ella la ficha queda idéntica
+interface Pago { item: number; fecha: string; descripcion: string; desde: string; hasta: string; valor: number }
+interface Garantia { aseguradora: string; numeroPoliza: string; amparo: string; valorAsegurado: number | null; vigenciaDesde: string; vigenciaHasta: string }
+interface Detalle { id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; garantias?: Garantia[] }
+const fecha = (f: string | null | undefined) => (f && /^\d{4}-\d{2}-\d{2}$/.test(f) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : '—')
+/** El valor asegurado viene en centavos. */
+const pesosCentavos = (c: number | null | undefined) => (typeof c === 'number' ? pesos(Math.round(c / 100)) : '—')
 
 const GRUPOS: { titulo: string; campos: [string, string][] }[] = [
   { titulo: 'Contrato', campos: [['numeroContrato', 'Número del contrato'], ['numeroProceso', 'Número del proceso'], ['vigencia', 'Vigencia'], ['modalidad', 'Modalidad'], ['justificacion', 'Justificación'], ['tipo', 'Tipo'], ['entidad', 'Entidad'], ['nit', 'NIT']] },
@@ -39,6 +45,8 @@ export default function FichaContrato({ id }: { id: number }) {
             <div><dt className="text-slate-500">Valor total</dt><dd>{pesos(f.valorTotal as number | null)}</dd></div>
             <div><dt className="text-slate-500">Mensualidad</dt><dd>{pesos(f.mensualidad as number | null)}</dd></div>
             <div><dt className="text-slate-500">Cargado por</dt><dd>{d.cargadoPor ?? '—'}</dd></div>
+            {d.fechas ? <><div><dt className="text-slate-500">Inicio</dt><dd>{fecha(d.fechas.inicio)}</dd></div><div><dt className="text-slate-500">Fin</dt><dd>{fecha(d.fechas.fin)}</dd></div></> : null}
+            {d.fechas ? <div><dt className="text-slate-500">Supervisor actual</dt><dd className="break-words">{d.supervisor?.nombre ?? 'Sin supervisor registrado'}</dd></div> : null}
           </dl>
           {GRUPOS.map((g) => (
             <section key={g.titulo} className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
@@ -54,6 +62,36 @@ export default function FichaContrato({ id }: { id: number }) {
             <h3 className="font-bold">Obligaciones</h3>
             {obligaciones.length ? <ol className="list-decimal space-y-1 pl-5 text-sm">{obligaciones.map((o, i) => <li key={i} className="break-words">{o}</li>)}</ol> : <p className="text-sm text-slate-600">Sin obligaciones registradas.</p>}
           </section>
+          {d.cronograma ? (
+            <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+              <h3 className="font-bold">Cronograma de pagos</h3>
+              {d.cronograma.length ? (
+                <ul className="space-y-2">
+                  {d.cronograma.map((p) => (
+                    <li key={p.item} className="rounded-xl border border-slate-200 p-3 text-sm">
+                      <p className="font-semibold">Pago {p.item} · {pesos(p.valor)}</p>
+                      <p className="text-slate-600">Periodo {fecha(p.desde)} al {fecha(p.hasta)} · fecha de pago {fecha(p.fecha)}</p>
+                      {p.descripcion ? <p className="break-words text-slate-600">{p.descripcion}</p> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-sm text-slate-600">Todavía no hay acta de inicio cargada: el cronograma aparece con ella.</p>}
+            </section>
+          ) : null}
+          {d.garantias?.length ? (
+            <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+              <h3 className="font-bold">Garantías</h3>
+              <ul className="space-y-2">
+                {d.garantias.map((g, i) => (
+                  <li key={i} className="rounded-xl border border-slate-200 p-3 text-sm">
+                    <p className="font-semibold break-words">{g.aseguradora || 'Aseguradora sin nombre'} · póliza {g.numeroPoliza || '—'}</p>
+                    <p className="break-words text-slate-600">{g.amparo || 'Sin amparo'} · {pesosCentavos(g.valorAsegurado)}</p>
+                    <p className="text-slate-600">Vigente del {fecha(g.vigenciaDesde)} al {fecha(g.vigenciaHasta)}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </>
       ) : null}
     </div>

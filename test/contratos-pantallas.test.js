@@ -194,3 +194,80 @@ test('controles táctiles de contratos: nada de min-h-11 (mide 42 px); todo en m
     assert.match(t, /min-h-\[44px\]/, f)
   }
 })
+
+// ---------- NOVEDAD:contratos-actas-inicio (parte B): pantallas y guía ----------
+const leer = (f) => fs.readFileSync(f, 'utf8')
+
+test('actas de inicio: la novedad ya no es interna, requiere la carga, va a quien tiene el permiso y trae 3 pasos con data-guia que existen', async () => {
+  const { NOVEDADES } = await import('../shared/control.js')
+  const n = NOVEDADES.find((x) => x.id === 'contratos-actas-inicio')
+  assert.ok(n)
+  assert.ok(!n.interna)
+  assert.ok(n.requiere.includes('contratos-carga'))
+  assert.deepEqual(n.perm, ['usuarios.admin', 'contratos.actas'])
+  assert.ok(n.corto.split(/\s+/).length <= 8)
+  assert.equal(n.pasos.length, 3)
+  const fuente = ['src/pages/Contratos.tsx', 'src/pages/contratos/Actas.tsx'].map(leer).join('\n')
+  for (const p of n.pasos) assert.ok(fuente.includes(`data-guia="${p.objetivo}"`), `falta data-guia ${p.objetivo}`)
+  assert.deepEqual(n.pasos.map((p) => p.ruta), ['/contratos', '/contratos/actas', '/contratos/actas'])
+  assert.notEqual(n.pasos[1].objetivo, n.pasos[2].objetivo)
+  // la vista previa existe siempre (vacía y con ejemplo rotulado cuando no hay datos)
+  assert.match(leer('src/pages/contratos/Actas.tsx'), /<h3 data-guia="actas-vista-previa" data-vacio=/)
+  // la guía apunta a elementos chicos, nunca al bloque alto: el botón «Carpeta» y el encabezado
+  const t = leer('src/pages/contratos/Actas.tsx')
+  assert.match(t, /<button ref=\{botonCarpeta\} data-guia="actas-origen"/)
+  assert.doesNotMatch(t, /<(div|section)[^>]*data-guia="actas-(origen|vista-previa)"/)
+  assert.match(n.pasos[2].ejemplo.etiqueta, /ilustrativo/i)
+  assert.doesNotMatch(JSON.stringify(n.pasos), /\d{7,}/) // sin cédulas ni números reales
+})
+
+test('actas de inicio: el botón y la ruta solo con la novedad aprobada y el permiso; sin ellos la lista queda como hoy', () => {
+  const t = leer('src/pages/Contratos.tsx')
+  assert.match(t, /puedeActas = novedadAprobada\(content, 'contratos-actas-inicio'\) && puede\(usuario, 'contratos\.actas'\)/)
+  assert.match(t, /puedeActas \? <a data-guia="cargar-actas" href="#\/contratos\/actas"/)
+  assert.match(t, /resto === 'actas'\) return novedadAprobada\(content, 'contratos-actas-inicio'\) && puede\(usuario, 'contratos\.actas'\) \? <Actas \/> : <ListaContratos \/>/)
+  assert.match(leer('src/lib/acceso-rutas.ts'), /puede\(u, 'contratos\.actas'\)/)
+  assert.match(t, /NOVEDAD:contratos-actas-inicio/)
+})
+
+test('actas de inicio: la ficha muestra fechas, supervisor, cronograma y garantías solo si vienen en la respuesta', () => {
+  const t = leer('src/pages/contratos/Ficha.tsx')
+  assert.match(t, /d\.fechas \?/)
+  assert.match(t, /d\.cronograma \?/)
+  assert.match(t, /d\.garantias\?\.length/)
+  assert.match(t, /Supervisor actual/)
+  assert.match(leer('src/lib/contratos/formato.ts'), /completa: 'Cuenta completa: lista para activar'/)
+})
+
+test('actas de inicio: la pantalla guarda de 5 en 5, confirma con el diálogo propio, usa el lector común y respeta las reglas táctiles', () => {
+  const t = leer('src/pages/contratos/Actas.tsx')
+  assert.match(t, /particionar\(porGuardar, MAX_FILAS_ACTAS\)/)
+  assert.match(t, /\/contratos\/actas\/analizar/)
+  assert.match(t, /\/contratos\/actas\/guardar/)
+  assert.match(t, /entradasDe, textoDePdf/)
+  assert.match(t, /ConfirmarGuardar/)
+  assert.match(t, /aria-live="polite"/)
+  assert.match(t, /Empezar otra tanda/)
+  assert.match(t, /Quitar de la tanda/)
+  assert.match(t, /Carga primero el contrato/)
+  assert.match(t, /min-h-\[44px\]/)
+  assert.doesNotMatch(t, /min-h-11(?![\w[])/)
+  assert.doesNotMatch(t, /window\.(alert|confirm|prompt)|\b(alert|confirm|prompt)\(|console\./)
+  assert.match(t, /NOVEDAD:contratos-actas-inicio/)
+})
+
+test('actas de inicio: el permiso contratos.actas se ofrece con su texto y solo con su novedad', async () => {
+  const v = await import('../shared/visitas.js')
+  const lista = Object.values(v).find((x) => Array.isArray(x) && x.some((p) => p?.id === 'contratos.actas'))
+  const p = lista.find((x) => x.id === 'contratos.actas')
+  assert.equal(p.novedad, 'contratos-actas-inicio')
+  assert.match(p.label, /actas de inicio/)
+  assert.ok(p.desc.length > 20)
+})
+
+test('actas de inicio: una fila rechazada por el servidor se puede corregir y reintentar; las cargadas no', () => {
+  const t = leer('src/pages/contratos/Actas.tsx')
+  assert.match(t, /const editar = \(x: Item\) => \(x\.res\?\.estado === 'error' \? \{ res: undefined, incluir: true \} : \{\}\)/)
+  assert.equal((t.match(/\.\.\.editar\(x\)/g) ?? []).length, 4) // cambiarS, cambiarL, quitarEn, ponerEn
+  assert.match(t, /porGuardar = listos\.filter\(\(x\) => x\.incluir && !x\.res\)/) // creado/ya-existia siguen fuera
+})

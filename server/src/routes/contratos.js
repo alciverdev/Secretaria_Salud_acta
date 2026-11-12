@@ -1,9 +1,9 @@
 import crypto from 'node:crypto'
 import { Router } from 'express'
-import { analizarContrato, MAX_FILAS, MAX_TEXTO, resolverComponente, validarFicha } from '../../../shared/contratos/index.js'
+import { analizarActa, analizarContrato, MAX_FILAS, MAX_FILAS_ACTAS, MAX_TEXTO, resolverComponente, validarActa, validarFicha, verificarActa } from '../../../shared/contratos/index.js'
 import { hashClave, requireAuth, requireIdentidad } from '../auth.js'
-import { agregarHistorial, contratoPorId, contratoPorNumero, crearContratoConCuenta, listarComponentes, listarContratos, usuarioPorId, usuarioPorNombre } from '../datos.js'
-import { alcanceContratos } from '../gestion.js'
+import { actaDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearContratoConCuenta, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, usuarioPorId, usuarioPorNombre } from '../datos.js'
+import { alcanceContratos, contratosActasActivo } from '../gestion.js'
 import { requireNovedad } from '../guardNovedad.js'
 import { clientIp, HttpError, rateLimit } from '../security.js'
 
@@ -14,6 +14,8 @@ import { clientIp, HttpError, rateLimit } from '../security.js'
 // La persona siempre puede ver su PROPIA ficha. En el Historial solo queda «Cargó el contrato N» (nunca montos, cédulas ni datos de contacto).
 const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
+// NOVEDAD:contratos-actas-inicio — todo lo de /actas responde 403 NOVELTY_PENDING sin su novedad (antes de pedir sesión y sin tocar nada)
+router.use('/actas', requireNovedad('contratos-actas-inicio'))
 router.use(requireNovedad('contratos-carga'), requireAuth, requireIdentidad)
 
 /** Exige el permiso (el general o quien lo tiene) y deja su alcance en req.alcance. */
@@ -123,6 +125,80 @@ router.post('/guardar', rateLimit({ name: 'contrato-guardar', max: 60, windowSec
   res.json({ resultados })
 }))
 
+// ---------- NOVEDAD:contratos-actas-inicio: actas de inicio de contratos YA cargados ----------
+// Igual que la carga de contratos: el PDF nunca llega aquí (solo su TEXTO) y todo se vuelve a leer y a revisar en el servidor. Permiso individual
+// «contratos.actas», que se ejerce solo en el componente del contrato. En el Historial solo queda «Cargó el acta del contrato N».
+const paraActa = (c) => ({ numeroContrato: c.numero, numeroDocumento: c.ficha?.numeroDocumento ?? '', valorTotal: c.ficha?.valorTotal ?? null, mensualidad: c.ficha?.mensualidad ?? null, cdpNumero: c.ficha?.cdpNumero ?? '', plazoMeses: c.ficha?.plazoMeses, plazoDias: c.ficha?.plazoDias })
+const OTRO_COMPONENTE = 'Ese contrato es de otro componente: solo puedes cargar actas de contratos del tuyo.'
+const YA_TIENE_ACTA = 'Ese contrato ya tiene su acta de inicio.'
+
+router.post('/actas/analizar', rateLimit({ name: 'acta-analizar', max: 300, windowSec: 3600 }), exigir('contratos.actas'), h(async (req, res) => {
+  const texto = req.body?.texto
+  if (typeof texto !== 'string' || !texto.trim()) throw new HttpError(400, 'Falta el texto del acta.')
+  if (texto.length > MAX_TEXTO) throw new HttpError(413, 'El texto del acta es demasiado grande (máximo 200 KB).')
+  const r = analizarActa(texto)
+  const out = { ...r, advertencias: [...r.advertencias], contrato: null, yaCargada: false }
+  if (!r.ok) return res.json(out)
+  const c = r.campos
+  let cont = c.numeroContrato ? await contratoPorNumero(c.numeroContrato) : null
+  let fuera = false
+  if (cont && !puedeEn(req.alcance, cont.componenteId)) [cont, fuera] = [null, true]
+  const existente = cont ? await actaDeContrato(cont.id) : null
+  out.yaCargada = Boolean(existente && existente.numeroActa === c.numeroActa)
+  if (cont) out.contrato = { id: cont.id, numeroContrato: cont.numero, componenteId: cont.componenteId, componente: nombreComp(await listarComponentes(), cont.componenteId), nombreContratista: `${cont.ficha?.nombres ?? ''} ${cont.ficha?.apellidos ?? ''}`.trim(), tieneActa: Boolean(existente) }
+  let v = verificarActa(c, cont ? paraActa(cont) : null, { tieneActa: Boolean(existente), yaCargada: out.yaCargada })
+  if (fuera) v = [{ campo: 'numeroContrato', nivel: 'error', mensaje: OTRO_COMPONENTE }, ...v.filter((x) => !(x.campo === 'numeroContrato' && x.nivel === 'error'))]
+  out.advertencias.push(...v)
+  res.json(out)
+}))
+
+const MOTIVO_ACTA = 'No se pudo guardar esta acta. Inténtalo de nuevo.'
+async function guardarActa(req, fila, indice) {
+  const a = req.alcance
+  const base = { indice, numeroContrato: String(fila?.numeroContrato ?? '').replace(/\D+/g, '').slice(0, 30) }
+  const error = (motivo, errores = []) => ({ ...base, estado: 'error', motivo, errores })
+  try {
+    const v = validarActa(fila)
+    if (!v.ok) return error(v.errores[0].mensaje, v.errores)
+    const acta = v.acta
+    // el contrato: el que dice contratoId (o, sin él, el del número del acta); debe existir, ser el mismo número y ser del alcance de quien carga
+    const pedido = fila.contratoId === undefined || fila.contratoId === null || fila.contratoId === '' ? null : fila.contratoId
+    if (pedido !== null && !Number.isInteger(pedido)) return error('El contrato no es válido.', [{ campo: 'contratoId', mensaje: 'El contrato no es válido.' }])
+    const cont = pedido === null ? await contratoPorNumero(acta.numeroContrato) : await contratoPorId(pedido)
+    if (!cont) return error(`Carga primero el contrato ${acta.numeroContrato}.`, [{ campo: 'numeroContrato', mensaje: `Carga primero el contrato ${acta.numeroContrato}.` }])
+    if (cont.numero !== acta.numeroContrato) return error('El acta no es del contrato elegido (el número no coincide).', [{ campo: 'numeroContrato', mensaje: 'El número del contrato del acta no coincide con el contrato elegido.' }])
+    if (!puedeEn(a, cont.componenteId)) return error(OTRO_COMPONENTE, [{ campo: 'numeroContrato', mensaje: OTRO_COMPONENTE }])
+    const existente = await actaDeContrato(cont.id)
+    if (existente && existente.numeroActa === acta.numeroActa) return { ...base, estado: 'ya-existia', ...(puedeVer(req.user, cont) ? { contratoId: cont.id } : {}), mensaje: 'Esa acta ya estaba cargada; no se cambió nada.' }
+    if (existente) return error(YA_TIENE_ACTA, [{ campo: 'numeroActa', mensaje: YA_TIENE_ACTA }])
+    const problemas = verificarActa(acta, paraActa(cont), { tieneActa: false }).filter((x) => x.nivel === 'error')
+    if (problemas.length) return error(problemas[0].mensaje, problemas.map(({ campo, mensaje }) => ({ campo, mensaje })))
+    const r = await guardarActaDeContrato({ contratoId: cont.id, acta, cargadoPor: req.user.id })
+    if (r.estado === 'ya-existia') return { ...base, estado: 'ya-existia', ...(puedeVer(req.user, cont) ? { contratoId: cont.id } : {}), mensaje: 'Esa acta ya estaba cargada; no se cambió nada.' }
+    if (r.estado === 'conflicto') return error(r.motivo, [{ campo: 'numeroActa', mensaje: r.motivo }])
+    if (r.estado !== 'creado') return error(`Carga primero el contrato ${acta.numeroContrato}.`)
+    // Historial: solo «Cargó el acta del contrato N» (nunca montos, cédulas ni nombres)
+    await agregarHistorial({ userId: req.user.id, nombre: req.user.nombre, rol: req.user.rol, componenteId: req.user.componenteId ?? null, objetivo: null, objetivoComponenteId: cont.componenteId, modulo: 'Contratos', accion: `Cargó el acta del contrato ${cont.numero}`, detalle: {}, metodo: 'POST', ruta: '/contratos/actas/guardar', ip: clientIp(req).slice(0, 60) }).catch((err) => console.error('historial', err?.message))
+    const cuenta = await usuarioPorId(cont.userId)
+    return { ...base, estado: 'creado', ...(puedeVer(req.user, cont) ? { contratoId: cont.id } : {}), cuenta: estadoCuenta(cuenta), cuentaCompleta: r.cuentaCompleta, mensaje: 'Acta cargada: fechas, cronograma y supervisor guardados.' }
+  } catch (err) {
+    if (err?.expose) return error(err.message)
+    console.error('actas', err?.message)
+    return error(MOTIVO_ACTA)
+  }
+}
+
+router.post('/actas/guardar', rateLimit({ name: 'acta-guardar', max: 60, windowSec: 3600 }), exigir('contratos.actas'), h(async (req, res) => {
+  const filas = req.body?.filas
+  if (!Array.isArray(filas) || !filas.length) throw new HttpError(400, 'Envía al menos un acta.')
+  if (filas.length > MAX_FILAS_ACTAS) throw new HttpError(400, `Se pueden guardar hasta ${MAX_FILAS_ACTAS} actas por envío.`)
+  const resultados = []
+  for (const [i, fila] of filas.entries()) {
+    resultados.push(fila && typeof fila === 'object' && !Array.isArray(fila) ? await guardarActa(req, fila, i) : { indice: i, numeroContrato: '', estado: 'error', motivo: 'Los datos del acta no vienen en el formato esperado.', errores: [] })
+  }
+  res.json({ resultados })
+}))
+
 // ---------- lista y ficha ----------
 const nombreComp = (comps, id) => comps.find((c) => c.id === id)?.nombre ?? null
 const estadoCuenta = (u) => u?.acceso ?? 'activa'
@@ -147,7 +223,19 @@ router.get('/:id', rateLimit({ name: 'contrato-ficha', max: 300, windowSec: 900 
   const c = Number.isInteger(id) && id > 0 ? await contratoPorId(id) : null
   if (!c || !puedeVer(req.user, c)) throw new HttpError(404, NO_ENCONTRADO)
   const [comps, cuenta, quien] = [await listarComponentes(), await usuarioPorId(c.userId), await usuarioPorId(c.cargadoPor)]
-  res.json({ contrato: { id: c.id, numeroContrato: c.numero, componenteId: c.componenteId, componente: nombreComp(comps, c.componenteId), usuario: cuenta?.usuario ?? null, cuenta: estadoCuenta(cuenta), cargadoPor: quien?.nombre ?? null, creado: c.creado, actualizado: c.actualizado, ficha: { ...c.ficha, obligaciones: c.obligaciones }, propio: c.userId === req.user.id } })
+  const ficha = { id: c.id, numeroContrato: c.numero, componenteId: c.componenteId, componente: nombreComp(comps, c.componenteId), usuario: cuenta?.usuario ?? null, cuenta: estadoCuenta(cuenta), cargadoPor: quien?.nombre ?? null, creado: c.creado, actualizado: c.actualizado, ficha: { ...c.ficha, obligaciones: c.obligaciones }, propio: c.userId === req.user.id }
+  // NOVEDAD:contratos-actas-inicio: con ella la ficha trae las fechas, el acta (sin números de firma), el supervisor actual, el cronograma y las garantías; sin ella, idéntica a hoy
+  if (await contratosActasActivo(req)) {
+    const [acta, pagos, supervisores] = [await actaDeContrato(c.id), await pagosDeContrato(c.id), await supervisoresDeContrato(c.id)]
+    Object.assign(ficha, {
+      fechas: { suscripcion: c.fechaSuscripcion, inicio: c.fechaInicio, fin: c.fechaFin },
+      acta: acta ? { numeroActa: acta.numeroActa, formato: acta.datos.formato ?? '', numeroContratoSecop: acta.datos.numeroContratoSecop ?? '', modalidad: acta.datos.modalidad ?? '', tipoContratacion: acta.datos.tipoContratacion ?? '', numeroProceso: acta.datos.numeroProceso ?? '', anticipo: c.anticipo, formaPago: acta.datos.formaPago ?? '', cdp: acta.datos.cdp ?? null, rp: acta.datos.rp ?? null, rubro: acta.datos.rubro ?? '', concepto: acta.datos.concepto ?? '', totalCronograma: acta.datos.totalCronograma ?? null, impuestos: acta.impuestos, cargadoPor: (await usuarioPorId(acta.cargadoPor))?.nombre ?? null, creado: acta.creado } : null,
+      supervisor: ((s) => (s ? { nombre: s.nombre, desde: s.desde ?? null } : null))(supervisores.find((s) => s.actual)),
+      cronograma: pagos.map((p) => ({ item: p.item, fecha: p.fecha, descripcion: p.descripcion, desde: p.desde, hasta: p.hasta, valor: p.valor, origen: p.origen })),
+      garantias: acta ? acta.garantias : [],
+    })
+  }
+  res.json({ contrato: ficha })
 }))
 
 export default router

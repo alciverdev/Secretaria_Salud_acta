@@ -47,15 +47,24 @@ export const PERMISOS = [
   // NOVEDAD:contratos-carga — solo se ofrecen con la novedad aprobada; se ejercen dentro del componente de quien los tiene (el administrador general, en todos)
   { id: 'contratos.cargar', label: 'Cargar contratos de su componente', desc: 'Subir contratos iniciales en PDF para crear las cuentas de su gente, dentro de su componente.', novedad: 'contratos-carga' },
   { id: 'contratos.ver', label: 'Ver contratos y fichas de su componente', desc: 'Ver los contratos y las fichas (con sus valores) de las personas de su componente.', novedad: 'contratos-carga' },
+  // NOVEDAD:contratos-actas-inicio — INDIVIDUAL como los otros dos: solo con su novedad aprobada y solo dentro del componente de quien lo tiene
+  { id: 'contratos.actas', label: 'Cargar actas de inicio de su componente', desc: 'Subir las actas de inicio en PDF de los contratos ya cargados de su componente (completan fechas, cronograma de pagos y supervisor).', novedad: 'contratos-actas-inicio' },
 ]
 // NOVEDAD:contratos-carga — los permisos de contratos son INDIVIDUALES: no van en los de siempre del administrador de componente; solo el administrador
 // general los tiene implícitos, y solo con la novedad aprobada (la fija el servidor, como fijarPermisosAdminComponente). Sin ella no existen en ningún rol.
-export const PERMISOS_CONTRATOS = ['contratos.cargar', 'contratos.ver']
+export const PERMISOS_CONTRATOS = ['contratos.cargar', 'contratos.ver', 'contratos.actas']
 let contratosActivos = false
 export const fijarContratos = (v) => {
   contratosActivos = Boolean(v)
 }
+// NOVEDAD:contratos-actas-inicio — «contratos.actas» existe solo con su propia novedad (la fija el servidor igual que la de arriba)
+let actasActivas = false
+export const fijarContratosActas = (v) => {
+  actasActivas = Boolean(v)
+}
 const esContratos = (id) => PERMISOS_CONTRATOS.includes(id)
+const contratoVigente = (id) => (id === 'contratos.actas' ? contratosActivos && actasActivas : contratosActivos)
+const contratosVigentes = () => PERMISOS_CONTRATOS.filter(contratoVigente)
 const IDS_BASE = PERMISOS.map((p) => p.id).filter((id) => !esContratos(id))
 export const PERMISOS_ADMIN = ['usuarios.admin', ...IDS_BASE]
 /** «Administradores de componente»: lo crea el administrador general y controla a las personas de sus componentes (usuarios.componente). */
@@ -84,16 +93,16 @@ export const fijarPermisosAdminComponente = (v) => {
   permisosPropios = Boolean(v)
 }
 export const permisosDe = (u) => {
-  if (u?.rol === 'admin') return contratosActivos ? [...PERMISOS_ADMIN, ...PERMISOS_CONTRATOS] : PERMISOS_ADMIN
+  if (u?.rol === 'admin') return contratosActivos ? [...PERMISOS_ADMIN, ...contratosVigentes()] : PERMISOS_ADMIN
   if (esAdminComponente(u)) {
     const guardados = u.permisos ?? []
     // con la novedad y con permisos guardados por el administrador general: solo esos
-    if (permisosPropios && guardados.includes(MARCA_CONFIG)) return guardados.filter((p) => (PERMISOS.some((x) => x.id === p) && (!esContratos(p) || contratosActivos)) || PERMISOS_GESTION.some((x) => x.id === p))
+    if (permisosPropios && guardados.includes(MARCA_CONFIG)) return guardados.filter((p) => (PERMISOS.some((x) => x.id === p) && (!esContratos(p) || contratoVigente(p))) || PERMISOS_GESTION.some((x) => x.id === p))
     const todoGestion = permisosPropios ? PERMISOS_GESTION.map((p) => p.id).filter((p) => p !== PERMISO_LIDERES) : []
-    const asignados = contratosActivos ? PERMISOS_CONTRATOS.filter((p) => guardados.includes(p)) : [] // NOVEDAD:contratos-carga: solo los que se le asignaron
+    const asignados = contratosVigentes().filter((p) => guardados.includes(p)) // NOVEDAD:contratos-carga: solo los que se le asignaron
     return [...new Set([...PERMISOS_ADMIN_COMPONENTE, ...todoGestion, ...asignados, ...(guardados.includes(PERMISO_LIDERES) ? [PERMISO_LIDERES] : [])])]
   }
-  return (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p) && (!esContratos(p) || contratosActivos))
+  return (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p) && (!esContratos(p) || contratoVigente(p)))
 }
 export const tiene = (u, perm) => permisosDe(u).includes(perm)
 /** ¿Se ofrece este permiso? (sus novedades están aprobadas) */

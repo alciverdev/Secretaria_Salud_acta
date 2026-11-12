@@ -4,3 +4,6 @@ export { validarFicha, CAMPOS_TEXTO, MAX_FILAS } from './validar.js'
 export * from './normalizar.js'
 export { MAX_PDF_TANDA, particionar, quitar, puedeQuitar, reiniciar, pagina, avisosDeZip, mensajeDeAnalisis, editableDe, aFila, erroresDe, revisarTanda } from './lote.js'
 export { leerZip, nombreBase, esPdf, esDeSistema, esRutaPeligrosa, hayDescompresor, MAX_PDF_BYTES, MAX_ZIP_BYTES, MENSAJE_SIN_ZIP, MENSAJE_ZIP_GRANDE } from './zip.js'
+// NOVEDAD:contratos-actas-inicio — lector del acta de inicio (SIRCC II, Formato No. 1088), sus verificaciones y su validación en el servidor
+export { analizarActa, verificarActa, camposActaVacios, legibilidadActa, calcularFin, diasDePeriodo, dineroCentavos, fechaDMA, sumarDias, diasEntre, MENSAJE_NO_ES_ACTA, MAX_CRONOGRAMA, MAX_IMPUESTOS, MAX_GARANTIAS, MAX_SUPERVISORES } from './actas.js'
+export { validarActa, MAX_FILAS_ACTAS } from './validarActa.js'

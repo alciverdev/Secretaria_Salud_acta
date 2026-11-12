@@ -87,7 +87,7 @@ export function ensureDatosReady() {
       await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado timestamptz`)
       await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado_por int`)
     }
-    // NOVEDAD:contratos-carga — estado de acceso de la cuenta (null = como siempre; 'pendiente' = creada por un contrato, aún sin ingreso) y los contratos (solo se agrega)
+    // NOVEDAD:contratos-carga — estado de acceso de la cuenta, `acceso.estado` (null = como siempre; 'pendiente' = creada por un contrato, aún sin ingreso; 'completa' [NOVEDAD:contratos-actas-inicio] = tiene contrato Y acta de inicio: lista para activar, pero SIGUE inactiva y sin correo; activarla es la novedad posterior 'primer-ingreso-cedula') y los contratos (solo se agrega)
     await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS acceso text')
     await db.query(`CREATE TABLE IF NOT EXISTS app_contratos (
       id serial PRIMARY KEY, numero text NOT NULL UNIQUE, user_id int NOT NULL REFERENCES app_users(id), componente_id int REFERENCES app_componentes(id),
@@ -95,6 +95,22 @@ export function ensureDatosReady() {
       creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`)
     await db.query('CREATE INDEX IF NOT EXISTS app_contratos_user ON app_contratos (user_id)')
     await db.query('CREATE INDEX IF NOT EXISTS app_contratos_comp ON app_contratos (componente_id, id DESC)')
+    // NOVEDAD:contratos-actas-inicio — fechas del contrato (columnas nuevas) y las tablas del acta, el cronograma de pagos y el historial de supervisores (solo se agrega)
+    await db.query('ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS fecha_inicio text')
+    await db.query('ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS fecha_fin text')
+    await db.query('ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS fecha_suscripcion text')
+    await db.query('ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS anticipo bigint')
+    await db.query(`CREATE TABLE IF NOT EXISTS app_contrato_actas (
+      id serial PRIMARY KEY, contrato_id int NOT NULL UNIQUE REFERENCES app_contratos(id), numero_acta text NOT NULL UNIQUE, datos jsonb NOT NULL DEFAULT '{}',
+      impuestos jsonb NOT NULL DEFAULT '[]', garantias jsonb NOT NULL DEFAULT '[]', cargado_por int NOT NULL REFERENCES app_users(id), creado timestamptz NOT NULL DEFAULT now())`)
+    await db.query(`CREATE TABLE IF NOT EXISTS app_contrato_pagos (
+      id serial PRIMARY KEY, contrato_id int NOT NULL REFERENCES app_contratos(id), item int NOT NULL, fecha text NOT NULL DEFAULT '', desde text NOT NULL DEFAULT '', hasta text NOT NULL DEFAULT '',
+      valor bigint NOT NULL, descripcion text NOT NULL DEFAULT '', origen text NOT NULL DEFAULT 'acta', reparto jsonb NOT NULL DEFAULT '[]', creado timestamptz NOT NULL DEFAULT now(), UNIQUE (contrato_id, origen, item))`)
+    await db.query(`CREATE TABLE IF NOT EXISTS app_supervisores (
+      id serial PRIMARY KEY, contrato_id int NOT NULL REFERENCES app_contratos(id), nombre text NOT NULL, identificacion text NOT NULL DEFAULT '', desde text NOT NULL DEFAULT '', hasta text,
+      actual boolean NOT NULL DEFAULT false, creado timestamptz NOT NULL DEFAULT now())`)
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS app_supervisores_actual ON app_supervisores (contrato_id) WHERE actual')
+    await db.query('CREATE INDEX IF NOT EXISTS app_contrato_pagos_contrato ON app_contrato_pagos (contrato_id, item)')
   })()
   return ready
 }
@@ -905,6 +921,11 @@ const contrato = (r) =>
     obligaciones: Array.isArray(r.obligaciones) ? r.obligaciones.map(String) : [],
     creado: new Date(r.creado).toISOString(),
     actualizado: new Date(r.actualizado).toISOString(),
+    // NOVEDAD:contratos-actas-inicio: se llenan al cargar el acta
+    fechaInicio: r.fecha_inicio || null,
+    fechaFin: r.fecha_fin || null,
+    fechaSuscripcion: r.fecha_suscripcion || null,
+    anticipo: r.anticipo === null || r.anticipo === undefined ? null : Number(r.anticipo),
   }
 
 export async function listarContratos() {
@@ -981,4 +1002,107 @@ export async function crearContratoConCuenta({ numero, ficha, obligaciones, comp
   d.contratos.push(c)
   escribir(d)
   return { estado: 'creado', contrato: contrato(c), cuentaNueva, usuario: fila(u) }
+}
+
+// ---------- actas de inicio (NOVEDAD:contratos-actas-inicio) ----------
+const actaInicio = (r) =>
+  r && {
+    id: r.id,
+    contratoId: r.contrato_id,
+    numeroActa: r.numero_acta,
+    datos: r.datos && typeof r.datos === 'object' ? r.datos : {},
+    impuestos: Array.isArray(r.impuestos) ? r.impuestos : [],
+    garantias: Array.isArray(r.garantias) ? r.garantias : [],
+    cargadoPor: r.cargado_por,
+    creado: new Date(r.creado).toISOString(),
+  }
+const pagoContrato = (r) => ({ id: r.id, contratoId: r.contrato_id, item: r.item, fecha: r.fecha || '', desde: r.desde || '', hasta: r.hasta || '', valor: Number(r.valor), descripcion: r.descripcion || '', origen: r.origen || 'acta', reparto: Array.isArray(r.reparto) ? r.reparto : [] })
+const supervisorContrato = (r) => ({ id: r.id, contratoId: r.contrato_id, nombre: r.nombre, identificacion: r.identificacion || '', desde: r.desde || '', hasta: r.hasta ?? null, actual: r.actual === true })
+
+export async function actaDeContrato(contratoId) {
+  const db = await pg()
+  return actaInicio(db ? (await db.query('SELECT * FROM app_contrato_actas WHERE contrato_id = $1', [contratoId])).rows[0] : (leer().contrato_actas ?? []).find((a) => a.contrato_id === contratoId))
+}
+export async function pagosDeContrato(contratoId) {
+  const db = await pg()
+  const rows = db ? (await db.query('SELECT * FROM app_contrato_pagos WHERE contrato_id = $1 ORDER BY item, id', [contratoId])).rows : (leer().contrato_pagos ?? []).filter((p) => p.contrato_id === contratoId).sort((a, b) => a.item - b.item || a.id - b.id)
+  return rows.map(pagoContrato)
+}
+export async function supervisoresDeContrato(contratoId) {
+  const db = await pg()
+  const rows = db ? (await db.query('SELECT * FROM app_supervisores WHERE contrato_id = $1 ORDER BY actual DESC, id', [contratoId])).rows : (leer().supervisores ?? []).filter((s) => s.contrato_id === contratoId).sort((a, b) => Number(b.actual) - Number(a.actual) || a.id - b.id)
+  return rows.map(supervisorContrato)
+}
+
+/**
+ * Guarda el acta de inicio de un contrato YA cargado, todo junto (queda todo o nada): el acta, las fechas del contrato (inicio, fin, suscripción y
+ * anticipo), el cronograma de pagos (origen 'acta'), el supervisor (el primero queda como actual) y el estado de la cuenta, que pasa de 'pendiente'
+ * a 'completa' (tiene contrato y acta: lista para activar; sigue inactiva y sin correo). Idempotente: la misma acta del mismo contrato devuelve
+ * { estado: 'ya-existia' } sin tocar nada; otra acta para un contrato que ya tiene una (o la misma en otro contrato) devuelve { estado: 'conflicto', motivo }.
+ * Los envíos a la vez del mismo contrato se serializan (FOR UPDATE en Postgres) y la restricción UNIQUE cubre cualquier carrera.
+ */
+export async function guardarActaDeContrato({ contratoId, acta: a, cargadoPor }) {
+  const { impuestos, garantias, cronograma, supervisores, ...datos } = a
+  const decidir = (ya) => (ya.numeroActa === a.numeroActa ? { estado: 'ya-existia', acta: ya } : { estado: 'conflicto', motivo: 'Ese contrato ya tiene su acta de inicio.' })
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const c = (await cli.query('SELECT * FROM app_contratos WHERE id = $1 FOR UPDATE', [contratoId])).rows[0]
+      if (!c) {
+        await cli.query('ROLLBACK')
+        return { estado: 'sin-contrato' }
+      }
+      const ya = (await cli.query('SELECT * FROM app_contrato_actas WHERE contrato_id = $1', [contratoId])).rows[0]
+      if (ya) {
+        await cli.query('ROLLBACK')
+        return decidir(actaInicio(ya))
+      }
+      const otra = (await cli.query('SELECT contrato_id FROM app_contrato_actas WHERE numero_acta = $1', [a.numeroActa])).rows[0]
+      if (otra) {
+        await cli.query('ROLLBACK')
+        return { estado: 'conflicto', motivo: 'Esa acta ya está cargada en otro contrato.' }
+      }
+      const ins = (await cli.query('INSERT INTO app_contrato_actas (contrato_id, numero_acta, datos, impuestos, garantias, cargado_por) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *', [contratoId, a.numeroActa, JSON.stringify(datos), JSON.stringify(impuestos), JSON.stringify(garantias), cargadoPor])).rows[0]
+      const con = (await cli.query('UPDATE app_contratos SET fecha_inicio = $2, fecha_fin = $3, fecha_suscripcion = $4, anticipo = $5, actualizado = now() WHERE id = $1 RETURNING *', [contratoId, a.fechaInicio, a.fechaFin, a.fechaSuscripcion || null, a.anticipo])).rows[0]
+      for (const p of cronograma) await cli.query("INSERT INTO app_contrato_pagos (contrato_id, item, fecha, desde, hasta, valor, descripcion, origen, reparto) VALUES ($1, $2, $3, $4, $5, $6, $7, 'acta', '[]')", [contratoId, p.item, p.fecha, p.desde, p.hasta, p.valor, p.descripcion])
+      for (const [i, s] of supervisores.entries()) await cli.query('INSERT INTO app_supervisores (contrato_id, nombre, identificacion, desde, hasta, actual) VALUES ($1, $2, $3, $4, NULL, $5)', [contratoId, s.nombre, s.identificacion, s.fechaDesignacion, i === 0])
+      const u = (await cli.query("UPDATE app_users SET acceso = 'completa' WHERE id = $1 AND acceso = 'pendiente' RETURNING id", [c.user_id])).rows[0]
+      await cli.query('COMMIT')
+      return { estado: 'creado', acta: actaInicio(ins), contrato: contrato(con), cuentaCompleta: Boolean(u) }
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      // dos envíos a la vez: gana uno; el otro encuentra el acta ya cargada
+      if (err.code === '23505') {
+        const ya = await actaDeContrato(contratoId)
+        if (ya) return decidir(ya)
+        return { estado: 'conflicto', motivo: 'Esa acta ya está cargada en otro contrato.' }
+      }
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  const c = (d.contratos ?? []).find((x) => x.id === contratoId)
+  if (!c) return { estado: 'sin-contrato' }
+  d.contrato_actas = d.contrato_actas ?? []
+  const ya = d.contrato_actas.find((x) => x.contrato_id === contratoId)
+  if (ya) return decidir(actaInicio(ya))
+  if (d.contrato_actas.some((x) => x.numero_acta === a.numeroActa)) return { estado: 'conflicto', motivo: 'Esa acta ya está cargada en otro contrato.' }
+  d.seq.actas = (d.seq.actas ?? 0) + 1
+  const ahora = new Date().toISOString()
+  const filaActa = { id: d.seq.actas, contrato_id: contratoId, numero_acta: a.numeroActa, datos, impuestos, garantias, cargado_por: cargadoPor, creado: ahora }
+  d.contrato_actas.push(filaActa)
+  Object.assign(c, { fecha_inicio: a.fechaInicio, fecha_fin: a.fechaFin, fecha_suscripcion: a.fechaSuscripcion || null, anticipo: a.anticipo, actualizado: ahora })
+  d.contrato_pagos = d.contrato_pagos ?? []
+  for (const p of cronograma) d.contrato_pagos.push({ id: (d.seq.pagos = (d.seq.pagos ?? 0) + 1), contrato_id: contratoId, item: p.item, fecha: p.fecha, desde: p.desde, hasta: p.hasta, valor: p.valor, descripcion: p.descripcion, origen: 'acta', reparto: [], creado: ahora })
+  d.supervisores = d.supervisores ?? []
+  for (const [i, s] of supervisores.entries()) d.supervisores.push({ id: (d.seq.supervisores = (d.seq.supervisores ?? 0) + 1), contrato_id: contratoId, nombre: s.nombre, identificacion: s.identificacion, desde: s.fechaDesignacion, hasta: null, actual: i === 0, creado: ahora })
+  const u = d.users.find((x) => x.id === c.user_id)
+  const cuentaCompleta = Boolean(u && u.acceso === 'pendiente')
+  if (cuentaCompleta) u.acceso = 'completa'
+  escribir(d)
+  return { estado: 'creado', acta: actaInicio(filaActa), contrato: contrato(c), cuentaCompleta }
 }

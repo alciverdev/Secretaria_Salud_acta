@@ -68,3 +68,38 @@ export function quitar<T extends { id: number; estado?: string; res?: { estado?:
 export function reiniciar(): { items: never[]; avisos: string[]; limite: string; errorGuardar: string; progreso: string }
 export function pagina<T>(lista: T[], n?: number, tam?: number): { items: T[]; pagina: number; paginas: number; total: number }
 export function avisosDeZip(nombre: string, z: { cifradas?: number; grandes?: number; noLegibles?: number; ignoradas?: number }, maxMb?: number): string[]
+
+// NOVEDAD:contratos-actas-inicio — tipos del acta de inicio (SIRCC II, Formato No. 1088)
+export interface ActaSupervisor { identificacion: string; nombre: string; fechaDesignacion: string }
+export interface ActaPresupuesto { numero: string; valor: number | null; fecha: string }
+export interface ActaImpuesto { nombre: string; valorBase: number | null; tarifa: number | null; valor: number | null; numeroLiquidacion: string; fechaPago: string | null }
+/** valorAsegurado va en CENTAVOS. */
+export interface ActaGarantia { aseguradora: string; numeroPoliza: string; amparo: string; valorAsegurado: number | null; vigenciaDesde: string; vigenciaHasta: string; numeroDocumentoSoporte: string; aprobacion: string; fechaAprobacion: string }
+export interface ActaPago { item: number; fecha: string; descripcion: string; desde: string; hasta: string; valor: number }
+export interface CamposActa {
+  numeroActa: string; formato: string; modalidad: string; tipoContratacion: string; justificacion: string; numeroProceso: string; numeroContrato: string; numeroContratoSecop: string; fechaSuscripcion: string
+  objeto: string; contratista: string; identificacionContratista: string; representanteLegal: string; valorContrato: number | null; anticipo: number | null; formaPago: string
+  plazoMeses: number; plazoDias: number; interventor: string; supervisores: ActaSupervisor[]
+  cdp: ActaPresupuesto; rp: ActaPresupuesto; rubro: string; concepto: string; impuestos: ActaImpuesto[]; garantias: ActaGarantia[]
+  fechaInicio: string; fechaFin: string; supervisorFirma: string; numeroFirmaContratista: string; numeroFirmaSupervisor: string
+  cronograma: ActaPago[]; totalCronograma: number | null
+}
+export interface ResultadoActa { ok: boolean; ilegible?: boolean; fragmentado?: boolean; motivo?: string; campos: CamposActa; advertencias: Advertencia[] }
+export interface ContratoParaActa { numeroContrato: string; numeroDocumento: string; valorTotal?: number | null; mensualidad?: number | null; cdpNumero?: string; plazoMeses?: number; plazoDias?: number }
+export function analizarActa(texto: unknown): ResultadoActa
+export function verificarActa(acta: CamposActa, contrato: ContratoParaActa | null, opc?: { tieneActa?: boolean; yaCargada?: boolean }): Advertencia[]
+export function camposActaVacios(): CamposActa
+export function legibilidadActa(texto: unknown): 'ilegible' | 'fragmentado' | null
+export function validarActa(fila: unknown): { ok: boolean; errores: Array<{ campo: string; mensaje: string }>; acta: CamposActa }
+export function calcularFin(inicio: string, meses: number, dias: number): string
+export function diasDePeriodo(desde: string, hasta: string): number | null
+export function dineroCentavos(texto: unknown): number | null
+export function fechaDMA(d: unknown, m: unknown, a: unknown): string
+export function sumarDias(fecha: string, n: number): string
+export function diasEntre(a: string, b: string): number
+export const MENSAJE_NO_ES_ACTA: string
+export const MAX_CRONOGRAMA: number
+export const MAX_IMPUESTOS: number
+export const MAX_GARANTIAS: number
+export const MAX_SUPERVISORES: number
+export const MAX_FILAS_ACTAS: number

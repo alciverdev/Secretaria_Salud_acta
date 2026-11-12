@@ -955,6 +955,21 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'contratos-actas-inicio',
+    modulo: 'Usuarios',
+    titulo: 'Carga de actas de inicio que completa los contratos y deja la cuenta lista para activar',
+    corto: 'Cargar actas de inicio en PDF',
+    desc: 'Quien tiene el permiso «Cargar actas de inicio de su componente» sube el PDF del acta de inicio (SIRCC II, Formato No. 1088) de un contrato ya cargado (hasta 5 a la vez): el navegador lee el texto (el PDF no se guarda ni viaja), el servidor lo vuelve a leer, lo verifica contra el contrato (cédula, valor, CDP, fechas, plazo, cronograma) y guarda los datos del acta: las fechas de inicio y fin (el acta manda), el cronograma de pagos, el supervisor, las garantías y los impuestos. La cuenta de la persona pasa de «pendiente» a «completa» (tiene contrato y acta: lista para activar); sigue inactiva y sin correo. En el Historial solo queda «Cargó el acta del contrato N». El administrador general da el permiso a cualquiera y el de componente solo a su gente y solo si él lo tiene. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-carga'],
+    perm: ['usuarios.admin', 'contratos.actas'],
+    // NOVEDAD:contratos-actas-inicio: la guía solo sale a quien carga actas (o al administrador general); los tres pasos llevan a la pantalla real y señalan lo que nombran
+    pasos: [
+      { ruta: '/contratos', objetivo: 'cargar-actas', titulo: 'Cargar actas', texto: 'Toca aquí para subir las actas de inicio de contratos que ya cargaste.' },
+      { ruta: '/contratos/actas', objetivo: 'actas-origen', titulo: 'Carpeta con las actas', texto: 'Toca «Carpeta» para elegir hasta 30 actas por tanda (también hay ZIP y PDF sueltos); el contrato de cada una ya debe estar cargado.' },
+      { ruta: '/contratos/actas', objetivo: 'actas-vista-previa', titulo: 'Vista previa', texto: 'Debajo de este título sale cada acta con sus datos separados, el cronograma y las advertencias: corrige lo marcado como «Error» y guarda.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Acta SSD-0000 · contrato 000123', secundario: '2 por revisar · cronograma de 6 pagos', marca: 'Revisar' }, { principal: 'Fechas: inicio 02/02/2026 · fin 01/08/2026', secundario: 'Supervisor: Persona de Ejemplo' }] } },
+    ],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

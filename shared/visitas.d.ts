@@ -8,6 +8,7 @@ export const PERMISOS: Permiso[]
 export const PERMISOS_ADMIN: string[]
 export const PERMISOS_CONTRATOS: string[]
 export function fijarContratos(v: boolean): void
+export function fijarContratosActas(v: boolean): void // NOVEDAD:contratos-actas-inicio
 export const PERMISOS_GESTION: Permiso[]
 export const MARCA_CONFIG: string
 export function fijarPermisosAdminComponente(v: boolean): void
