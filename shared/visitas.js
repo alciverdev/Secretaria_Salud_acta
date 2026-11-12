@@ -44,12 +44,24 @@ export const PERMISOS = [
   // funciones dentro de un módulo
   { id: 'evidencias.todas', label: 'Ver evidencias de todos', claro: 'Evidencias: de todos', desc: 'En Evidencias ve las actas y las fotos de todo el equipo.', novedad: 'evidencias' },
   { id: 'actas.borrar', label: 'Eliminar borradores', desc: 'Borrar sus propios borradores de actas (pide confirmar dos veces).', novedad: 'actas-borrar-borradores' },
+  // NOVEDAD:contratos-carga — solo se ofrecen con la novedad aprobada; se ejercen dentro del componente de quien los tiene (el administrador general, en todos)
+  { id: 'contratos.cargar', label: 'Cargar contratos de su componente', desc: 'Subir contratos iniciales en PDF para crear las cuentas de su gente, dentro de su componente.', novedad: 'contratos-carga' },
+  { id: 'contratos.ver', label: 'Ver contratos y fichas de su componente', desc: 'Ver los contratos y las fichas (con sus valores) de las personas de su componente.', novedad: 'contratos-carga' },
 ]
-export const PERMISOS_ADMIN = ['usuarios.admin', ...PERMISOS.map((p) => p.id)]
+// NOVEDAD:contratos-carga — los permisos de contratos son INDIVIDUALES: no van en los de siempre del administrador de componente; solo el administrador
+// general los tiene implícitos, y solo con la novedad aprobada (la fija el servidor, como fijarPermisosAdminComponente). Sin ella no existen en ningún rol.
+export const PERMISOS_CONTRATOS = ['contratos.cargar', 'contratos.ver']
+let contratosActivos = false
+export const fijarContratos = (v) => {
+  contratosActivos = Boolean(v)
+}
+const esContratos = (id) => PERMISOS_CONTRATOS.includes(id)
+const IDS_BASE = PERMISOS.map((p) => p.id).filter((id) => !esContratos(id))
+export const PERMISOS_ADMIN = ['usuarios.admin', ...IDS_BASE]
 /** «Administradores de componente»: lo crea el administrador general y controla a las personas de sus componentes (usuarios.componente). */
 export const ROL_ADMIN_COMPONENTE = 'admin-componente'
 export const esAdminComponente = (u) => u?.rol === ROL_ADMIN_COMPONENTE
-export const PERMISOS_ADMIN_COMPONENTE = ['usuarios.componente', ...PERMISOS.map((p) => p.id)]
+export const PERMISOS_ADMIN_COMPONENTE = ['usuarios.componente', ...IDS_BASE]
 /** «Líderes por administrador de componente»: el administrador general le da a un administrador de componente el permiso de marcar líderes. */
 export const PERMISO_LIDERES = 'lideres.marcar'
 /**
@@ -72,15 +84,16 @@ export const fijarPermisosAdminComponente = (v) => {
   permisosPropios = Boolean(v)
 }
 export const permisosDe = (u) => {
-  if (u?.rol === 'admin') return PERMISOS_ADMIN
+  if (u?.rol === 'admin') return contratosActivos ? [...PERMISOS_ADMIN, ...PERMISOS_CONTRATOS] : PERMISOS_ADMIN
   if (esAdminComponente(u)) {
     const guardados = u.permisos ?? []
     // con la novedad y con permisos guardados por el administrador general: solo esos
-    if (permisosPropios && guardados.includes(MARCA_CONFIG)) return guardados.filter((p) => PERMISOS.some((x) => x.id === p) || PERMISOS_GESTION.some((x) => x.id === p))
+    if (permisosPropios && guardados.includes(MARCA_CONFIG)) return guardados.filter((p) => (PERMISOS.some((x) => x.id === p) && (!esContratos(p) || contratosActivos)) || PERMISOS_GESTION.some((x) => x.id === p))
     const todoGestion = permisosPropios ? PERMISOS_GESTION.map((p) => p.id).filter((p) => p !== PERMISO_LIDERES) : []
-    return [...new Set([...PERMISOS_ADMIN_COMPONENTE, ...todoGestion, ...(guardados.includes(PERMISO_LIDERES) ? [PERMISO_LIDERES] : [])])]
+    const asignados = contratosActivos ? PERMISOS_CONTRATOS.filter((p) => guardados.includes(p)) : [] // NOVEDAD:contratos-carga: solo los que se le asignaron
+    return [...new Set([...PERMISOS_ADMIN_COMPONENTE, ...todoGestion, ...asignados, ...(guardados.includes(PERMISO_LIDERES) ? [PERMISO_LIDERES] : [])])]
   }
-  return (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p))
+  return (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p) && (!esContratos(p) || contratosActivos))
 }
 export const tiene = (u, perm) => permisosDe(u).includes(perm)
 /** ¿Se ofrece este permiso? (sus novedades están aprobadas) */

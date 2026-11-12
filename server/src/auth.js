@@ -5,7 +5,7 @@ import { HttpError } from './security.js'
 import { novedadAprobada } from '../../shared/control.js'
 import { readContent, writeContent } from './store.js'
 import { verIntento } from './intentos.js'
-import { novedadActiva } from './novedadCache.js'
+import { contenidoCorto, novedadActiva } from './novedadCache.js'
 import { claveFuerteActiva, motivoClaveDebil } from './politicaClave.js'
 
 // Contraseñas (scrypt, con sal) y sesiones firmadas con JWT_SECRET. La sesión dura 30 días y deja de servir si la persona cambia de contraseña
@@ -98,7 +98,7 @@ async function usuarioDelToken(token) {
 }
 
 /** Lo que se puede mostrar de una persona (nunca el hash). */
-export const publico = (u) => u && { id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, permisos: permisosDe(u), activo: u.activo, creado: u.creado, email: u.email ?? null, identidad: u.identidad || 'pendiente', componenteId: u.componenteId ?? null, borradoPedido: u.borrado?.pedido ?? null, borradoHecho: u.borrado?.hecho ?? null, adminComponentes: u.adminComponentes ?? [] }
+export const publico = (u) => u && { id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, permisos: permisosDe(u), activo: u.activo, creado: u.creado, email: u.email ?? null, identidad: u.identidad || 'pendiente', componenteId: u.componenteId ?? null, borradoPedido: u.borrado?.pedido ?? null, borradoHecho: u.borrado?.hecho ?? null, adminComponentes: u.adminComponentes ?? [], ...(u.acceso ? { acceso: u.acceso } : {}) /* NOVEDAD:contratos-carga: solo las cuentas pendientes lo traen */ }
 
 /** Lo de la sesión: quién soy y, para la guía, cuándo entré la vez anterior (null = es la primera vez). */
 export const deSesion = (u) => u && { ...publico(u), anterior: u.sesionPrevia ?? null }
@@ -121,7 +121,14 @@ export function requireAuth(req, res, next) {
       if (!u) return res.status(401).json({ error: 'Tu sesión terminó. Vuelve a entrar.', code: 'NO_SESSION' })
       req.user = u
       // el administrador de componente depende de si «Permisos del administrador de componente» está aprobada: se lee el Centro antes de seguir
-      return (esAdminComponente(u) ? readContent() : Promise.resolve()).then(() => next())
+      // NOVEDAD:contratos-carga: el administrador general y quien tiene permisos de contratos también necesitan lo aprobado al día: usan la lectura
+      // corta compartida (server/src/novedadCache.js, 5 s, se vence al guardar el Centro, falla abierto). El administrador de componente queda como siempre.
+      const lectura = esAdminComponente(u)
+        ? readContent()
+        : u.rol === 'admin' || (u.permisos ?? []).some((p) => p.startsWith('contratos.'))
+          ? contenidoCorto()
+          : Promise.resolve()
+      return lectura.then(() => next())
     })
     .catch(next)
 }

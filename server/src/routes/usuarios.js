@@ -3,7 +3,7 @@ import { Router } from 'express'
 import { MARCA_CONFIG, PERMISOS, PERMISOS_GESTION, PERMISO_LIDERES, ROL_ADMIN_COMPONENTE, tiene } from '../../../shared/visitas.js'
 import { hashClave, publico, requireAuth, requireIdentidad, USUARIO_OK, validarClave } from '../auth.js'
 import { actualizarUsuario, borrarArchivo, borrarAvisos, crearUsuario, listarComponentes, listarUsuarios, usuarioPorId } from '../datos.js'
-import { adminComponenteActivo, exigirGestiona, exigirPermisosDelegables, gestiona, liderAdminActivo, permisosPropiosActivos, requireGestion } from '../gestion.js'
+import { adminComponenteActivo, exigirGestiona, exigirPermisosContratos, exigirPermisosDelegables, gestiona, liderAdminActivo, permisosPropiosActivos, requireGestion } from '../gestion.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError } from '../security.js'
 import { assertLimit } from '../service.js'
@@ -84,6 +84,7 @@ router.post('/', h(async (req, res) => {
   const sinPermisos = !g.todo && (await permisosPropiosActivos()) && !tiene(req.user, 'permisos.componente')
   const permisos = permisosOk(sinPermisos ? ['visitas.registrar'] : (req.body?.permisos ?? ['visitas.registrar']))
   if (!sinPermisos) await exigirPermisosDelegables(req, permisos) // NOVEDAD:permisos-delegados-acotados
+  if (!sinPermisos) await exigirPermisosContratos(req, permisos) // NOVEDAD:contratos-carga
   // «Administradores de componente»: el general crea administradores de componente (con sus componentes) y personas en un componente;
   // el de componente, solo personas en uno de sus componentes
   const conRol = await adminComponenteActivo(req)
@@ -125,12 +126,16 @@ router.put('/:id', h(async (req, res) => {
   }
   if (b.nombre !== undefined) patch.nombre = nombreOk(b.nombre)
   if (b.permisos !== undefined) {
-    if (u.rol === ROL_ADMIN_COMPONENTE && req.gestion.todo && (await permisosPropiosActivos())) patch.permisos = permisosAdminOk(b.permisos)
+    if (u.rol === ROL_ADMIN_COMPONENTE && req.gestion.todo && (await permisosPropiosActivos())) {
+      patch.permisos = permisosAdminOk(b.permisos)
+      await exigirPermisosContratos(req, patch.permisos, u.permisos) // NOVEDAD:contratos-carga
+    }
     else {
       // un administrador de componente sin «Permisos de su gente» no cambia permisos por aquí
       if (!req.gestion.todo && (await permisosPropiosActivos()) && !tiene(req.user, 'permisos.componente')) throw new HttpError(403, 'No tienes permiso para esto.', { code: 'NO_PERM' })
       patch.permisos = permisosOk(b.permisos)
       await exigirPermisosDelegables(req, patch.permisos, u.permisos) // NOVEDAD:permisos-delegados-acotados
+      await exigirPermisosContratos(req, patch.permisos, u.permisos) // NOVEDAD:contratos-carga
     }
   }
   if (b.activo !== undefined) {

@@ -25,6 +25,8 @@ export const ACCESO: Record<string, { modulo: string; visible?: (c: Content, u: 
   '/componentes': { modulo: 'componentes', visible: (c, u) => novedadAprobada(c, 'componentes') && puede(u, 'usuarios.admin') },
   '/permisos': { modulo: 'permisos', visible: (c, u) => novedadAprobada(c, 'permisos-modulo') && gestionaCon(c, u, 'permisos.componente') },
   '/historial': { modulo: 'historial', visible: (c, u) => novedadAprobada(c, 'historial') && gestionaCon(c, u, 'historial.componente') },
+  // NOVEDAD:contratos-carga
+  '/contratos': { modulo: 'contratos', visible: (c, u) => novedadAprobada(c, 'contratos-carga') && (puede(u, 'usuarios.admin') || puede(u, 'contratos.ver') || puede(u, 'contratos.cargar')) },
   '/ajustes': { modulo: 'ajustes' },
 }
 

@@ -6,6 +6,8 @@ export const TIPOS_VISITA: Opcion[]
 export const ESTABLECIMIENTOS: Opcion[]
 export const PERMISOS: Permiso[]
 export const PERMISOS_ADMIN: string[]
+export const PERMISOS_CONTRATOS: string[]
+export function fijarContratos(v: boolean): void
 export const PERMISOS_GESTION: Permiso[]
 export const MARCA_CONFIG: string
 export function fijarPermisosAdminComponente(v: boolean): void

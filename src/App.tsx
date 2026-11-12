@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { Camera, FilePlus2, FileText, History, House, Layers, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
+import { Camera, FilePlus2, FileText, FileSignature, History, House, Layers, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
 import { moduloEncendido, novedadAprobada, type Content } from '../shared/control.js'
 import Layout from './components/Layout'
 import LayoutEscudo, { type ItemEscudo } from './components/LayoutEscudo.tsx'
@@ -24,6 +24,7 @@ import Usuarios from './pages/Usuarios.tsx'
 import ValidarIdentidad from './pages/ValidarIdentidad.tsx'
 import Visitas from './pages/Visitas.tsx'
 import Historial from './pages/Historial.tsx'
+import Contratos from './pages/Contratos.tsx' // NOVEDAD:contratos-carga
 
 interface Seccion extends ItemEscudo {
   modulo: string
@@ -69,6 +70,8 @@ const SECCIONES: Seccion[] = ([
   { ruta: '/componentes', modulo: 'componentes', grupo: 'admin', label: 'Componentes', icon: '🧩', Icono: Layers, desc: 'Componentes y la sigla del número de las actas.', pagina: () => <Componentes /> },
   { ruta: '/permisos', modulo: 'permisos', grupo: 'admin', label: 'Permisos', icon: '🔐', Icono: ShieldCheck, desc: 'Qué puede hacer cada persona.', pagina: () => <Permisos /> },
   { ruta: '/historial', modulo: 'historial', grupo: 'admin', label: 'Historial', icon: '🕘', Icono: History, desc: 'Todos los movimientos de la app.', pagina: () => <Historial /> },
+  // NOVEDAD:contratos-carga: solo existe con la novedad aprobada y para quien tiene contratos.ver o contratos.cargar (ver ACCESO)
+  { ruta: '/contratos', modulo: 'contratos', grupo: 'admin', label: 'Contratos', icon: '📑', Icono: FileSignature, desc: 'Cargar contratos iniciales y ver sus fichas.', pagina: () => <Contratos /> },
   { ruta: '/ajustes', modulo: 'ajustes', grupo: 'admin', label: 'Ajustes', icon: '⚙️', Icono: Settings, desc: 'Tu cuenta, contraseña y guías.', pagina: () => <Ajustes /> },
 ] as Seccion[]).map((s) => ({ ...s, visible: ACCESO[s.ruta]?.visible }))
 

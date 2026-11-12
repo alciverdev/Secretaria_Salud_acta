@@ -19,11 +19,13 @@ import misDatosRoutes from './routes/misdatos.js'
 import visitasRoutes from './routes/visitas.js'
 import papeleraRoutes from './routes/papelera.js'
 import historialRoutes from './routes/historial.js'
+import contratosRoutes from './routes/contratos.js'
+import { novedadActiva } from './novedadCache.js'
 import { registrarMovimientos } from './historial.js'
 import { asegurarAdmin } from './auth.js'
 import { ensureDatosReady } from './datos.js'
 import { validarRegistro } from './novedades.js'
-import { checkSecrets, confianzaProxy, corsOptions, securityHeaders } from './security.js'
+import { checkSecrets, confianzaProxy, hasDevKey, corsOptions, securityHeaders } from './security.js'
 import { pauseGuard } from './service.js'
 import { contenidoCorto } from './novedadCache.js'
 import { ensureStoreReady } from './store.js'
@@ -39,6 +41,9 @@ app.use(cors(corsOptions))
 // la cédula en PDF y la foto llegan en el cuerpo: solo esas dos rutas aceptan hasta 6 MB; todo lo demás, 100 KB
 const conArchivos = express.json({ limit: '6mb' })
 const normal = express.json({ limit: '100kb' })
+// NOVEDAD:contratos-carga — el texto de un contrato (hasta 200 KB) llega en el cuerpo; SOLO con la novedad aprobada (sin ella responde antes de leer nada)
+// (se mira con la caché corta de lo aprobado: si la lectura falla se comporta como «sin la novedad» y no da 500)
+app.use('/api/contratos', (req, res, next) => novedadActiva('contratos-carga').then((si) => (si || hasDevKey(req) ? next() : res.status(403).json({ error: 'Esta opción no está disponible.', code: 'NOVELTY_PENDING' }))), express.json({ limit: '600kb' }))
 const grande = (req) => (req.method === 'POST' && /^\/api\/(identidad\/(cedula|foto)|evidencias)$/.test(req.path)) || (['PUT', 'POST'].includes(req.method) && /^\/api\/(actas(\/|$)|perfil\/(firma|foto)$)/.test(req.path))
 app.use((req, res, next) => (grande(req) ? conArchivos : normal)(req, res, next))
 app.use(pauseGuard) // app en pausa por el proveedor: todo responde 503 salvo el aviso y su control
@@ -64,6 +69,7 @@ app.use('/api/historial', historialRoutes)
 app.use('/api/legal', legalRoutes)
 app.use('/api/mis-datos', misDatosRoutes)
 app.use('/api/visitas', visitasRoutes)
+app.use('/api/contratos', contratosRoutes) // NOVEDAD:contratos-carga
 
 // Descarga directa de la app móvil (APK) por internet: archivos de la carpeta server/descargas (o DESCARGAS_DIR). Solo .apk/.aab con nombre simple.
 app.get('/descargas/:file', (req, res) => {

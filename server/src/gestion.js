@@ -1,5 +1,5 @@
 import { novedadAprobada } from '../../shared/control.js'
-import { esAdminComponente, permisosOfrecidos, tiene } from '../../shared/visitas.js'
+import { esAdminComponente, PERMISOS_CONTRATOS, permisosOfrecidos, tiene } from '../../shared/visitas.js'
 import { HttpError, hasDevKey } from './security.js'
 import { readContent } from './store.js'
 
@@ -61,4 +61,27 @@ export const gestiona = (g, u) => Boolean(u && g && (g.todo || (u.rol === 'usuar
 /** Si no la controla, para él no existe. */
 export function exigirGestiona(g, u) {
   if (!gestiona(g, u)) throw new HttpError(404, 'Esa persona no existe.')
+}
+
+// NOVEDAD:contratos-carga — permisos individuales de contratos. El administrador general los da a cualquiera; el de componente solo a su gente
+// (exigirGestiona ya lo comprueba en las rutas) y solo los que él mismo tiene. Quien los tiene los ejerce SOLO dentro de su componente
+// (el administrador general, en todos). Sin la novedad aprobada, no existen.
+export { PERMISOS_CONTRATOS }
+export const contratosActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-carga')
+
+/** Hasta dónde ejerce esa persona un permiso de contratos: { todo, comps } o null si no lo tiene. */
+export function alcanceContratos(user, perm) {
+  if (tiene(user, 'usuarios.admin')) return { todo: true, comps: new Set() }
+  if (!tiene(user, perm)) return null
+  const ids = esAdminComponente(user) ? (user.adminComponentes ?? []) : Number.isInteger(user?.componenteId) ? [user.componenteId] : []
+  return { todo: false, comps: new Set(ids) }
+}
+
+/** Al cambiar permisos de una persona: los de contratos solo existen con la novedad, y el de componente solo da los que él mismo tiene. */
+export async function exigirPermisosContratos(req, nuevos, actuales = []) {
+  const pedidos = (nuevos ?? []).filter((p) => PERMISOS_CONTRATOS.includes(p) && !(actuales ?? []).includes(p))
+  if (!pedidos.length) return
+  if (!(await contratosActivo(req))) throw new HttpError(400, `Permiso "${pedidos[0]}" no existe o no está disponible.`)
+  if (req.gestion?.todo || tiene(req.user, 'usuarios.admin')) return
+  for (const p of pedidos) if (!tiene(req.user, p)) throw new HttpError(403, 'No puedes dar ese permiso: solo puedes dar los que tú mismo tienes.', { code: 'PERMISO_NO_DELEGABLE' })
 }

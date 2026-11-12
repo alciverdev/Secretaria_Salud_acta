@@ -27,7 +27,7 @@ router.get('/', h(async (req, res) => {
   const porPagina = paginado ? Math.min(100, Math.max(1, Number.parseInt(String(req.query.por_pagina ?? ''), 10) || 10)) : POR_PAGINA
   let pagina = Math.max(1, Number.parseInt(String(req.query.pagina ?? '1'), 10) || 1)
   const usuario = Number(req.query.usuario)
-  const modulo = MODULOS_HISTORIAL.includes(String(req.query.modulo)) ? String(req.query.modulo) : undefined
+  const modulo = (novedadAprobada(contenido, 'contratos-carga') ? [...MODULOS_HISTORIAL, 'Contratos'] : MODULOS_HISTORIAL).includes(String(req.query.modulo)) ? String(req.query.modulo) : undefined
   // «hasta» incluye todo ese día
   const hasta = fecha(req.query.hasta) ? new Date(Date.parse(fecha(req.query.hasta)) + 86400000).toISOString() : undefined
   const filtros = {
@@ -53,7 +53,7 @@ router.get('/', h(async (req, res) => {
     const { buscable: _b, ...visible } = completo
     return { ...m, detalle: { ...resto, completo: visible } }
   })
-  res.json({ ...r, movimientos, pagina, porPagina, ...(paginado ? { paginas } : {}), personas, modulos: MODULOS_HISTORIAL })
+  res.json({ ...r, movimientos, pagina, porPagina, ...(paginado ? { paginas } : {}), personas, modulos: novedadAprobada(contenido, 'contratos-carga') ? [...MODULOS_HISTORIAL, 'Contratos'] : MODULOS_HISTORIAL }) // NOVEDAD:contratos-carga
 }))
 
 export default router

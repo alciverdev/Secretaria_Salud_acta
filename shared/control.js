@@ -940,6 +940,21 @@ export const NOVEDADES = [
     interna: true,
   },
   {
+    id: 'contratos-carga',
+    modulo: 'Usuarios',
+    titulo: 'Carga de contratos iniciales que crea las cuentas pendientes',
+    corto: 'Cargar contratos iniciales en PDF',
+    desc: 'Quien tiene el permiso «Cargar contratos de su componente» sube el PDF del anexo del contrato inicial (hasta 5 a la vez): el navegador lee el texto (el PDF no se guarda ni viaja), el servidor lo vuelve a leer y a validar, y se crea la ficha del contrato y la cuenta de la persona (usuario = su cédula, solo números) en estado «pendiente»: sin ingreso, sin correo y con una contraseña al azar que nadie conoce. Quien tiene «Ver contratos y fichas de su componente» ve las fichas (con sus valores) solo de su componente; el administrador general, de todos. En el Historial solo queda «Cargó el contrato N». Los permisos los da el administrador general a cualquiera y el de componente solo a su gente y solo los que él tiene. Sin esta novedad todo sigue como hoy.',
+    requiere: ['usuarios-acceso', 'admin-componente'],
+    perm: ['usuarios.admin', 'contratos.cargar'],
+    // NOVEDAD:contratos-carga: la guía solo sale a quien carga contratos (los tres pasos señalan la carga); quien solo ve no la recibe
+    pasos: [
+      { ruta: '/contratos', objetivo: 'contratos-lista', titulo: 'Contratos cargados', texto: 'Cada fila es un contrato: tócala para abrir su ficha.' },
+      { ruta: '/contratos', objetivo: 'contratos-cargar', titulo: 'Cargar contratos', texto: 'Toca aquí para subir los PDF de los contratos iniciales.' },
+      { ruta: '/contratos/cargar', objetivo: 'contratos-origen', titulo: 'Carpeta, ZIP o PDF', texto: 'Elige hasta 30 PDF por tanda; si son más, cárgalos en tandas.' },
+    ],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

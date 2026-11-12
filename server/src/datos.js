@@ -87,6 +87,14 @@ export function ensureDatosReady() {
       await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado timestamptz`)
       await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado_por int`)
     }
+    // NOVEDAD:contratos-carga — estado de acceso de la cuenta (null = como siempre; 'pendiente' = creada por un contrato, aún sin ingreso) y los contratos (solo se agrega)
+    await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS acceso text')
+    await db.query(`CREATE TABLE IF NOT EXISTS app_contratos (
+      id serial PRIMARY KEY, numero text NOT NULL UNIQUE, user_id int NOT NULL REFERENCES app_users(id), componente_id int REFERENCES app_componentes(id),
+      cargado_por int NOT NULL REFERENCES app_users(id), ficha jsonb NOT NULL DEFAULT '{}', obligaciones jsonb NOT NULL DEFAULT '[]',
+      creado timestamptz NOT NULL DEFAULT now(), actualizado timestamptz NOT NULL DEFAULT now())`)
+    await db.query('CREATE INDEX IF NOT EXISTS app_contratos_user ON app_contratos (user_id)')
+    await db.query('CREATE INDEX IF NOT EXISTS app_contratos_comp ON app_contratos (componente_id, id DESC)')
   })()
   return ready
 }
@@ -127,6 +135,7 @@ const fila = (r) =>
     ultimaSesion: r.ultima_sesion ? new Date(r.ultima_sesion).toISOString() : null,
     sesionPrevia: r.sesion_previa ? new Date(r.sesion_previa).toISOString() : null,
     adminComponentes: Array.isArray(r.admin_componentes) ? r.admin_componentes.map(Number).filter(Number.isInteger) : [],
+    acceso: r.acceso || null, // NOVEDAD:contratos-carga
   }
 const visita = (r) => r && { id: r.id, userId: r.user_id, nombre: r.nombre, tipo: r.tipo, establecimiento: r.establecimiento || null, nota: r.nota || '', lat: Number(r.lat), lng: Number(r.lng), precision: r.precision == null ? null : Number(r.precision), municipio: r.municipio || null, at: new Date(r.at).toISOString() }
 
@@ -178,7 +187,7 @@ export async function actualizarUsuario(id, patch) {
   // identidadInfo se guarda en la columna identidad_info
   const campos = Object.entries(patch)
     .map(([k, v]) => [k === 'identidadInfo' ? 'identidad_info' : k === 'componenteId' ? 'componente_id' : k === 'subcomponenteId' ? 'subcomponente_id' : k === 'adminComponentes' ? 'admin_componentes' : k, v])
-    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil', 'borrado', 'apoyo', 'lider', 'admin_componentes', 'ultima_sesion', 'sesion_previa'].includes(k) && v !== undefined)
+    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil', 'borrado', 'apoyo', 'lider', 'admin_componentes', 'ultima_sesion', 'sesion_previa', 'acceso'].includes(k) && v !== undefined)
   if (!campos.length) return usuarioPorId(id)
   if (db) {
     const sets = campos.map(([k], i) => `${k} = $${i + 2}`)
@@ -882,4 +891,94 @@ export async function borrarEvidencia(id, por = null) {
   Object.assign(e, { eliminado: new Date().toISOString(), eliminado_por: por })
   escribir(d)
   return true
+}
+
+// ---------- contratos iniciales (NOVEDAD:contratos-carga) ----------
+const contrato = (r) =>
+  r && {
+    id: r.id,
+    numero: r.numero,
+    userId: r.user_id,
+    componenteId: r.componente_id ?? null,
+    cargadoPor: r.cargado_por,
+    ficha: r.ficha && typeof r.ficha === 'object' ? r.ficha : {},
+    obligaciones: Array.isArray(r.obligaciones) ? r.obligaciones.map(String) : [],
+    creado: new Date(r.creado).toISOString(),
+    actualizado: new Date(r.actualizado).toISOString(),
+  }
+
+export async function listarContratos() {
+  const db = await pg()
+  const rows = db ? (await db.query('SELECT * FROM app_contratos ORDER BY id DESC')).rows : (leer().contratos ?? []).slice().sort((a, b) => b.id - a.id)
+  return rows.map(contrato)
+}
+export async function contratoPorId(id) {
+  const db = await pg()
+  return contrato(db ? (await db.query('SELECT * FROM app_contratos WHERE id = $1', [id])).rows[0] : (leer().contratos ?? []).find((c) => c.id === id))
+}
+export async function contratoPorNumero(numero) {
+  const db = await pg()
+  return contrato(db ? (await db.query('SELECT * FROM app_contratos WHERE numero = $1', [numero])).rows[0] : (leer().contratos ?? []).find((c) => c.numero === numero))
+}
+
+/**
+ * Guarda un contrato y, si la cédula (usuario) no tiene cuenta, la cuenta «pendiente» (inactiva, contraseña al azar, rol usuario), todo junto:
+ * o quedan las dos cosas o ninguna. Idempotente por número: si ya estaba cargado devuelve { estado: 'ya-existia' } sin tocar nada.
+ * validarCuenta(u) puede lanzar para rechazar una cuenta que ya existía (por ejemplo, de otro componente).
+ */
+export async function crearContratoConCuenta({ numero, ficha, obligaciones, componenteId, cargadoPor, usuario, nombre, hash, validarCuenta }) {
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const ya = (await cli.query('SELECT * FROM app_contratos WHERE numero = $1', [numero])).rows[0]
+      if (ya) {
+        await cli.query('ROLLBACK')
+        return { estado: 'ya-existia', contrato: contrato(ya) }
+      }
+      let u = (await cli.query('SELECT * FROM app_users WHERE usuario = $1', [usuario])).rows[0]
+      let cuentaNueva = false
+      if (u) validarCuenta?.(fila(u))
+      else {
+        const ins = (await cli.query("INSERT INTO app_users (usuario, nombre, rol, permisos, activo, hash, componente_id, acceso) VALUES ($1, $2, 'usuario', '[]', false, $3, $4, 'pendiente') ON CONFLICT (usuario) DO NOTHING RETURNING *", [usuario, nombre, hash, componenteId])).rows[0]
+        if (ins) [u, cuentaNueva] = [ins, true]
+        else {
+          u = (await cli.query('SELECT * FROM app_users WHERE usuario = $1', [usuario])).rows[0]
+          validarCuenta?.(fila(u))
+        }
+      }
+      const c = (await cli.query('INSERT INTO app_contratos (numero, user_id, componente_id, cargado_por, ficha, obligaciones) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *', [numero, u.id, componenteId, cargadoPor, JSON.stringify(ficha), JSON.stringify(obligaciones)])).rows[0]
+      await cli.query('COMMIT')
+      return { estado: 'creado', contrato: contrato(c), cuentaNueva, usuario: fila(u) }
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      // dos envíos a la vez del mismo contrato: gana uno; el otro lo encuentra ya cargado
+      if (err.code === '23505') {
+        const ya = await contratoPorNumero(numero)
+        if (ya) return { estado: 'ya-existia', contrato: ya }
+      }
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  d.contratos = d.contratos ?? []
+  const ya = d.contratos.find((c) => c.numero === numero)
+  if (ya) return { estado: 'ya-existia', contrato: contrato(ya) }
+  let u = d.users.find((x) => x.usuario === usuario)
+  let cuentaNueva = false
+  if (u) validarCuenta?.(fila(u))
+  else {
+    u = { id: ++d.seq.users, usuario, nombre, rol: 'usuario', permisos: [], activo: false, hash, creado: new Date().toISOString(), componente_id: componenteId, admin_componentes: [], acceso: 'pendiente' }
+    d.users.push(u)
+    cuentaNueva = true
+  }
+  d.seq.contratos = (d.seq.contratos ?? 0) + 1
+  const ahora = new Date().toISOString()
+  const c = { id: d.seq.contratos, numero, user_id: u.id, componente_id: componenteId, cargado_por: cargadoPor, ficha, obligaciones, creado: ahora, actualizado: ahora }
+  d.contratos.push(c)
+  escribir(d)
+  return { estado: 'creado', contrato: contrato(c), cuentaNueva, usuario: fila(u) }
 }
