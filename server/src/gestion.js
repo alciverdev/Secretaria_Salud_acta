@@ -70,6 +70,8 @@ export { PERMISOS_CONTRATOS }
 export const contratosActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-carga')
 // NOVEDAD:contratos-actas-inicio
 export const contratosActasActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-actas-inicio')
+// NOVEDAD:contratos-ficha-unica
+export const fichaUnicaActiva = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-ficha-unica')
 // NOVEDAD:primer-ingreso-cedula
 export const primerIngresoActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'primer-ingreso-cedula')
 

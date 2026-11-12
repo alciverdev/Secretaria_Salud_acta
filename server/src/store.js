@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { novedadAprobada } from '../../shared/control.js'
+import { entregada, novedadAprobada } from '../../shared/control.js'
 import { fijarClaveFuerte } from './politicaClave.js'
 import { fijarEliminarLogico } from './filtroEliminados.js' // NOVEDAD:eliminar-logico
 import { fijarContratos, fijarContratosActas, fijarContratosActivar, fijarPermisosAdminComponente } from '../../shared/visitas.js'
@@ -56,7 +56,7 @@ export async function readContent() {
   fijarContratos(novedadAprobada(content, 'contratos-carga')) // NOVEDAD:contratos-carga: sin ella los permisos de contratos no existen en ningún rol
   fijarContratosActas(novedadAprobada(content, 'contratos-actas-inicio')) // NOVEDAD:contratos-actas-inicio: sin ella «contratos.actas» no existe en ningún rol
   fijarContratosActivar(novedadAprobada(content, 'primer-ingreso-cedula')) // NOVEDAD:primer-ingreso-cedula: sin ella «contratos.activar» no existe en ningún rol
-  fijarEliminarLogico(novedadAprobada(content, 'eliminar-logico')) // NOVEDAD:eliminar-logico: sin ella los filtros de «eliminado» no se aplican en ninguna lectura
+  fijarEliminarLogico(entregada(content, 'eliminar-logico')) // NOVEDAD:eliminar-logico: los filtros dependen de que esté APROBADA (aunque no tenga permiso de uso: lo eliminado sigue oculto); si nunca se aprobó no se aplican en ninguna lectura
   return content
 }
 

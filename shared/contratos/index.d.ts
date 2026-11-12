@@ -103,3 +103,11 @@ export const MAX_IMPUESTOS: number
 export const MAX_GARANTIAS: number
 export const MAX_SUPERVISORES: number
 export const MAX_FILAS_ACTAS: number
+// NOVEDAD:contratos-ficha-unica
+export interface DatoVigente { valor: string | number; origen: 'acta' | 'contrato' }
+export interface Diferencia { campo: string; etiqueta: string; contrato: string | number; acta: string | number }
+export function mezclarContratoActa(o?: { ficha?: Record<string, unknown>; acta?: Record<string, unknown> | null; montos?: boolean }): { origen: 'acta' | 'contrato'; campos: Record<string, DatoVigente>; diferencias: Diferencia[] }
+export function separarActa(acta: Record<string, unknown>, ficha: Record<string, unknown>): Record<string, unknown> & { diferencias: { campo: string; contrato: unknown; acta: unknown }[]; sinDato: string[] }
+export function reconstruirActa(datos: Record<string, unknown>, ficha: Record<string, unknown>): Record<string, unknown>
+export function compararComunes(ficha: Record<string, unknown>, acta: Record<string, unknown>): { comunes: { campo: string; etiqueta: string; estado: 'coincide' | 'difiere' | 'sin-dato'; contrato: string; acta: string; monto: boolean }[]; relleno: Record<string, string | number> }
+export function rellenarActa(fila: Record<string, unknown>, relleno: Record<string, unknown>): Record<string, unknown>

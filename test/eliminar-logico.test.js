@@ -39,6 +39,12 @@ const aprobar = async (ids, valor = true) => {
   for (const id of [].concat(ids)) add(id)
   const r = await call('PUT', '/api/control/novedades', { body: { novedades: out }, headers: DEV })
   assert.equal(r.status, 200, r.text)
+  // «eliminar-logico» es funcional: aprobarla la deja INACTIVA hasta darle el permiso de uso (estas pruebas la usan activa, salvo la que prueba lo contrario)
+  if (valor && [].concat(ids).includes('eliminar-logico')) await permisoUso(true)
+}
+const permisoUso = async (v) => {
+  const r = await call('PUT', '/api/control/permisos', { body: { permisos: { 'eliminar-logico': v } }, headers: DEV })
+  assert.equal(r.status, 200, r.text)
 }
 const datos = () => JSON.parse(fs.readFileSync(process.env.DATOS_FILE, 'utf8'))
 const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms))
@@ -125,7 +131,8 @@ test('la novedad está registrada: nueva, con su guía de 3 pasos solo para el a
   assert.equal(nov.pasos.length, 3)
   // va después de primer-ingreso-cedula y justo antes de primera-apertura
   const ids = NOVEDADES.map((x) => x.id)
-  assert.equal(ids.indexOf('eliminar-logico') + 1, ids.indexOf('primera-apertura'))
+  assert.equal(ids.indexOf('eliminar-logico') + 2, ids.indexOf('primera-apertura')) // «contratos-ficha-unica» va entre las dos
+  assert.equal(ids[ids.indexOf('eliminar-logico') + 1], 'contratos-ficha-unica')
   assert.ok(ids.indexOf('primer-ingreso-cedula') < ids.indexOf('eliminar-logico'))
   // los pasos de la GUIA: 3, todos con su novedad y solo para el administrador general
   const pasos = GUIA.flatMap((m) => m.pasos.filter((p) => p.novedad === 'eliminar-logico').map((p) => ({ ...p, modulo: m.modulo })))
@@ -605,4 +612,48 @@ test('restaurar avisa si el padre sigue eliminado (componente de la persona) y l
   assert.equal((await eliminar('contrato', p.contratoId, p.numero)).status, 200)
   assert.equal((await restaurar('contrato', p.contratoId)).status, 200)
   assert.equal((await datosJs.supervisoresDeContrato(p.contratoId)).filter((s) => s.actual).length, 1)
+})
+
+test('aprobada SIN permiso de uso (inactiva): lo eliminado sigue oculto, pero no se puede eliminar, restaurar ni listar; con permiso todo funciona; y la cuenta eliminada sigue sin entrar', async () => {
+  const { NOVEDADES, novedadAprobada, entregada } = await import('../shared/control.js')
+  assert.equal(NOVEDADES.find((x) => x.id === 'eliminar-logico').funcional, true)
+  const p = await sembrarPersona({ cedula: '1000000113', comp: T.comp })
+  const tokenP = (await entrar(p.cedula)).data.token
+  assert.equal((await eliminar('persona', p.userId, p.cedula)).status, 200)
+  const { readContent } = await import('../server/src/store.js')
+  await permisoUso(false)
+  const c = await readContent()
+  assert.ok(entregada(c, 'eliminar-logico') && !novedadAprobada(c, 'eliminar-logico'), 'aprobada pero inactiva')
+  // sigue oculto en todas las lecturas y la sesión no vale
+  assert.ok(!(await datosJs.usuarioPorId(p.userId)))
+  assert.ok(!(await datosJs.usuarioPorNombre(p.cedula)))
+  assert.ok(!(await datosJs.contratoPorId(p.contratoId)))
+  assert.ok(!(await datosJs.listarUsuarios()).some((u) => u.id === p.userId))
+  assert.equal((await entrar(p.cedula)).status, 401)
+  assert.equal((await call('GET', '/api/session', { token: tokenP })).status, 401)
+  // pero nada de eliminar/restaurar/listar/previa
+  for (const [m, u, body] of [['GET', '/api/eliminados'], ['GET', `/api/eliminados/previa?tipo=persona&id=${p.userId}`], ['POST', '/api/eliminados/eliminar', { tipo: 'persona', id: p.userId, confirmacion: p.cedula }], ['POST', '/api/eliminados/restaurar', { tipo: 'persona', id: p.userId }]]) {
+    const r = await call(m, u, { token: T.tokenAdmin, body })
+    assert.equal(r.status, 403, `${m} ${u}`)
+    assert.equal(r.data.code, 'NOVELTY_PENDING')
+  }
+  // el cliente recibe ambos estados (aprobada y permiso de uso) en el contenido público
+  const pub = await call('GET', '/api/config')
+  assert.ok(JSON.stringify(pub.data).includes('devNovedades'))
+  // con el permiso: todo funciona otra vez
+  await permisoUso(true)
+  assert.equal((await restaurar('persona', p.userId)).status, 200)
+  assert.ok(await datosJs.usuarioPorNombre(p.cedula))
+  // retirar el permiso con algo eliminado: sigue oculto
+  assert.equal((await eliminar('contrato', p.contratoId, p.numero)).status, 200)
+  await permisoUso(false)
+  await readContent()
+  assert.ok(!(await datosJs.contratoPorId(p.contratoId)))
+  await permisoUso(true)
+  assert.equal((await restaurar('contrato', p.contratoId)).status, 200)
+  // nunca aprobada: filtros apagados, todo idéntico a hoy
+  await aprobar('eliminar-logico', false)
+  await readContent()
+  assert.ok(await datosJs.contratoPorId(p.contratoId))
+  await aprobar('eliminar-logico')
 })

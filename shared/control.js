@@ -989,6 +989,7 @@ export const NOVEDADES = [
     modulo: 'Usuarios',
     titulo: 'Eliminar y restaurar cualquier registro (solo el administrador general)',
     corto: 'Eliminar y restaurar cualquier registro',
+    funcional: true, // se puede dejar aprobada pero INACTIVA (sin permiso de uso): lo ya eliminado sigue oculto, pero no hay botones, pantalla ni rutas
     desc: 'El administrador general (y nadie más: ni el de componente ni un permiso individual) puede eliminar cualquier cosa con el botón «Eliminar»: una persona, un contrato, el acta de un contrato, un acta de evaluación en cualquier estado, una evidencia, una visita, un componente o un subcomponente. Nunca se borra de verdad: queda guardado con quién y cuándo lo eliminó y se restaura desde la nueva pantalla «Eliminados». Antes de eliminar ve el resumen de lo que caerá en cascada (por ejemplo, a una persona: su contrato, su acta, sus pagos, sus actas de evaluación, sus evidencias y sus visitas) y tiene que escribir su cédula, número o nombre para confirmar; un componente con personas o actas no se elimina sin avisar y confirmar. Lo eliminado desaparece de todas partes (listas, búsquedas, PDF, conteos, ingreso: la cuenta eliminada no entra y su sesión se cierra en su siguiente petición) y una cédula eliminada no impide volver a crearla. «Restaurar» devuelve exactamente lo que cayó junto, y si la cédula o el número ya se volvió a crear, lo dice. No se puede eliminar la propia cuenta ni la última cuenta de administrador general. En el Historial solo queda «Eliminó a la persona 12» o «Restauró el contrato 5», sin cédula, nombre, correo ni valores. Sin esta novedad todo sigue como hoy.',
     requiere: ['usuarios-acceso'],
     perm: ['usuarios.admin'],
@@ -997,6 +998,19 @@ export const NOVEDADES = [
       { ruta: '/usuarios', objetivo: 'usuarios-eliminar', titulo: 'Eliminar a una persona', texto: 'Toca «Eliminar» en su tarjeta: escribe su cédula y ve antes lo que caerá con ella.' },
       { ruta: '/contratos', llevaA: 'contrato', objetivoActa: 'contrato-eliminar', objetivo: 'contrato-eliminar', titulo: 'Eliminar un contrato', texto: 'En la ficha, «Eliminar contrato» lo quita con su acta, sus pagos y su supervisor.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un contrato real', filas: [{ principal: 'Eliminar contrato 000123', secundario: 'Caen con él: su acta, 6 pagos y su supervisor', marca: 'Eliminar' }] } },
       { ruta: '/eliminados', objetivo: 'eliminados-lista', titulo: 'Restaurar lo eliminado', texto: 'Aquí está todo lo eliminado: toca «Restaurar» y vuelve junto con lo que cayó con él.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una persona real', filas: [{ principal: 'Persona de Ejemplo · eliminada el 12/11/2026', secundario: 'Cayeron con ella: 1 contrato, 1 acta de contrato, 6 pagos', marca: 'Restaurar' }] } },
+    ],
+  },
+  {
+    id: 'contratos-ficha-unica',
+    modulo: 'Usuarios',
+    titulo: 'Contrato y acta de inicio comparten una sola información: se guarda una vez, se carga una vez y la ficha la muestra una vez, con el valor del CDP',
+    corto: 'Contrato y acta con una sola información',
+    desc: 'Cuando el contrato ya tiene su acta de inicio, la ficha muestra UNA sola sección «CDP y rubro» con los datos del acta (número y fecha del CDP, valor del CDP en pesos, número, valor y fecha del RP, rubro, concepto y forma de pago); la del contrato solo sale si todavía no hay acta. Ningún dato aparece repetido (valor, plazo, objeto, modalidad, número de proceso, fechas) y cada uno dice de dónde viene: «según el acta» o «según el contrato». Al cargar un acta, la vista previa solo deja editar lo propio del acta (fechas, cronograma, supervisor, garantías, impuestos, valor del CDP y RP) y, de lo que comparte con el contrato, muestra una línea: «Coincide con el contrato» o «Difiere: el contrato dice X, el acta dice Y»; al guardar, el acta solo guarda lo suyo más esas diferencias (lo común vive una sola vez, en el contrato) y las actas ya guardadas se siguen leyendo igual, sin migrar ni borrar nada. Si el contrato y el acta dicen cosas distintas (por ejemplo el CDP o la forma de pago), la ficha avisa «el contrato dice X, el acta dice Y» y vale el del acta, que manda. Los valores en pesos (del contrato, del CDP y del RP) solo los ve quien ya podía ver montos: el administrador general, quien tiene «Ver contratos» o los cargó dentro de su componente, y la persona en lo suyo; a quien solo manda enlaces no se le agrega ninguno. No se cambia ni se borra nada de lo guardado. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-actas-inicio'],
+    perm: ['usuarios.admin', 'contratos.ver', 'contratos.cargar', 'contratos.actas'],
+    // NOVEDAD:contratos-ficha-unica: la guía solo sale a quien ve fichas; lleva a la ficha real y, si no hay ninguna, muestra su ejemplo rotulado
+    pasos: [
+      { ruta: '/contratos', llevaA: 'contrato', objetivoActa: 'ficha-cdp', objetivo: 'ficha-cdp', titulo: 'CDP y rubro', texto: 'Aquí está el CDP con su valor, el RP y el rubro, según el acta; si el contrato dice otra cosa, lo avisa.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'CDP 0000 · valor $ 8.000.000 · según el acta', secundario: 'El contrato dice otra forma de pago: vale la del acta', marca: 'Revisar' }] } },
     ],
   },
   {

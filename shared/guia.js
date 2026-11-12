@@ -127,6 +127,8 @@ export const GUIA = [
       { fijo: true, novedad: 'primer-ingreso-cedula', perm: ['usuarios.admin', 'contratos.activar'], objetivo: 'activar-lote', titulo: 'Enviar a varias personas', texto: 'Manda el enlace a quienes ya tienen contrato y acta (hasta 30).' },
       { llevaA: 'contrato-activable', objetivoActa: 'activar-correo', novedad: 'primer-ingreso-cedula', perm: ['usuarios.admin', 'contratos.activar'], objetivo: 'activar-correo', titulo: 'Correo de la persona', texto: 'En la ficha del contrato confirma o escribe el correo de la persona.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Correo de la persona: persona@ejemplo.com', secundario: 'Se confirma o se corrige antes de enviar' }] } },
       { llevaA: 'contrato-activable', objetivoActa: 'activar-enviar', novedad: 'primer-ingreso-cedula', perm: ['usuarios.admin', 'contratos.activar'], objetivo: 'activar-enviar', titulo: 'Enviar el enlace', texto: 'Toca «Enviar enlace de primer ingreso»: sirve una vez y vence en 7 días.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una cuenta real', filas: [{ principal: 'Contrato 000123 · Persona de Ejemplo', secundario: 'Cuenta: Enlace enviado · vence en 7 días', marca: 'Enviado' }] } },
+      // NOVEDAD:contratos-ficha-unica — solo a quien ve fichas; lleva a la ficha real
+      { llevaA: 'contrato', objetivoActa: 'ficha-cdp', novedad: 'contratos-ficha-unica', perm: ['usuarios.admin', 'contratos.ver', 'contratos.cargar', 'contratos.actas'], objetivo: 'ficha-cdp', titulo: 'CDP y rubro', texto: 'El CDP con su valor, el RP y el rubro salen del acta.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'CDP 0000 · valor $ 8.000.000 · según el acta', secundario: 'El contrato dice otra forma de pago: vale la del acta', marca: 'Revisar' }] } },
     ],
   },
   // NOVEDAD:eliminar-logico — el módulo «Eliminados» solo existe con su novedad y para el administrador general (la ruta ya lo exige)
@@ -205,6 +207,7 @@ export function novedadesParaAviso({ novedades, content, anterior, descartadas =
 export function pasosDeAviso(nuevas, rutaOk) {
   return nuevas.flatMap((n) => {
     const p = (n.pasos ?? []).find((x) => rutaOk(x.ruta))
-    return p ? [{ ruta: p.ruta, objetivo: p.objetivo, titulo: 'Novedad', texto: n.corto }] : []
+    // NOVEDAD:contratos-ficha-unica: si el paso vive en una ficha o detalle (llevaA/objetivoActa), el aviso lo copia con su ejemplo para poder llevar a la ficha real
+    return p ? [{ ruta: p.ruta, objetivo: p.objetivo, titulo: 'Novedad', texto: n.corto, ...(p.llevaA ? { llevaA: p.llevaA, objetivoActa: p.objetivoActa, ...(p.ejemplo ? { ejemplo: p.ejemplo } : {}) } : {}) }] : []
   })
 }

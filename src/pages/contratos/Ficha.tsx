@@ -9,11 +9,19 @@ type Ficha = Record<string, string | number | null | string[]>
 // NOVEDAD:contratos-actas-inicio — con la novedad la respuesta trae además fechas, supervisor, cronograma y garantías; sin ella la ficha queda idéntica
 interface Pago { item: number; fecha: string; descripcion: string; desde: string; hasta: string; valor: number }
 interface Garantia { aseguradora: string; numeroPoliza: string; amparo: string; valorAsegurado: number | null; vigenciaDesde: string; vigenciaHasta: string }
-interface Detalle { id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; activacion?: Activacion; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; garantias?: Garantia[] }
+// NOVEDAD:contratos-ficha-unica — con la novedad la respuesta trae `vigente`: cada dato del contrato y del acta una sola vez, con su origen (el acta manda) y las diferencias; sin ella la ficha queda idéntica
+interface Dato { valor: string | number; origen: 'acta' | 'contrato' }
+interface Diferencia { campo: string; etiqueta: string; contrato: string | number; acta: string | number }
+interface Vigente { origen: 'acta' | 'contrato'; campos: Record<string, Dato>; diferencias: Diferencia[] }
+interface Detalle { vigente?: Vigente; id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; activacion?: Activacion; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; garantias?: Garantia[] }
 // NOVEDAD:primer-ingreso-cedula — con la novedad, quien puede mandar el enlace de primer ingreso recibe esto; los demás no
 interface Activacion { puede: boolean; correo: string; enviado: string | null; vence: string | null; estado: string | null }
 const diaHora = (iso: string | null | undefined) => (iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleDateString('es-CO') : '—')
 const fecha = (f: string | null | undefined) => (f && /^\d{4}-\d{2}-\d{2}$/.test(f) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : '—')
+const segun = (o: 'acta' | 'contrato') => (o === 'acta' ? 'según el acta' : 'según el contrato')
+/** NOVEDAD:contratos-ficha-unica — de dónde viene el dato, en letra pequeña pero legible. */
+const Origen = ({ o }: { o: 'acta' | 'contrato' }) => <span className="ml-1 text-xs font-normal text-slate-600">({segun(o)})</span>
+const ver = (v: string | number) => (typeof v === 'number' ? pesos(v) : /^\d{4}-\d{2}-\d{2}$/.test(v) ? fecha(v) : v)
 /** El valor asegurado viene en centavos. */
 const pesosCentavos = (c: number | null | undefined) => (typeof c === 'number' ? pesos(Math.round(c / 100)) : '—')
 
@@ -23,6 +31,36 @@ const GRUPOS: { titulo: string; campos: [string, string][] }[] = [
   { titulo: 'Objeto y lugar', campos: [['objeto', 'Objeto'], ['areaConocimiento', 'Área del conocimiento'], ['nucleoBasico', 'Núcleo básico'], ['componenteTexto', 'Componente según el contrato'], ['lugarEjecucion', 'Lugar de ejecución']] },
   { titulo: 'CDP y rubro', campos: [['cdpNumero', 'Número del CDP'], ['cdpFecha', 'Fecha del CDP'], ['rubro', 'Rubro'], ['concepto', 'Concepto'], ['formaPago', 'Forma de pago']] },
 ]
+
+/** NOVEDAD:contratos-ficha-unica — la sección «CDP y rubro» con los datos vigentes (los del acta si hay acta). */
+const CAMPOS_CDP: [string, string][] = [['cdpNumero', 'Número del CDP'], ['cdpFecha', 'Fecha del CDP'], ['cdpValor', 'Valor del CDP'], ['rpNumero', 'Número del RP'], ['rpValor', 'Valor del RP'], ['rpFecha', 'Fecha del RP'], ['rubro', 'Rubro'], ['concepto', 'Concepto'], ['formaPago', 'Forma de pago']]
+function SeccionCdp({ v }: { v: Vigente }) {
+  const filas = CAMPOS_CDP.filter(([k]) => v.campos[k])
+  return (
+    <section data-guia="ficha-cdp" className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+      <h3 className="font-bold">CDP y rubro <span className="text-xs font-normal text-slate-600">({segun(v.origen)})</span></h3>
+      {filas.length ? (
+        <dl className="grid gap-2 text-sm sm:grid-cols-2">
+          {filas.map(([k, r]) => (
+            <div key={k}><dt className="text-slate-500">{r}{v.campos[k].origen !== v.origen ? <Origen o={v.campos[k].origen} /> : null}</dt><dd className="break-words">{ver(v.campos[k].valor)}</dd></div>
+          ))}
+        </dl>
+      ) : <p className="text-sm text-slate-600">Todavía no hay datos de CDP.</p>}
+    </section>
+  )
+}
+
+/** NOVEDAD:contratos-ficha-unica — aviso cuando el contrato y el acta dicen cosas distintas: vale lo del acta. */
+function AvisoDiferencias({ lista }: { lista: Diferencia[] }) {
+  return (
+    <section role="note" className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+      <h3 className="font-bold">El contrato y el acta no coinciden</h3>
+      <ul className="space-y-1 text-sm">
+        {lista.map((x) => <li key={x.campo} className="break-words"><strong>{x.etiqueta}:</strong> el contrato dice «{ver(x.contrato)}», el acta dice «{ver(x.acta)}». Vale el del acta.</li>)}
+      </ul>
+    </section>
+  )
+}
 
 /** NOVEDAD:primer-ingreso-cedula — confirmar el correo de la persona y mandarle el enlace de primer ingreso (un solo uso, 7 días). */
 function ActivarCuenta({ id, cuenta, act, alCambiar }: { id: number; cuenta: string; act: Activacion; alCambiar: () => void }) {
@@ -103,6 +141,7 @@ export default function FichaContrato({ id }: { id: number }) {
   const dias = Number(f.plazoDias) || 0
   const plazo = [meses ? `${meses} mes${meses === 1 ? '' : 'es'}` : '', dias ? `${dias} día${dias === 1 ? '' : 's'}` : ''].filter(Boolean).join(' y ') || '—'
   const obligaciones = Array.isArray(f.obligaciones) ? f.obligaciones : []
+  const vig = d?.vigente // NOVEDAD:contratos-ficha-unica
   return (
     <div className="space-y-4">
       <a href="#/contratos" className="inline-flex min-h-[44px] min-w-[44px] items-center text-sky-800 underline">← Contratos</a>
@@ -115,20 +154,22 @@ export default function FichaContrato({ id }: { id: number }) {
           <dl className="grid gap-2 rounded-2xl bg-white p-4 text-sm ring-1 ring-black/5 sm:grid-cols-2">
             <div><dt className="text-slate-500">Componente</dt><dd>{d.componente ?? 'Sin componente'}</dd></div>
             <div><dt className="text-slate-500">Cuenta</dt><dd>{CUENTA[d.cuenta] ?? d.cuenta}{d.usuario ? ` · usuario ${d.usuario}` : ''}</dd></div>
-            <div><dt className="text-slate-500">Plazo</dt><dd>{plazo}</dd></div>
-            <div><dt className="text-slate-500">Valor total</dt><dd>{pesos(f.valorTotal as number | null)}</dd></div>
-            <div><dt className="text-slate-500">Mensualidad</dt><dd>{pesos(f.mensualidad as number | null)}</dd></div>
+            <div><dt className="text-slate-500">Plazo{vig?.campos.plazo ? <Origen o={vig.campos.plazo.origen} /> : null}</dt><dd>{vig?.campos.plazo ? String(vig.campos.plazo.valor) : plazo}</dd></div>
+            {vig && typeof f.valorTotal !== 'number' && !vig.campos.valorTotal ? null : <div><dt className="text-slate-500">Valor total{vig ? <Origen o={vig.campos.valorTotal?.origen ?? 'contrato'} /> : null}</dt><dd>{vig?.campos.valorTotal ? pesos(Number(vig.campos.valorTotal.valor)) : pesos(f.valorTotal as number | null)}</dd></div>}
+            {vig && typeof f.mensualidad !== 'number' ? null : <div><dt className="text-slate-500">Mensualidad{vig ? <Origen o="contrato" /> : null}</dt><dd>{pesos(f.mensualidad as number | null)}</dd></div>}
             <div><dt className="text-slate-500">Cargado por</dt><dd>{d.cargadoPor ?? '—'}</dd></div>
-            {d.fechas ? <><div><dt className="text-slate-500">Inicio</dt><dd>{fecha(d.fechas.inicio)}</dd></div><div><dt className="text-slate-500">Fin</dt><dd>{fecha(d.fechas.fin)}</dd></div></> : null}
+            {d.fechas ? <><div><dt className="text-slate-500">Inicio{vig ? <Origen o="acta" /> : null}</dt><dd>{fecha(d.fechas.inicio)}</dd></div><div><dt className="text-slate-500">Fin{vig ? <Origen o="acta" /> : null}</dt><dd>{fecha(d.fechas.fin)}</dd></div></> : null}
             {d.fechas ? <div><dt className="text-slate-500">Supervisor actual</dt><dd className="break-words">{d.supervisor?.nombre ?? 'Sin supervisor registrado'}</dd></div> : null}
           </dl>
           {d.activacion ? <ActivarCuenta id={d.id} cuenta={d.cuenta} act={d.activacion} alCambiar={() => void cargar()} /> : null}
-          {GRUPOS.map((g) => (
+          {vig?.diferencias.length ? <AvisoDiferencias lista={vig.diferencias} /> : null}
+          {vig ? <SeccionCdp v={vig} /> : null}
+          {GRUPOS.filter((g) => !(vig && g.titulo === 'CDP y rubro')).map((g) => (
             <section key={g.titulo} className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
               <h3 className="font-bold">{g.titulo}</h3>
               <dl className="grid gap-2 text-sm sm:grid-cols-2">
                 {g.campos.filter(([k]) => f[k] !== undefined && f[k] !== '' && f[k] !== null).map(([k, r]) => (
-                  <div key={k} className={k === 'objeto' ? 'sm:col-span-2' : ''}><dt className="text-slate-500">{r}</dt><dd className="break-words">{String(f[k])}</dd></div>
+                  <div key={k} className={k === 'objeto' ? 'sm:col-span-2' : ''}><dt className="text-slate-500">{r}{vig?.campos[k] ? <Origen o={vig.campos[k].origen} /> : null}</dt><dd className="break-words">{vig?.campos[k] ? String(vig.campos[k].valor) : String(f[k])}</dd></div>
                 ))}
               </dl>
             </section>
@@ -144,7 +185,7 @@ export default function FichaContrato({ id }: { id: number }) {
                 <ul className="space-y-2">
                   {d.cronograma.map((p) => (
                     <li key={p.item} className="rounded-xl border border-slate-200 p-3 text-sm">
-                      <p className="font-semibold">Pago {p.item} · {pesos(p.valor)}</p>
+                      <p className="font-semibold">Pago {p.item}{typeof p.valor === 'number' ? ` · ${pesos(p.valor)}` : ''}</p>
                       <p className="text-slate-600">Periodo {fecha(p.desde)} al {fecha(p.hasta)} · fecha de pago {fecha(p.fecha)}</p>
                       {p.descripcion ? <p className="break-words text-slate-600">{p.descripcion}</p> : null}
                     </li>
@@ -160,7 +201,7 @@ export default function FichaContrato({ id }: { id: number }) {
                 {d.garantias.map((g, i) => (
                   <li key={i} className="rounded-xl border border-slate-200 p-3 text-sm">
                     <p className="font-semibold break-words">{g.aseguradora || 'Aseguradora sin nombre'} · póliza {g.numeroPoliza || '—'}</p>
-                    <p className="break-words text-slate-600">{g.amparo || 'Sin amparo'} · {pesosCentavos(g.valorAsegurado)}</p>
+                    <p className="break-words text-slate-600">{g.amparo || 'Sin amparo'}{typeof g.valorAsegurado === 'number' ? ` · ${pesosCentavos(g.valorAsegurado)}` : ''}</p>
                     <p className="text-slate-600">Vigente del {fecha(g.vigenciaDesde)} al {fecha(g.vigenciaHasta)}</p>
                   </li>
                 ))}

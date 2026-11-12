@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import { esAdminComponente, permisosDe } from '../../shared/visitas.js'
 import { actualizarUsuario, crearUsuario, listarUsuarios, usuarioPorIdTodos, usuarioPorNombre } from './datos.js'
 import { HttpError } from './security.js'
-import { novedadAprobada } from '../../shared/control.js'
+import { entregada, novedadAprobada } from '../../shared/control.js'
 import { readContent, writeContent } from './store.js'
 import { verIntento } from './intentos.js'
 import { contenidoCorto, novedadActiva } from './novedadCache.js'
@@ -98,7 +98,7 @@ async function usuarioDelToken(token) {
   // (la caché corta de 5 s), así que para todas las demás nada cambia. Falla CERRADO: si no se puede leer lo aprobado, una cuenta eliminada no pasa.
   if (u.eliminado) {
     const c = await contenidoCorto()
-    if (!c || novedadAprobada(c, 'eliminar-logico')) return null
+    if (!c || entregada(c, 'eliminar-logico')) return null // aprobada aunque sin permiso de uso: la cuenta eliminada sigue sin entrar
   }
   if (await estaRevocado(token)) return null // NOVEDAD:sesion-cierre-real
   if (await cuentaVencida(u)) return null // NOVEDAD:primer-ingreso-cedula: pasada la fecha de fin del acta, la cuenta se desactiva (no se borra) y la sesión deja de servir

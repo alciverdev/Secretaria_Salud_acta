@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 process.env.DATABASE_URL = ''
 
 const CONTRATOS = ['contratos-carga', 'contratos-actas-inicio', 'primer-ingreso-cedula']
+const UNICA = 'contratos-ficha-unica' // NOVEDAD:contratos-ficha-unica: su único paso vive en la ficha y sale a quien ve fichas
 const PERM = { 'contratos-carga': 'contratos.cargar', 'contratos-actas-inicio': 'contratos.actas', 'primer-ingreso-cedula': 'contratos.activar' }
 // espejo de rutaPermitida('/contratos') en src/lib/acceso-rutas.ts: la novedad de carga y algún permiso de contratos
 const ctxDe = (aprobadas, permisos) => {
@@ -58,6 +59,11 @@ test('guía de Contratos: cada novedad aprobada da sus pasos solo a quien tiene 
   const admin = ctxDe(['guia-por-modulo', ...CONTRATOS], ['usuarios.admin'])
   assert.equal(pasosDeModulo(m, admin).length, 9)
   assert.equal(guiaCompleta(admin, 'contratos').length, 9)
+  // con la novedad de la ficha única: un paso más, a quien ve fichas, y nada sin permiso
+  const conUnica = ['guia-por-modulo', ...CONTRATOS, UNICA]
+  assert.equal(pasosDeModulo(m, ctxDe(conUnica, ['usuarios.admin'])).length, 10)
+  assert.deepEqual(titulos(pasosDeModulo(m, ctxDe(conUnica, ['contratos.ver']))), ['Contratos cargados', 'CDP y rubro'])
+  assert.ok(!titulos(pasosDeModulo(m, ctxDe(conUnica, ['contratos.activar']))).includes('CDP y rubro'))
   // quien solo ve contratos (contratos.ver) solo ve la lista
   assert.deepEqual(titulos(pasosDeModulo(m, ctxDe(['guia-por-modulo', ...CONTRATOS], ['contratos.ver']))), ['Contratos cargados'])
   // sin acceso a la pantalla, nada
@@ -79,7 +85,12 @@ test('guía de Contratos: cada novedad sigue siendo nueva y condicionada, y todo
   const m = GUIA.find((x) => x.modulo === 'contratos')
   const usadas = new Set()
   for (const p of m.pasos) {
-    assert.ok(p.novedad && CONTRATOS.includes(p.novedad), `${p.titulo}: sin novedad de contratos`)
+    assert.ok(p.novedad && [...CONTRATOS, UNICA].includes(p.novedad), `${p.titulo}: sin novedad de contratos`)
+    if (p.novedad === UNICA) {
+      assert.deepEqual(p.perm, ['usuarios.admin', 'contratos.ver', 'contratos.cargar', 'contratos.actas'])
+      assert.equal(p.llevaA, 'contrato')
+      continue
+    }
     usadas.add(p.novedad)
     assert.ok(p.titulo.split(/\s+/).length <= 4 && p.texto.split(/\s+/).length <= 14, `${p.titulo}: muy largo`)
     for (const o of [p.objetivo, p.objetivoActa].flat().filter(Boolean)) assert.ok(existentes.has(o), `el data-guia «${o}» no existe en src`)
@@ -89,6 +100,7 @@ test('guía de Contratos: cada novedad sigue siendo nueva y condicionada, y todo
     if (['activar-correo', 'activar-enviar'].includes(p.objetivo)) assert.equal(p.llevaA, 'contrato-activable')
   }
   assert.deepEqual([...usadas].sort(), [...CONTRATOS].sort())
+  assert.ok(m.pasos.some((p) => p.novedad === UNICA))
   // las tres novedades siguen siendo nuevas y con su guía propia, y los dos pasos de la ficha de la última también llevan a ella
   for (const id of CONTRATOS) {
     const n = NOVEDADES.find((x) => x.id === id)

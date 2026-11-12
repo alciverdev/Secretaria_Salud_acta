@@ -1,13 +1,13 @@
 import crypto from 'node:crypto'
 import { Router } from 'express'
-import { analizarActa, analizarContrato, MAX_FILAS, MAX_FILAS_ACTAS, MAX_TEXTO, resolverComponente, validarActa, validarFicha, verificarActa } from '../../../shared/contratos/index.js'
+import { analizarActa, analizarContrato, compararComunes, mezclarContratoActa, reconstruirActa, rellenarActa, separarActa, MAX_FILAS, MAX_FILAS_ACTAS, MAX_TEXTO, resolverComponente, validarActa, validarFicha, verificarActa } from '../../../shared/contratos/index.js'
 import { CORREO_OK } from '../../../shared/identidad.js'
 import { hashClave, requireAuth, requireIdentidad } from '../auth.js'
 import { DIAS_ENLACE, correoListo, fechaLarga, hoyColombia, nuevoToken, sha } from '../activacion.js' // NOVEDAD:primer-ingreso-cedula
 import { enviarCorreo } from '../correo.js'
 import { sumarIntento } from '../intentos.js'
 import { actaDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearActivacion, crearContratoConCuenta, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, ultimaActivacionDeUsuario, usuarioPorId, usuarioPorNombre, vigenciaDeCuenta } from '../datos.js'
-import { alcanceContratos, contratosActasActivo, primerIngresoActivo } from '../gestion.js'
+import { alcanceContratos, contratosActasActivo, fichaUnicaActiva, primerIngresoActivo } from '../gestion.js'
 import { requireNovedad } from '../guardNovedad.js'
 import { clientIp, HttpError, rateLimit } from '../security.js'
 
@@ -46,6 +46,29 @@ function puedeVer(user, c) {
   // NOVEDAD:primer-ingreso-cedula: quien manda enlaces ve los contratos de su componente (el permiso solo existe con la novedad)
   const activar = alcanceContratos(user, 'contratos.activar')
   return Boolean(activar && puedeEn(activar, c.componenteId))
+}
+
+/** NOVEDAD:contratos-ficha-unica — ¿puede ver dinero de este contrato? La persona (lo suyo), el general, quien tiene «ver» o quien lo cargó, dentro de su componente. Quien solo manda enlaces no. */
+function puedeMontos(user, c) {
+  if (c.userId === user.id) return true
+  const ver = alcanceContratos(user, 'contratos.ver')
+  if (ver && (ver.todo || puedeEn(ver, c.componenteId))) return true
+  const actas = alcanceContratos(user, 'contratos.actas') // quien carga actas dentro de su componente ve los montos de ese componente
+  if (actas && puedeEn(actas, c.componenteId)) return true
+  const cargar = alcanceContratos(user, 'contratos.cargar')
+  return Boolean(cargar && c.cargadoPor === user.id && puedeEn(cargar, c.componenteId))
+}
+
+/** NOVEDAD:contratos-ficha-unica — quita TODO el dinero de la respuesta de la ficha (valor, mensualidad, CDP, RP, cronograma, garantías, impuestos): quien no ve montos no recibe ninguno. */
+function sinMontos(ficha) {
+  delete ficha.ficha.valorTotal
+  delete ficha.ficha.mensualidad
+  if (ficha.acta) {
+    const q = (o) => (o ? { ...o, valor: null } : o)
+    Object.assign(ficha.acta, { cdp: q(ficha.acta.cdp), rp: q(ficha.acta.rp), totalCronograma: null, impuestos: (ficha.acta.impuestos ?? []).map((i) => ({ ...i, valorBase: null, valor: null })) })
+  }
+  if (ficha.cronograma) ficha.cronograma = ficha.cronograma.map((x) => ({ ...x, valor: null }))
+  if (ficha.garantias) ficha.garantias = ficha.garantias.map((g) => ({ ...g, valorAsegurado: null }))
 }
 
 // ---------- analizar: uno por petición; NO escribe nada ----------
@@ -155,6 +178,8 @@ router.post('/actas/analizar', rateLimit({ name: 'acta-analizar', max: 300, wind
   const existente = cont ? await actaDeContrato(cont.id) : null
   out.yaCargada = Boolean(existente && existente.numeroActa === c.numeroActa)
   if (cont) out.contrato = { id: cont.id, numeroContrato: cont.numero, componenteId: cont.componenteId, componente: nombreComp(await listarComponentes(), cont.componenteId), nombreContratista: `${cont.ficha?.nombres ?? ''} ${cont.ficha?.apellidos ?? ''}`.trim(), tieneActa: Boolean(existente) }
+  // NOVEDAD:contratos-ficha-unica: una línea por dato común («coincide» o «difiere») y lo que el contrato aporta donde el acta no trae nada
+  if (cont && (await fichaUnicaActiva(req))) Object.assign(out, compararComunes({ ...cont.ficha, numeroContrato: cont.numero }, c, { montos: puedeMontos(req.user, cont) }))
   let v = verificarActa(c, cont ? paraActa(cont) : null, { tieneActa: Boolean(existente), yaCargada: out.yaCargada })
   if (fuera) v = [{ campo: 'numeroContrato', nivel: 'error', mensaje: OTRO_COMPONENTE }, ...v.filter((x) => !(x.campo === 'numeroContrato' && x.nivel === 'error'))]
   out.advertencias.push(...v)
@@ -167,9 +192,21 @@ async function guardarActa(req, fila, indice) {
   const base = { indice, numeroContrato: String(fila?.numeroContrato ?? '').replace(/\D+/g, '').slice(0, 30) }
   const error = (motivo, errores = []) => ({ ...base, estado: 'error', motivo, errores })
   try {
+    // NOVEDAD:contratos-ficha-unica: los datos comunes que el acta no trae se toman del contrato antes de revisar (el contrato ya los tiene guardados)
+    const unica = await fichaUnicaActiva(req)
+    let sinDato = [] // lo que el acta no trajo y se completó con el contrato
+    if (unica) {
+      const num = String(fila.numeroContrato ?? '').replace(/\D+/g, '')
+      const c0 = Number.isInteger(fila.contratoId) ? await contratoPorId(fila.contratoId) : num ? await contratoPorNumero(num) : null
+      if (c0) {
+        const cmp = compararComunes({ ...c0.ficha, numeroContrato: c0.numero }, fila)
+        sinDato = cmp.comunes.filter((x) => x.estado === 'sin-dato').map((x) => x.campo)
+        fila = rellenarActa(fila, cmp.relleno)
+      }
+    }
     const v = validarActa(fila)
     if (!v.ok) return error(v.errores[0].mensaje, v.errores)
-    const acta = v.acta
+    let acta = v.acta
     // el contrato: el que dice contratoId (o, sin él, el del número del acta); debe existir, ser el mismo número y ser del alcance de quien carga
     const pedido = fila.contratoId === undefined || fila.contratoId === null || fila.contratoId === '' ? null : fila.contratoId
     if (pedido !== null && !Number.isInteger(pedido)) return error('El contrato no es válido.', [{ campo: 'contratoId', mensaje: 'El contrato no es válido.' }])
@@ -182,6 +219,11 @@ async function guardarActa(req, fila, indice) {
     if (existente) return error(YA_TIENE_ACTA, [{ campo: 'numeroActa', mensaje: YA_TIENE_ACTA }])
     const problemas = verificarActa(acta, paraActa(cont), { tieneActa: false }).filter((x) => x.nivel === 'error')
     if (problemas.length) return error(problemas[0].mensaje, problemas.map(({ campo, mensaje }) => ({ campo, mensaje })))
+    // NOVEDAD:contratos-ficha-unica: del acta se guarda solo lo propio (+ las diferencias con el contrato); lo común vive una sola vez, en el contrato
+    if (unica) {
+      acta = separarActa(acta, { ...cont.ficha, numeroContrato: cont.numero })
+      acta.sinDato = [...new Set([...acta.sinDato, ...sinDato])]
+    }
     const r = await guardarActaDeContrato({ contratoId: cont.id, acta, cargadoPor: req.user.id })
     if (r.estado === 'ya-existia') return { ...base, estado: 'ya-existia', ...(puedeVer(req.user, cont) ? { contratoId: cont.id } : {}), mensaje: 'Esa acta ya estaba cargada; no se cambió nada.' }
     if (r.estado === 'conflicto') return error(r.motivo, [{ campo: 'numeroActa', mensaje: r.motivo }])
@@ -323,14 +365,22 @@ router.get('/:id', rateLimit({ name: 'contrato-ficha', max: 300, windowSec: 900 
   // NOVEDAD:contratos-actas-inicio: con ella la ficha trae las fechas, el acta (sin números de firma), el supervisor actual, el cronograma y las garantías; sin ella, idéntica a hoy
   if (await contratosActasActivo(req)) {
     const [acta, pagos, supervisores] = [await actaDeContrato(c.id), await pagosDeContrato(c.id), await supervisoresDeContrato(c.id)]
+    // capa de lectura: un acta guardada con «contratos-ficha-unica» se vuelve a completar con los datos del contrato; las anteriores se leen tal cual
+    const datosActa = acta ? reconstruirActa(acta.datos, { ...c.ficha, numeroContrato: c.numero }) : {}
     Object.assign(ficha, {
       fechas: { suscripcion: c.fechaSuscripcion, inicio: c.fechaInicio, fin: c.fechaFin },
-      acta: acta ? { numeroActa: acta.numeroActa, formato: acta.datos.formato ?? '', numeroContratoSecop: acta.datos.numeroContratoSecop ?? '', modalidad: acta.datos.modalidad ?? '', tipoContratacion: acta.datos.tipoContratacion ?? '', numeroProceso: acta.datos.numeroProceso ?? '', anticipo: c.anticipo, formaPago: acta.datos.formaPago ?? '', cdp: acta.datos.cdp ?? null, rp: acta.datos.rp ?? null, rubro: acta.datos.rubro ?? '', concepto: acta.datos.concepto ?? '', totalCronograma: acta.datos.totalCronograma ?? null, impuestos: acta.impuestos, cargadoPor: (await usuarioPorId(acta.cargadoPor))?.nombre ?? null, creado: acta.creado } : null,
+      acta: acta ? { numeroActa: acta.numeroActa, formato: datosActa.formato ?? '', numeroContratoSecop: datosActa.numeroContratoSecop ?? '', modalidad: datosActa.modalidad ?? '', tipoContratacion: datosActa.tipoContratacion ?? '', numeroProceso: datosActa.numeroProceso ?? '', anticipo: c.anticipo, formaPago: datosActa.formaPago ?? '', cdp: datosActa.cdp ?? null, rp: datosActa.rp ?? null, rubro: datosActa.rubro ?? '', concepto: datosActa.concepto ?? '', totalCronograma: datosActa.totalCronograma ?? null, impuestos: acta.impuestos, cargadoPor: (await usuarioPorId(acta.cargadoPor))?.nombre ?? null, creado: acta.creado } : null,
       supervisor: ((s) => (s ? { nombre: s.nombre, desde: s.desde ?? null } : null))(supervisores.find((s) => s.actual)),
       cronograma: pagos.map((p) => ({ item: p.item, fecha: p.fecha, descripcion: p.descripcion, desde: p.desde, hasta: p.hasta, valor: p.valor, origen: p.origen })),
       garantias: acta ? acta.garantias : [],
     })
-  }
+    // NOVEDAD:contratos-ficha-unica: contrato y acta mezclados (el acta manda), cada dato una vez y con su origen; los montos solo para quien ya puede ver dinero. Sin la novedad no existe `vigente`.
+    if (await fichaUnicaActiva(req)) {
+      const montos = puedeMontos(req.user, c)
+      ficha.vigente = mezclarContratoActa({ ficha: { ...c.ficha, numeroContrato: c.numero }, acta: acta ? datosActa : null, montos })
+      if (!montos) sinMontos(ficha)
+    }
+  } else if (await fichaUnicaActiva(req) && !puedeMontos(req.user, c)) sinMontos(ficha)
   // NOVEDAD:primer-ingreso-cedula: quien puede mandar el enlace ve el correo por confirmar y el estado del último enlace (nunca el enlace ni su hash)
   const activar = (await primerIngresoActivo(req)) ? alcanceContratos(req.user, 'contratos.activar') : null
   if (activar && puedeEn(activar, c.componenteId)) {

@@ -4,11 +4,14 @@ import { MAX_PDF_BYTES, MAX_PDF_TANDA, MAX_FILAS_ACTAS, MAX_CRONOGRAMA, MAX_GARA
 import { api, ApiError } from '../../lib/api.ts'
 import { entradasDe, textoDePdf, type Entrada } from '../../lib/contratos/extraer.ts'
 import { ConfirmarGuardar } from './Cargar.tsx'
+import { pesos } from '../../lib/contratos/formato.ts'
 
 // NOVEDAD:contratos-actas-inicio — cargar las actas de inicio de contratos YA cargados: elegir (carpeta, ZIP o PDF) → leer de a uno → vista previa editable → guardar de a 5.
 // Nada de lo leído se escribe en la consola ni se guarda en el navegador; el PDF nunca sale del equipo (solo su texto).
 interface ContratoRef { id: number; numeroContrato: string; componenteId: number | null; componente: string | null; nombreContratista: string; tieneActa: boolean }
-type Analisis = ResultadoActa & { contrato: ContratoRef | null; yaCargada: boolean }
+// NOVEDAD:contratos-ficha-unica — con la novedad el servidor dice, de cada dato que el acta comparte con el contrato, si coincide, difiere o el acta no lo trae; sin ella estos campos no llegan y todo se edita como siempre
+interface Comun { campo: string; etiqueta: string; estado: 'coincide' | 'difiere' | 'sin-dato'; contrato: string; acta: string; monto: boolean }
+type Analisis = ResultadoActa & { contrato: ContratoRef | null; yaCargada: boolean; comunes?: Comun[]; relleno?: Record<string, string | number> }
 interface Resultado { indice: number; numeroContrato: string; estado: 'creado' | 'ya-existia' | 'error'; motivo?: string; errores?: { campo: string; mensaje: string }[]; contratoId?: number; cuentaCompleta?: boolean; mensaje?: string }
 type Fila = Record<string, string>
 /** Lo editable de un acta: cada dato suelto como texto (la ruta de CDP y RP lleva punto: «cdp.numero») y cuatro listas. */
@@ -24,6 +27,7 @@ interface Item {
   adv: Advertencia[]
   contrato: ContratoRef | null
   yaCargada: boolean
+  comunes?: Comun[]
   incluir: boolean
   tocados: string[]
   res?: Resultado
@@ -42,6 +46,8 @@ const GRUPOS: { titulo: string; campos: [string, string, Tipo?][] }[] = [
 const ESCALARES = ['numeroActa', 'formato', 'modalidad', 'tipoContratacion', 'justificacion', 'numeroProceso', 'numeroContrato', 'numeroContratoSecop', 'fechaSuscripcion', 'objeto', 'contratista', 'identificacionContratista', 'representanteLegal', 'valorContrato', 'anticipo', 'formaPago', 'plazoMeses', 'plazoDias', 'interventor', 'rubro', 'concepto', 'fechaInicio', 'fechaFin', 'supervisorFirma', 'numeroFirmaContratista', 'numeroFirmaSupervisor', 'totalCronograma']
 const NUMERICOS = new Set(['valorContrato', 'anticipo', 'plazoMeses', 'plazoDias', 'totalCronograma', 'cdp.valor', 'rp.valor'])
 const SUB = ['numero', 'valor', 'fecha']
+/** NOVEDAD:contratos-ficha-unica — lo que el acta comparte con el contrato: no se edita aquí (vive una vez, en el contrato); se muestra una línea de comparación. */
+const COMUNES_ACTA = new Set(['numeroContrato', 'numeroProceso', 'modalidad', 'tipoContratacion', 'justificacion', 'objeto', 'contratista', 'identificacionContratista', 'plazoMeses', 'plazoDias', 'valorContrato', 'formaPago', 'cdp.numero', 'cdp.fecha', 'rubro', 'concepto'])
 
 interface Col { k: string; rotulo: string; tipo?: Tipo }
 const LISTAS: Record<LISTA, { titulo: string; uno: string; max: number; cols: Col[]; numericos: string[]; nota?: string }> = {
@@ -62,10 +68,12 @@ const txt = (v: unknown) => (v === null || v === undefined ? '' : String(v))
 const filaTxt = (o: unknown): Fila => Object.fromEntries(Object.entries((o ?? {}) as Record<string, unknown>).map(([k, v]) => [k, txt(v)]))
 
 /** El acta leída → lo editable (todo texto). */
-function editableDeActa(c: CamposActa): Ed {
+function editableDeActa(c: CamposActa, relleno?: Record<string, string | number>): Ed {
   const s: Record<string, string> = {}
   for (const k of ESCALARES) s[k] = txt((c as unknown as Record<string, unknown>)[k])
   for (const [g, o] of [['cdp', c.cdp], ['rp', c.rp]] as const) for (const k of SUB) s[`${g}.${k}`] = txt((o as unknown as Record<string, unknown> | null)?.[k])
+  // NOVEDAD:contratos-ficha-unica: lo que el acta no trae se toma del contrato (así la revisión no pide escribirlo otra vez)
+  for (const [k, v] of Object.entries(relleno ?? {})) if ((s[k] ?? '') === '' || (/^plazo/.test(k) && s[k] === '0')) s[k] = txt(v)
   return { s, l: { supervisores: (c.supervisores ?? []).map(filaTxt), impuestos: (c.impuestos ?? []).map(filaTxt), garantias: (c.garantias ?? []).map(filaTxt), cronograma: (c.cronograma ?? []).map(filaTxt) } }
 }
 
@@ -126,6 +134,25 @@ function Dato({ id, rotulo, tipo, valor, avisos, onChange }: { id: string; rotul
   )
 }
 
+/** NOVEDAD:contratos-ficha-unica — una línea compacta por cada dato que el acta comparte con el contrato (el del acta es el vigente). */
+function LineasComunes({ lista, avisos }: { lista: Comun[]; avisos: Advertencia[] }) {
+  const ver = (c: Comun, v: string) => (c.monto && /^\d+$/.test(v) ? pesos(Number(v)) : v)
+  const bien = lista.filter((c) => c.estado === 'coincide')
+  const otros = lista.filter((c) => c.estado !== 'coincide')
+  return (
+    <section aria-label="Datos que el acta comparte con el contrato" className="space-y-1 rounded-lg bg-slate-50 p-3 text-sm">
+      <h4 className="font-bold text-slate-700">Datos que también trae el contrato</h4>
+      {bien.length ? <p className="break-words text-emerald-900">Coincide con el contrato ✓ ({bien.map((c) => c.etiqueta.toLowerCase()).join(', ')}).</p> : null}
+      {otros.map((c) => (
+        <p key={c.campo} className="break-words text-amber-900">
+          <strong>{c.etiqueta}:</strong> {c.estado === 'difiere' ? <>Difiere: el contrato dice «{ver(c, c.contrato)}», el acta dice «{ver(c, c.acta)}». Vale el del acta.</> : <>El acta no trae este dato: vale el del contrato («{ver(c, c.contrato)}»).</>}
+        </p>
+      ))}
+      {avisos.map((a, i) => <Aviso key={i} a={a} />)}
+    </section>
+  )
+}
+
 function Tarjeta({ it, bloqueada, cambiarS, cambiarL, quitarEn, ponerEn, incluir, quitarEste }: {
   it: Item; bloqueada: boolean
   cambiarS: (k: string, v: string) => void
@@ -142,6 +169,8 @@ function Tarjeta({ it, bloqueada, cambiarS, cambiarL, quitarEn, ponerEn, incluir
   const numeroEditado = (it.ed.s.numeroContrato ?? '').replace(/\D+/g, '')
   const titulo = `Acta ${it.ed.s.numeroActa || 'sin número'} · contrato ${it.ed.s.numeroContrato || 'sin número'}`
   const de = (campoDe: string) => avisos.filter((a) => a.campo === campoDe)
+  const unica = Boolean(it.comunes) // NOVEDAD:contratos-ficha-unica
+  const deComunes = unica ? avisos.filter((a) => COMUNES_ACTA.has(a.campo)) : []
   return (
     <div>
       <details open={nErr > 0 || nRev > 0} className="rounded-2xl bg-white ring-1 ring-black/5">
@@ -173,7 +202,8 @@ function Tarjeta({ it, bloqueada, cambiarS, cambiarL, quitarEn, ponerEn, incluir
             </label>
           ) : null}
           {sueltos.map((a, i) => <Aviso key={i} a={a} />)}
-          {GRUPOS.map((g) => (
+          {it.comunes?.length ? <LineasComunes lista={it.comunes} avisos={deComunes} /> : null}
+          {GRUPOS.map((g) => ({ ...g, campos: unica ? g.campos.filter(([k]) => !COMUNES_ACTA.has(k)) : g.campos })).filter((g) => g.campos.length).map((g) => (
             <fieldset key={g.titulo} disabled={bloqueada} className="space-y-3">
               <legend className="mb-1 text-sm font-bold text-slate-700">{g.titulo}</legend>
               {g.titulo === 'CDP, RP y rubro' ? [...de('cdp'), ...de('rp')].map((a, i) => <Aviso key={`s${i}`} a={a} />) : null}
@@ -298,7 +328,7 @@ export default function Actas() {
         }
         const adv = [...a.advertencias]
         if (a.yaCargada) adv.unshift({ campo: 'numeroActa', nivel: 'info', mensaje: 'Esta acta ya está cargada: si la incluyes, no se cambia nada.' })
-        poner(n.id, { estado: 'listo', ed: editableDeActa(a.campos), adv, contrato: a.contrato, yaCargada: a.yaCargada, incluir: !a.yaCargada })
+        poner(n.id, { estado: 'listo', ed: editableDeActa(a.campos, a.relleno), adv, comunes: a.comunes, contrato: a.contrato, yaCargada: a.yaCargada, incluir: !a.yaCargada })
       } catch (err) {
         poner(n.id, { estado: 'rechazado', mensaje: err instanceof ApiError || err instanceof Error ? err.message : 'No se pudo leer este PDF.' })
         if (err instanceof ApiError && (err.status === 403 || err.status === 429)) break
