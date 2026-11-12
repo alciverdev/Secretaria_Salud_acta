@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { esAdminComponente, permisosDe } from '../../shared/visitas.js'
-import { actualizarUsuario, crearUsuario, listarUsuarios, usuarioPorId, usuarioPorNombre } from './datos.js'
+import { actualizarUsuario, crearUsuario, listarUsuarios, usuarioPorIdTodos, usuarioPorNombre } from './datos.js'
 import { HttpError } from './security.js'
 import { novedadAprobada } from '../../shared/control.js'
 import { readContent, writeContent } from './store.js'
@@ -92,8 +92,14 @@ async function usuarioDelToken(token) {
     return null
   }
   if (!Number.isInteger(p.sub) || !(p.exp > Date.now() / 1000)) return null
-  const u = await usuarioPorId(p.sub)
+  const u = await usuarioPorIdTodos(p.sub) // NOVEDAD:eliminar-logico: se lee aunque esté eliminada para poder rechazarla aquí (solo es una lectura, la misma de siempre)
   if (!u || !u.activo || huella(u.hash) !== p.st) return null
+  // NOVEDAD:eliminar-logico: una cuenta eliminada deja de valer en su siguiente petición (401 como cuenta inactiva). Solo se mira lo aprobado cuando la cuenta ESTÁ eliminada
+  // (la caché corta de 5 s), así que para todas las demás nada cambia. Falla CERRADO: si no se puede leer lo aprobado, una cuenta eliminada no pasa.
+  if (u.eliminado) {
+    const c = await contenidoCorto()
+    if (!c || novedadAprobada(c, 'eliminar-logico')) return null
+  }
   if (await estaRevocado(token)) return null // NOVEDAD:sesion-cierre-real
   if (await cuentaVencida(u)) return null // NOVEDAD:primer-ingreso-cedula: pasada la fecha de fin del acta, la cuenta se desactiva (no se borra) y la sesión deja de servir
   return u

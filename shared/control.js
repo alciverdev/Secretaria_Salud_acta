@@ -985,6 +985,21 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'eliminar-logico',
+    modulo: 'Usuarios',
+    titulo: 'Eliminar y restaurar cualquier registro (solo el administrador general)',
+    corto: 'Eliminar y restaurar cualquier registro',
+    desc: 'El administrador general (y nadie más: ni el de componente ni un permiso individual) puede eliminar cualquier cosa con el botón «Eliminar»: una persona, un contrato, el acta de un contrato, un acta de evaluación en cualquier estado, una evidencia, una visita, un componente o un subcomponente. Nunca se borra de verdad: queda guardado con quién y cuándo lo eliminó y se restaura desde la nueva pantalla «Eliminados». Antes de eliminar ve el resumen de lo que caerá en cascada (por ejemplo, a una persona: su contrato, su acta, sus pagos, sus actas de evaluación, sus evidencias y sus visitas) y tiene que escribir su cédula, número o nombre para confirmar; un componente con personas o actas no se elimina sin avisar y confirmar. Lo eliminado desaparece de todas partes (listas, búsquedas, PDF, conteos, ingreso: la cuenta eliminada no entra y su sesión se cierra en su siguiente petición) y una cédula eliminada no impide volver a crearla. «Restaurar» devuelve exactamente lo que cayó junto, y si la cédula o el número ya se volvió a crear, lo dice. No se puede eliminar la propia cuenta ni la última cuenta de administrador general. En el Historial solo queda «Eliminó a la persona 12» o «Restauró el contrato 5», sin cédula, nombre, correo ni valores. Sin esta novedad todo sigue como hoy.',
+    requiere: ['usuarios-acceso'],
+    perm: ['usuarios.admin'],
+    // NOVEDAD:eliminar-logico: la guía solo sale al administrador general (los tres pasos señalan lo que nombran; el de la ficha del contrato lleva a un contrato real y, si no hay, muestra su ejemplo rotulado)
+    pasos: [
+      { ruta: '/usuarios', objetivo: 'usuarios-eliminar', titulo: 'Eliminar a una persona', texto: 'Toca «Eliminar» en su tarjeta: escribe su cédula y ve antes lo que caerá con ella.' },
+      { ruta: '/contratos', llevaA: 'contrato', objetivoActa: 'contrato-eliminar', objetivo: 'contrato-eliminar', titulo: 'Eliminar un contrato', texto: 'En la ficha, «Eliminar contrato» lo quita con su acta, sus pagos y su supervisor.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un contrato real', filas: [{ principal: 'Eliminar contrato 000123', secundario: 'Caen con él: su acta, 6 pagos y su supervisor', marca: 'Eliminar' }] } },
+      { ruta: '/eliminados', objetivo: 'eliminados-lista', titulo: 'Restaurar lo eliminado', texto: 'Aquí está todo lo eliminado: toca «Restaurar» y vuelve junto con lo que cayó con él.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una persona real', filas: [{ principal: 'Persona de Ejemplo · eliminada el 12/11/2026', secundario: 'Cayeron con ella: 1 contrato, 1 acta de contrato, 6 pagos', marca: 'Restaurar' }] } },
+    ],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronRight, Search } from 'lucide-react'
 import { DatosFoto, Miniatura, VisorFoto } from '../components/Fotos.tsx'
 import Paginado from '../components/Paginado.tsx'
+import BotonEliminar from '../components/Eliminar.tsx' // NOVEDAD:eliminar-logico
 import { api } from '../lib/api.ts'
 import { useNovedad } from '../lib/novedad.ts'
 import { fechaCorta, type Evidencia } from '../lib/evidencias.ts'
@@ -66,7 +67,7 @@ const contar = (lista: ActaEvidencias[]) => {
 }
 
 /** Un acta con sus fotos (se abren al tocar «Ver fotos»). */
-function TarjetaActa({ a }: { a: ActaEvidencias }) {
+function TarjetaActa({ a, recargar }: { a: ActaEvidencias; recargar: () => void }) {
   const [ver, setVer] = useState(false)
   const [abierta, setAbierta] = useState<Evidencia | null>(null)
   const alt = (e: Evidencia) => `Evidencia ${a.evidencias.indexOf(e) + 1} del acta ${a.numero ?? ''} · ${a.establecimiento}`
@@ -89,6 +90,7 @@ function TarjetaActa({ a }: { a: ActaEvidencias }) {
           </button>
         )}
         <a href={`#/actas/${a.id}`} className="grid min-h-11 place-items-center rounded-lg border border-slate-300 px-4 text-sm font-medium">Abrir el acta</a>
+        <BotonEliminar tipo="acta" id={a.id} nombre={`el acta ${a.numero ?? 'en borrador'}`} alHecho={recargar} />
       </div>
       {ver && (
         <Paginado items={a.evidencias} siempre etiqueta="fotos">
@@ -98,6 +100,7 @@ function TarjetaActa({ a }: { a: ActaEvidencias }) {
                 <li key={e.id} className="space-y-1">
                   <Miniatura e={e} alt={alt(e)} onAbrir={() => setAbierta(e)} className="sm:max-w-md" />
                   <DatosFoto e={e} />
+                  <BotonEliminar tipo="evidencia" id={e.id} nombre={`la foto ${a.evidencias.indexOf(e) + 1} del acta ${a.numero ?? ''}`} alHecho={recargar} />
                 </li>
               ))}
             </ul>
@@ -117,11 +120,12 @@ export default function Evidencias() {
   const porAnio = useNovedad('evidencias-por-anio')
   const NIVELES_USO = porAnio ? NIVELES_ANIO : NIVELES
 
-  useEffect(() => {
+  const recargar = useCallback(() => {
     api<{ actas: ActaEvidencias[] }>('/evidencias')
       .then((d) => setActas(d.actas))
       .catch((e) => setError(e.message))
   }, [])
+  useEffect(recargar, [recargar])
 
   // las actas del nivel donde se está (lo elegido en cada nivel anterior)
   const enCamino = useMemo(() => (actas ?? []).filter((a) => camino.every((k, i) => NIVELES_USO[i].clave(a) === k)), [actas, camino])
@@ -208,7 +212,7 @@ export default function Evidencias() {
           <h3 className="text-xs font-semibold tracking-wider text-sky-800 uppercase">{buscar.trim() ? `Resultados · ${contar(resultados)}` : `Actas · ${contar(resultados)}`}</h3>
           {!resultados.length && <p className="text-sm text-slate-600">Ningún acta coincide con «{buscar}»{camino.length ? ' aquí. Prueba desde «Todas».' : '.'}</p>}
           <Paginado items={resultados} siempre reinicio={`${camino.join('/')}|${buscar}`} etiqueta="actas">
-            {(pagina) => <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">{pagina.map((a) => <TarjetaActa key={a.id} a={a} />)}</ul>}
+            {(pagina) => <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">{pagina.map((a) => <TarjetaActa key={a.id} a={a} recargar={recargar} />)}</ul>}
           </Paginado>
         </section>
       )}

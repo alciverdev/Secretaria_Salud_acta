@@ -444,7 +444,7 @@ test('la novedad está registrada: nueva, con su guía (parte B), justo antes de
   assert.deepEqual(n.requiere, ['contratos-carga'])
   assert.ok(n.corto.split(' ').length <= 8, n.corto)
   assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 1].id, 'primer-ingreso-cedula') // la siguiente novedad (primer-ingreso-cedula) va justo después; «primera-apertura» sigue después de ella
-  assert.equal(NOVEDADES.indexOf(n) + 2, NOVEDADES.findIndex((x) => x.id === 'primera-apertura'))
+  assert.equal(NOVEDADES.indexOf(n) + 3, NOVEDADES.findIndex((x) => x.id === 'primera-apertura'))
   assert.equal(NOVEDADES.indexOf(n) - 1, NOVEDADES.findIndex((x) => x.id === 'contratos-carga'))
   const { PERMISOS, permisosOfrecidos } = await import('../shared/visitas.js')
   assert.equal(PERMISOS.find((p) => p.id === 'contratos.actas')?.novedad, 'contratos-actas-inicio')

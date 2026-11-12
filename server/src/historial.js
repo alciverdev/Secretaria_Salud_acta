@@ -28,6 +28,14 @@ function conTope(promesa, ms) {
 const TIPOS_ARCHIVO = { cedula_pdf: 'la cédula', foto: 'la foto', cara_cedula: 'la cara de la cédula' }
 const SEGUROS = ['nombre', 'usuario', 'tipo', 'sigla', 'motivo', 'para', 'municipio', 'rol', 'activo', 'aprobar', 'permisos', 'componenteId', 'subcomponenteId', 'adminComponentes', 'apoyo', 'lider', 'formatos', 'correo', 'email']
 
+// NOVEDAD:eliminar-logico: «a la persona 12», «el contrato 5»… solo de una lista fija y con el número interno entero
+const REGISTRO_HISTORIAL = { persona: 'a la persona', contrato: 'el contrato', 'acta-contrato': 'el acta del contrato', acta: 'el acta de evaluación', evidencia: 'la evidencia', visita: 'la visita', componente: 'el componente', subcomponente: 'el subcomponente' }
+const registroDe = (b) => {
+  const tipo = typeof b?.tipo === 'string' && Object.hasOwn(REGISTRO_HISTORIAL, b.tipo) ? REGISTRO_HISTORIAL[b.tipo] : null
+  const id = Number(b?.id)
+  return tipo && Number.isSafeInteger(id) && id > 0 ? `${tipo} ${id}` : 'un registro'
+}
+
 /** Qué fue, en palabras: [módulo, acción]. id = el número que viene en la ruta. */
 function describir(m, p, b, ok) {
   const n = (x) => (x ? ` «${x}»` : '')
@@ -72,6 +80,9 @@ function describir(m, p, b, ok) {
     ['POST', /^\/mis-datos\/borrado$/, () => ['Mis datos', 'Pidió borrar sus datos personales']],
     ['DELETE', /^\/mis-datos\/borrado$/, () => ['Mis datos', 'Canceló el pedido de borrar sus datos']],
     ['PUT', /^\/avisos\/leidos$/, () => ['Avisos', 'Leyó sus avisos']],
+    // NOVEDAD:eliminar-logico: solo el tipo y el número interno (nunca cédula, nombre, correo ni valores)
+    ['POST', /^\/eliminados\/eliminar$/, () => ['Eliminados', `Eliminó ${registroDe(b)}`]],
+    ['POST', /^\/eliminados\/restaurar$/, () => ['Eliminados', `Restauró ${registroDe(b)}`]],
   ]
   for (const [met, re, f] of reglas) if (met === m && re.test(p)) return { id, quePaso: f() }
   return null

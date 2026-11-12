@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../../lib/api.ts'
 import { CUENTA, pesos } from '../../lib/contratos/formato.ts'
+import BotonEliminar from '../../components/Eliminar.tsx' // NOVEDAD:eliminar-logico
+import { navegar } from '../../lib/ruta.ts'
 
 // NOVEDAD:contratos-carga — ficha del contrato, solo lectura.
 type Ficha = Record<string, string | number | null | string[]>
@@ -109,6 +111,7 @@ export default function FichaContrato({ id }: { id: number }) {
       {d ? (
         <>
           <h2 className="text-xl font-bold break-words sm:text-2xl">Contrato {d.numeroContrato} · {`${f.nombres ?? ''} ${f.apellidos ?? ''}`.trim()}</h2>
+          <BotonEliminar tipo="contrato" id={d.id} nombre={`el contrato ${d.numeroContrato}`} etiqueta="Eliminar contrato" data-guia="contrato-eliminar" alHecho={() => navegar('/contratos')} />
           <dl className="grid gap-2 rounded-2xl bg-white p-4 text-sm ring-1 ring-black/5 sm:grid-cols-2">
             <div><dt className="text-slate-500">Componente</dt><dd>{d.componente ?? 'Sin componente'}</dd></div>
             <div><dt className="text-slate-500">Cuenta</dt><dd>{CUENTA[d.cuenta] ?? d.cuenta}{d.usuario ? ` · usuario ${d.usuario}` : ''}</dd></div>

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type FormE
 import { ChevronRight, Search } from 'lucide-react'
 import { FORMATOS_AMBIENTAL, FORMATOS_MUESTRAS, FORMULARIOS, GRUPO_AMBIENTAL, GRUPO_MUESTRAS, GRUPOS } from '../../shared/formularios/index.js'
 import Pestanas from '../components/Pestanas.tsx'
+import BotonEliminar from '../components/Eliminar.tsx' // NOVEDAD:eliminar-logico
 import Paginado from '../components/Paginado.tsx'
 import { api } from '../lib/api.ts'
 import { useNovedad } from '../lib/novedad.ts'
@@ -227,6 +228,7 @@ function Subcomponentes({ c, subs, personas, recargar, avisar, comodos, equipo, 
                   <button type="button" onClick={() => renombrar(s)} className="min-h-11 px-1 text-sm text-sky-800 underline">Cambiar nombre</button>
                 )}
                 <button type="button" onClick={() => cambiar(s, { activo: !s.activo }).catch(() => {})} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{s.activo ? 'Desactivar' : 'Activar'}</button>
+                <BotonEliminar tipo="subcomponente" id={s.id} nombre={`el subcomponente ${s.nombre}`} alHecho={recargar} />
               </div>
               {equipo && <Formatos s={s} ambiental={ambiental} delComponente={c.formatos} guardar={(f) => cambiar(s, { formatos: f })} />}
             </li>
@@ -391,6 +393,7 @@ export default function Componentes() {
                     <button type="button" onClick={() => cambiarSigla(c)} className="min-h-11 text-sm text-sky-800 underline">Cambiar sigla</button>
                   )}
                   <button type="button" onClick={() => cambiar(c, { activo: !c.activo }).catch(() => {})} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{c.activo ? 'Desactivar' : 'Activar'}</button>
+                  <BotonEliminar tipo="componente" id={c.id} nombre={`el componente ${c.nombre}`} alHecho={cargar} />
                   {porComponente && <MigrarFormatos c={c} ambiental={ambiental} guardar={(f) => cambiar(c, { formatos: f })} />}
                   {subs && !pest && <Subcomponentes c={c} subs={subs} personas={personas} recargar={cargar} avisar={avisar} comodos={comodos} equipo={equipo} ambiental={ambiental} />}
                 </li>

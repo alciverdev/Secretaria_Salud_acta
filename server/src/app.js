@@ -18,6 +18,7 @@ import legalRoutes from './routes/legal.js'
 import misDatosRoutes from './routes/misdatos.js'
 import visitasRoutes from './routes/visitas.js'
 import papeleraRoutes from './routes/papelera.js'
+import eliminadosRoutes from './routes/eliminados.js' // NOVEDAD:eliminar-logico
 import historialRoutes from './routes/historial.js'
 import contratosRoutes from './routes/contratos.js'
 import primerIngresoRoutes from './routes/primerIngreso.js' // NOVEDAD:primer-ingreso-cedula
@@ -69,6 +70,7 @@ app.use('/api/actas', actasRoutes)
 app.use('/api/evidencias', evidenciasRoutes)
 app.use('/api/papelera', papeleraRoutes)
 app.use('/api/historial', historialRoutes)
+app.use('/api/eliminados', eliminadosRoutes) // NOVEDAD:eliminar-logico: sin la novedad aprobada responde 403 NOVELTY_PENDING antes de tocar nada
 app.use('/api/legal', legalRoutes)
 app.use('/api/mis-datos', misDatosRoutes)
 app.use('/api/visitas', visitasRoutes)
@@ -100,6 +102,7 @@ export function ensureReady() {
   listo ??= (async () => {
     await ensureStoreReady()
     await ensureDatosReady()
+    await contenidoCorto() // NOVEDAD:eliminar-logico: deja al día los filtros de «eliminado» desde la primera petición (falla abierto, nunca lanza)
     await asegurarAdmin()
   })().catch((err) => {
     listo = null

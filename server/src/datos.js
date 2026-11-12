@@ -4,11 +4,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { HttpError } from './security.js'
 import { pg } from './store.js'
+import { eliminarLogicoActivo } from './filtroEliminados.js' // NOVEDAD:eliminar-logico
 
 // Usuarios y visitas. Con DATABASE_URL viven en Postgres (tablas app_users y app_visits, solo se agregan); sin ella, en un archivo local
 // (server/data/datos.json o DATOS_FILE) para desarrollar y probar sin base.
 
 const FILE = () => process.env.DATOS_FILE || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'datos.json')
+
+const TABLAS_ELIMINABLES = ['app_users', 'app_visits', 'app_contratos', 'app_contrato_actas', 'app_contrato_pagos', 'app_supervisores', 'app_activaciones', 'app_componentes', 'app_subcomponentes', 'app_actas', 'app_evidencias', 'app_archivos']
 
 let ready = null
 export function ensureDatosReady() {
@@ -117,11 +120,77 @@ export function ensureDatosReady() {
       correo text NOT NULL, estado text NOT NULL DEFAULT 'vigente', vence timestamptz NOT NULL, creado_por int REFERENCES app_users(id),
       creado timestamptz NOT NULL DEFAULT now(), usado timestamptz)`)
     await db.query('CREATE INDEX IF NOT EXISTS app_activaciones_user ON app_activaciones (user_id, id DESC)')
+    // NOVEDAD:eliminar-logico — el arranque SOLO agrega columnas (aditivo, una sentencia por tabla): cuándo, quién, un motivo corto y el lote de lo eliminado.
+    // No toca ninguna llave ni índice: el cambio de llaves únicas a parciales es perezoso y solo con la novedad aprobada (ver asegurarLlavesParciales).
+    for (const t of TABLAS_ELIMINABLES) await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado timestamptz, ADD COLUMN IF NOT EXISTS eliminado_por int, ADD COLUMN IF NOT EXISTS eliminado_motivo text, ADD COLUMN IF NOT EXISTS eliminado_lote text`)
   })()
   return ready
 }
 
+// NOVEDAD:eliminar-logico — las llaves únicas pasan a ser índices PARCIALES (solo entre lo no eliminado) para que una cédula, un número de contrato o una sigla eliminados no
+// bloqueen volver a crearlos. Es PEREZOSO: lo llama la primera eliminación o restauración de este proceso, que solo es posible con la novedad aprobada; sin ella el esquema queda
+// como hoy. Una sola transacción con candado de asesoría (dos instancias no chocan), idempotente (primero se crea el índice parcial y luego se quita la restricción vieja) y si
+// algo falla no queda nada a medias (y se reintenta en la siguiente). El índice de «supervisor actual» no se toca: al eliminar, el supervisor deja de ser «actual» (ver datosEliminar.js).
+const LLAVES = [
+  ['app_users', 'app_users_usuario_key', 'app_users_usuario_vivo', 'usuario'],
+  ['app_contratos', 'app_contratos_numero_key', 'app_contratos_numero_vivo', 'numero'],
+  ['app_contrato_actas', 'app_contrato_actas_contrato_id_key', 'app_contrato_actas_contrato_vivo', 'contrato_id'],
+  ['app_contrato_actas', 'app_contrato_actas_numero_acta_key', 'app_contrato_actas_numero_vivo', 'numero_acta'],
+  ['app_contrato_pagos', 'app_contrato_pagos_contrato_id_origen_item_key', 'app_contrato_pagos_item_vivo', 'contrato_id, origen, item'],
+  ['app_componentes', 'app_componentes_sigla_key', 'app_componentes_sigla_vivo', 'sigla'],
+  ['app_subcomponentes', 'app_subcomponentes_componente_id_nombre_key', 'app_subcomponentes_nombre_vivo', 'componente_id, nombre'],
+]
+/** Lo que falta migrar, mirando solo los catálogos (sin candados y sin DDL): índices parciales que no existen y restricciones viejas que sí. */
+async function faltaMigrar(q) {
+  const indices = new Set((await q('SELECT indexname FROM pg_indexes WHERE indexname = ANY($1)', [[...LLAVES.map((l) => l[2]), ...TABLAS_ELIMINABLES.map((t) => `${t}_lote`)]])).rows.map((r) => r.indexname))
+  const viejas = new Set((await q('SELECT conname FROM pg_constraint WHERE conname = ANY($1)', [LLAVES.map((l) => l[1])])).rows.map((r) => r.conname))
+  return { indices, viejas, listo: indices.size === LLAVES.length + TABLAS_ELIMINABLES.length && viejas.size === 0 }
+}
+const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms))
+let llaves = null
+export function asegurarLlavesParciales() {
+  llaves ??= (async () => {
+    const db = await pg()
+    if (!db) return
+    // 1) sin candados: si ya está migrado, no se hace ningún DDL
+    if ((await faltaMigrar((sql, v) => db.query(sql, v))).listo) return
+    // 2) su propia transacción corta, SIEMPRE antes y fuera de la de eliminar/restaurar; con tope de espera y hasta 3 intentos si hay candado o interbloqueo
+    for (let intento = 1; ; intento++) {
+      const cli = await db.connect()
+      try {
+        await cli.query('BEGIN')
+        await cli.query("SET LOCAL lock_timeout = '5s'")
+        await cli.query('SELECT pg_advisory_xact_lock(73411022)')
+        // 3) ya con el candado se vuelve a mirar (otra instancia pudo migrar) y solo se hace lo que de verdad falta
+        const f = await faltaMigrar((sql, v) => cli.query(sql, v))
+        if (!f.listo) {
+          for (const [t, llave, indice, cols] of LLAVES) {
+            if (!f.indices.has(indice)) await cli.query(`CREATE UNIQUE INDEX IF NOT EXISTS ${indice} ON ${t} (${cols}) WHERE eliminado IS NULL`)
+            if (f.viejas.has(llave)) await cli.query(`ALTER TABLE ${t} DROP CONSTRAINT ${llave}`)
+          }
+          for (const t of TABLAS_ELIMINABLES) if (!f.indices.has(`${t}_lote`)) await cli.query(`CREATE INDEX IF NOT EXISTS ${t}_lote ON ${t} (eliminado_lote) WHERE eliminado_lote IS NOT NULL`)
+        }
+        await cli.query('COMMIT')
+        return
+      } catch (err) {
+        await cli.query('ROLLBACK').catch(() => {})
+        if (['55P03', '40P01'].includes(err?.code) && intento < 3) {
+          await pausa(200 * intento)
+          continue
+        }
+        llaves = null
+        throw err
+      } finally {
+        cli.release()
+      }
+    }
+  })()
+  return llaves
+}
+
 // ---------- archivo local ----------
+export const leerLocal = () => leer() // NOVEDAD:eliminar-logico: lo usa server/src/datosEliminar.js
+export const escribirLocal = (d) => escribir(d)
 const leer = () => {
   try {
     return { users: [], visits: [], seq: { users: 0, visits: 0 }, ...JSON.parse(fs.readFileSync(FILE(), 'utf8')) }
@@ -158,30 +227,42 @@ const fila = (r) =>
     sesionPrevia: r.sesion_previa ? new Date(r.sesion_previa).toISOString() : null,
     adminComponentes: Array.isArray(r.admin_componentes) ? r.admin_componentes.map(Number).filter(Number.isInteger) : [],
     acceso: r.acceso || null, // NOVEDAD:contratos-carga
+    ...(r.eliminado ? { eliminado: new Date(r.eliminado).toISOString() } : {}), // NOVEDAD:eliminar-logico: solo las cuentas eliminadas lo traen (las demás, idénticas a hoy)
   }
 const visita = (r) => r && { id: r.id, userId: r.user_id, nombre: r.nombre, tipo: r.tipo, establecimiento: r.establecimiento || null, nota: r.nota || '', lat: Number(r.lat), lng: Number(r.lng), precision: r.precision == null ? null : Number(r.precision), municipio: r.municipio || null, at: new Date(r.at).toISOString() }
+
+// NOVEDAD:eliminar-logico — con la novedad aprobada, lo eliminado desaparece de TODAS las lecturas. V() es el filtro de SQL (alias opcional) y vivo() el del archivo local:
+// sin la novedad no filtran nada (V() = TRUE), así que todo sigue idéntico a hoy. Nunca llevan datos del cliente.
+const V = (a = '') => (eliminarLogicoActivo() ? `${a}eliminado IS NULL` : 'TRUE')
+const vivo = (x) => !eliminarLogicoActivo() || !x.eliminado
 
 // ---------- usuarios ----------
 export async function listarUsuarios() {
   const db = await pg()
-  const rows = db ? (await db.query('SELECT * FROM app_users ORDER BY rol, nombre')).rows : leer().users
+  const rows = db ? (await db.query(`SELECT * FROM app_users WHERE ${V()} ORDER BY rol, nombre`)).rows : leer().users.filter(vivo)
   return rows.map(fila)
 }
 
 export async function usuarioPorId(id) {
+  const db = await pg()
+  return fila(db ? (await db.query(`SELECT * FROM app_users WHERE id = $1 AND ${V()}`, [id])).rows[0] : leer().users.find((u) => u.id === id && vivo(u)))
+}
+
+/** NOVEDAD:eliminar-logico: la persona aunque esté eliminada (solo para revisar la sesión: una cuenta eliminada deja de servir en la siguiente petición). */
+export async function usuarioPorIdTodos(id) {
   const db = await pg()
   return fila(db ? (await db.query('SELECT * FROM app_users WHERE id = $1', [id])).rows[0] : leer().users.find((u) => u.id === id))
 }
 
 export async function usuarioPorNombre(usuario) {
   const db = await pg()
-  return fila(db ? (await db.query('SELECT * FROM app_users WHERE usuario = $1', [usuario])).rows[0] : leer().users.find((u) => u.usuario === usuario))
+  return fila(db ? (await db.query(`SELECT * FROM app_users WHERE usuario = $1 AND ${V()}`, [usuario])).rows[0] : leer().users.find((u) => u.usuario === usuario && vivo(u)))
 }
 
 /** La persona con ese enlace de confirmación de correo pendiente (se guarda solo el hash del enlace). */
 export async function usuarioPorCorreoToken(hash) {
   const db = await pg()
-  return fila(db ? (await db.query("SELECT * FROM app_users WHERE identidad_info->>'correoToken' = $1 LIMIT 1", [hash])).rows[0] : leer().users.find((u) => u.identidad_info?.correoToken === hash))
+  return fila(db ? (await db.query(`SELECT * FROM app_users WHERE identidad_info->>'correoToken' = $1 AND ${V()} LIMIT 1`, [hash])).rows[0] : leer().users.find((u) => u.identidad_info?.correoToken === hash && vivo(u)))
 }
 
 export async function crearUsuario({ usuario, nombre, rol = 'usuario', permisos = [], hash, componenteId = null, adminComponentes = [] }) {
@@ -196,7 +277,7 @@ export async function crearUsuario({ usuario, nombre, rol = 'usuario', permisos 
     }
   }
   const d = leer()
-  if (d.users.some((u) => u.usuario === usuario)) throw new HttpError(409, 'Ese usuario ya existe. Elige otro.')
+  if (d.users.some((u) => u.usuario === usuario && vivo(u))) throw new HttpError(409, 'Ese usuario ya existe. Elige otro.')
   const u = { id: ++d.seq.users, usuario, nombre, rol, permisos, activo: true, hash, creado: new Date().toISOString(), componente_id: componenteId, admin_componentes: adminComponentes }
   d.users.push(u)
   escribir(d)
@@ -226,7 +307,7 @@ export async function actualizarUsuario(id, patch) {
   const u = d.users.find((x) => x.id === id)
   if (!u) return null
   const nuevo = Object.fromEntries(campos)
-  if (nuevo.usuario && d.users.some((x) => x.id !== id && x.usuario === nuevo.usuario)) throw new HttpError(409, 'Ese usuario ya existe.')
+  if (nuevo.usuario && d.users.some((x) => x.id !== id && x.usuario === nuevo.usuario && vivo(x))) throw new HttpError(409, 'Ese usuario ya existe.')
   Object.assign(u, nuevo)
   escribir(d)
   return fila(u)
@@ -253,8 +334,8 @@ export async function resumenActas(desde) {
   const db = await pg()
   if (db) {
     const r = (await db.query("SELECT COUNT(*) FILTER (WHERE estado = 'finalizada' AND finalizado >= $1)::int AS fin, COUNT(*) FILTER (WHERE estado = 'borrador')::int AS bor FROM app_actas WHERE eliminado IS NULL", [desde])).rows[0]
-    const u = (await db.query("SELECT numero, finalizado FROM app_actas WHERE estado = 'finalizada' ORDER BY finalizado DESC NULLS LAST, id DESC LIMIT 1")).rows[0]
-    const vis = (await db.query('SELECT COUNT(*)::int AS n FROM app_visits WHERE at >= $1', [desde])).rows[0].n
+    const u = (await db.query("SELECT numero, finalizado FROM app_actas WHERE estado = 'finalizada' AND eliminado IS NULL ORDER BY finalizado DESC NULLS LAST, id DESC LIMIT 1")).rows[0]
+    const vis = (await db.query(`SELECT COUNT(*)::int AS n FROM app_visits WHERE at >= $1 AND ${V()}`, [desde])).rows[0].n
     return { finalizadasMes: r.fin, borradores: r.bor, visitasMes: vis, ultima: u ? { numero: u.numero, en: new Date(u.finalizado).toISOString() } : null }
   }
   const d = leer()
@@ -263,14 +344,14 @@ export async function resumenActas(desde) {
   return {
     finalizadasMes: fin.filter((a) => a.finalizado >= desde).length,
     borradores: actas.filter((a) => a.estado === 'borrador').length,
-    visitasMes: (d.visits ?? []).filter((v) => v.at >= desde).length,
+    visitasMes: (d.visits ?? []).filter((v) => v.at >= desde && vivo(v)).length,
     ultima: fin[0] ? { numero: fin[0].numero, en: new Date(fin[0].finalizado).toISOString() } : null,
   }
 }
 
 export async function contarUsuariosActivos() {
   const db = await pg()
-  return db ? (await db.query('SELECT COUNT(*)::int AS n FROM app_users WHERE activo')).rows[0].n : leer().users.filter((u) => u.activo !== false).length
+  return db ? (await db.query(`SELECT COUNT(*)::int AS n FROM app_users WHERE activo AND ${V()}`)).rows[0].n : leer().users.filter((u) => u.activo !== false && vivo(u)).length
 }
 
 // ---------- visitas ----------
@@ -292,16 +373,16 @@ export async function crearVisita(v) {
 export async function listarVisitas({ userId, tipo, desde, limite = 500 } = {}) {
   const db = await pg()
   if (db) {
-    const cond = []
+    const cond = [V()] // NOVEDAD:eliminar-logico
     const vals = []
     if (userId) cond.push(`user_id = $${vals.push(userId)}`)
     if (tipo) cond.push(`tipo = $${vals.push(tipo)}`)
     if (desde) cond.push(`at >= $${vals.push(desde)}`)
-    const { rows } = await db.query(`SELECT * FROM app_visits ${cond.length ? `WHERE ${cond.join(' AND ')}` : ''} ORDER BY at DESC, id DESC LIMIT ${Number(limite) || 500}`, vals)
+    const { rows } = await db.query(`SELECT * FROM app_visits WHERE ${cond.join(' AND ')} ORDER BY at DESC, id DESC LIMIT ${Number(limite) || 500}`, vals)
     return rows.map(visita)
   }
   return leer()
-    .visits.filter((r) => (!userId || r.user_id === userId) && (!tipo || r.tipo === tipo) && (!desde || r.at >= desde))
+    .visits.filter((r) => vivo(r) && (!userId || r.user_id === userId) && (!tipo || r.tipo === tipo) && (!desde || r.at >= desde))
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.id - a.id))
     .slice(0, limite)
     .map(visita)
@@ -309,7 +390,7 @@ export async function listarVisitas({ userId, tipo, desde, limite = 500 } = {}) 
 
 export async function visitaPorId(id) {
   const db = await pg()
-  return visita(db ? (await db.query('SELECT * FROM app_visits WHERE id = $1', [id])).rows[0] : leer().visits.find((v) => v.id === id))
+  return visita(db ? (await db.query(`SELECT * FROM app_visits WHERE id = $1 AND ${V()}`, [id])).rows[0] : leer().visits.find((v) => v.id === id && vivo(v)))
 }
 
 // ---------- archivos (cédula en PDF, foto, cara de la cédula): llegan ya cifrados (ver archivos.js) ----------
@@ -331,7 +412,7 @@ export async function leerArchivo(userId, tipo) {
     return r ? { mime: r.mime, datos: r.datos } : null
   }
   const a = leer().archivos?.[`${userId}:${tipo}`]
-  return a ? { mime: a.mime, datos: Buffer.from(a.datos, 'base64') } : null
+  return a && vivo(a) ? { mime: a.mime, datos: Buffer.from(a.datos, 'base64') } : null
 }
 
 /**
@@ -435,13 +516,13 @@ const componente = (r) => r && { id: r.id, nombre: r.nombre, sigla: r.sigla, act
 
 export async function listarComponentes() {
   const db = await pg()
-  const rows = db ? (await db.query('SELECT * FROM app_componentes ORDER BY nombre')).rows : (leer().componentes ?? []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre))
+  const rows = db ? (await db.query(`SELECT * FROM app_componentes WHERE ${V()} ORDER BY nombre`)).rows : (leer().componentes ?? []).filter(vivo).sort((a, b) => a.nombre.localeCompare(b.nombre))
   return rows.map(componente)
 }
 
 export async function componentePorId(id) {
   const db = await pg()
-  return componente(db ? (await db.query('SELECT * FROM app_componentes WHERE id = $1', [id])).rows[0] : (leer().componentes ?? []).find((c) => c.id === id))
+  return componente(db ? (await db.query(`SELECT * FROM app_componentes WHERE id = $1 AND ${V()}`, [id])).rows[0] : (leer().componentes ?? []).find((c) => c.id === id && vivo(c)))
 }
 
 export async function crearComponente({ nombre, sigla }) {
@@ -456,7 +537,7 @@ export async function crearComponente({ nombre, sigla }) {
   }
   const d = leer()
   d.componentes = d.componentes ?? []
-  if (d.componentes.some((c) => c.sigla === sigla)) throw new HttpError(409, `Ya hay un componente con la sigla «${sigla}».`)
+  if (d.componentes.some((c) => c.sigla === sigla && vivo(c))) throw new HttpError(409, `Ya hay un componente con la sigla «${sigla}».`)
   d.seq.componentes = (d.seq.componentes ?? 0) + 1
   const c = { id: d.seq.componentes, nombre, sigla, activo: true, creado: new Date().toISOString() }
   d.componentes.push(c)
@@ -482,7 +563,7 @@ export async function actualizarComponente(id, patch) {
   const c = (d.componentes ?? []).find((x) => x.id === id)
   if (!c) return null
   const nuevo = Object.fromEntries(campos)
-  if (nuevo.sigla && d.componentes.some((x) => x.id !== id && x.sigla === nuevo.sigla)) throw new HttpError(409, 'Ya hay un componente con esa sigla.')
+  if (nuevo.sigla && d.componentes.some((x) => x.id !== id && x.sigla === nuevo.sigla && vivo(x))) throw new HttpError(409, 'Ya hay un componente con esa sigla.')
   Object.assign(c, nuevo)
   escribir(d)
   return componente(c)
@@ -493,13 +574,13 @@ const subcomponente = (r) => r && { id: r.id, componenteId: r.componente_id, nom
 
 export async function listarSubcomponentes() {
   const db = await pg()
-  const rows = db ? (await db.query('SELECT * FROM app_subcomponentes ORDER BY nombre')).rows : (leer().subcomponentes ?? []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre))
+  const rows = db ? (await db.query(`SELECT * FROM app_subcomponentes WHERE ${V()} ORDER BY nombre`)).rows : (leer().subcomponentes ?? []).filter(vivo).sort((a, b) => a.nombre.localeCompare(b.nombre))
   return rows.map(subcomponente)
 }
 
 export async function subcomponentePorId(id) {
   const db = await pg()
-  return subcomponente(db ? (await db.query('SELECT * FROM app_subcomponentes WHERE id = $1', [id])).rows[0] : (leer().subcomponentes ?? []).find((s) => s.id === id))
+  return subcomponente(db ? (await db.query(`SELECT * FROM app_subcomponentes WHERE id = $1 AND ${V()}`, [id])).rows[0] : (leer().subcomponentes ?? []).find((s) => s.id === id && vivo(s)))
 }
 
 export async function crearSubcomponente({ componenteId, nombre }) {
@@ -514,7 +595,7 @@ export async function crearSubcomponente({ componenteId, nombre }) {
   }
   const d = leer()
   d.subcomponentes = d.subcomponentes ?? []
-  if (d.subcomponentes.some((s) => s.componente_id === componenteId && s.nombre.toLowerCase() === nombre.toLowerCase())) throw new HttpError(409, `Ese componente ya tiene el subcomponente «${nombre}».`)
+  if (d.subcomponentes.some((s) => vivo(s) && s.componente_id === componenteId && s.nombre.toLowerCase() === nombre.toLowerCase())) throw new HttpError(409, `Ese componente ya tiene el subcomponente «${nombre}».`)
   d.seq.subcomponentes = (d.seq.subcomponentes ?? 0) + 1
   const s = { id: d.seq.subcomponentes, componente_id: componenteId, nombre, activo: true, creado: new Date().toISOString() }
   d.subcomponentes.push(s)
@@ -785,8 +866,8 @@ export async function listarEliminados() {
   const db = await pg()
   const conMarca = (r) => ({ eliminado: r.eliminado ? new Date(r.eliminado).toISOString() : null, eliminadoPor: r.eliminado_por ?? null })
   if (db) {
-    const actas = (await db.query('SELECT * FROM app_actas WHERE eliminado IS NOT NULL ORDER BY eliminado DESC LIMIT 300')).rows
-    const evid = (await db.query('SELECT e.id, e.acta_id, e.eliminado, e.eliminado_por, a.numero, a.componente_id, a.tipo, a.datos FROM app_evidencias e JOIN app_actas a ON a.id = e.acta_id WHERE e.eliminado IS NOT NULL AND a.eliminado IS NULL ORDER BY e.eliminado DESC LIMIT 300')).rows
+    const actas = (await db.query('SELECT * FROM app_actas WHERE eliminado IS NOT NULL AND eliminado_lote IS NULL ORDER BY eliminado DESC LIMIT 300')).rows
+    const evid = (await db.query('SELECT e.id, e.acta_id, e.eliminado, e.eliminado_por, a.numero, a.componente_id, a.tipo, a.datos FROM app_evidencias e JOIN app_actas a ON a.id = e.acta_id WHERE e.eliminado IS NOT NULL AND e.eliminado_lote IS NULL AND a.eliminado IS NULL ORDER BY e.eliminado DESC LIMIT 300')).rows
     return {
       actas: actas.map((r) => ({ ...acta(r), ...conMarca(r) })),
       evidencias: evid.map((r) => ({ id: r.id, actaId: r.acta_id, numero: r.numero ?? null, componenteId: r.componente_id ?? null, tipo: r.tipo, datos: r.datos ?? {}, ...conMarca(r) })),
@@ -796,9 +877,9 @@ export async function listarEliminados() {
   const todas = d.actas ?? []
   const desc = (a, b) => (a.eliminado < b.eliminado ? 1 : -1)
   return {
-    actas: todas.filter((a) => a.eliminado).sort(desc).map((r) => ({ ...acta(r), ...conMarca(r) })),
+    actas: todas.filter((a) => a.eliminado && !a.eliminado_lote).sort(desc).map((r) => ({ ...acta(r), ...conMarca(r) })),
     evidencias: (d.evidencias ?? [])
-      .filter((e) => e.eliminado)
+      .filter((e) => e.eliminado && !e.eliminado_lote)
       .map((e) => ({ e, a: todas.find((x) => x.id === e.acta_id) }))
       .filter(({ a }) => a && !a.eliminado)
       .sort((x, y) => desc(x.e, y.e))
@@ -811,11 +892,11 @@ export async function recuperarActa(id) {
   const db = await pg()
   if (db) {
     // primero las fotos que se borraron junto con el acta (en el mismo momento), luego el acta
-    await db.query("UPDATE app_evidencias SET eliminado = NULL, eliminado_por = NULL WHERE acta_id = $1 AND eliminado IS NOT NULL AND eliminado >= (SELECT eliminado - interval '1 minute' FROM app_actas WHERE id = $1 AND eliminado IS NOT NULL)", [id])
-    return (await db.query('UPDATE app_actas SET eliminado = NULL, eliminado_por = NULL WHERE id = $1 AND eliminado IS NOT NULL', [id])).rowCount > 0
+    await db.query("UPDATE app_evidencias SET eliminado = NULL, eliminado_por = NULL WHERE acta_id = $1 AND eliminado IS NOT NULL AND eliminado_lote IS NULL AND eliminado >= (SELECT eliminado - interval '1 minute' FROM app_actas WHERE id = $1 AND eliminado IS NOT NULL)", [id])
+    return (await db.query('UPDATE app_actas SET eliminado = NULL, eliminado_por = NULL WHERE id = $1 AND eliminado IS NOT NULL AND eliminado_lote IS NULL', [id])).rowCount > 0
   }
   const d = leer()
-  const a = (d.actas ?? []).find((x) => x.id === id && x.eliminado)
+  const a = (d.actas ?? []).find((x) => x.id === id && x.eliminado && !x.eliminado_lote)
   if (!a) return false
   for (const e of d.evidencias ?? []) if (e.acta_id === id && e.eliminado && e.eliminado >= a.eliminado) Object.assign(e, { eliminado: null, eliminado_por: null })
   Object.assign(a, { eliminado: null, eliminado_por: null })
@@ -826,9 +907,9 @@ export async function recuperarActa(id) {
 /** Saca una foto de la papelera. */
 export async function recuperarEvidencia(id) {
   const db = await pg()
-  if (db) return (await db.query('UPDATE app_evidencias SET eliminado = NULL, eliminado_por = NULL WHERE id = $1 AND eliminado IS NOT NULL', [id])).rowCount > 0
+  if (db) return (await db.query('UPDATE app_evidencias SET eliminado = NULL, eliminado_por = NULL WHERE id = $1 AND eliminado IS NOT NULL AND eliminado_lote IS NULL', [id])).rowCount > 0
   const d = leer()
-  const e = (d.evidencias ?? []).find((x) => x.id === id && x.eliminado)
+  const e = (d.evidencias ?? []).find((x) => x.id === id && x.eliminado && !x.eliminado_lote)
   if (!e) return false
   Object.assign(e, { eliminado: null, eliminado_por: null })
   escribir(d)
@@ -936,16 +1017,16 @@ const contrato = (r) =>
 
 export async function listarContratos() {
   const db = await pg()
-  const rows = db ? (await db.query('SELECT * FROM app_contratos ORDER BY id DESC')).rows : (leer().contratos ?? []).slice().sort((a, b) => b.id - a.id)
+  const rows = db ? (await db.query(`SELECT * FROM app_contratos WHERE ${V()} ORDER BY id DESC`)).rows : (leer().contratos ?? []).filter(vivo).sort((a, b) => b.id - a.id)
   return rows.map(contrato)
 }
 export async function contratoPorId(id) {
   const db = await pg()
-  return contrato(db ? (await db.query('SELECT * FROM app_contratos WHERE id = $1', [id])).rows[0] : (leer().contratos ?? []).find((c) => c.id === id))
+  return contrato(db ? (await db.query(`SELECT * FROM app_contratos WHERE id = $1 AND ${V()}`, [id])).rows[0] : (leer().contratos ?? []).find((c) => c.id === id && vivo(c)))
 }
 export async function contratoPorNumero(numero) {
   const db = await pg()
-  return contrato(db ? (await db.query('SELECT * FROM app_contratos WHERE numero = $1', [numero])).rows[0] : (leer().contratos ?? []).find((c) => c.numero === numero))
+  return contrato(db ? (await db.query(`SELECT * FROM app_contratos WHERE numero = $1 AND ${V()}`, [numero])).rows[0] : (leer().contratos ?? []).find((c) => c.numero === numero && vivo(c)))
 }
 
 /**
@@ -959,19 +1040,19 @@ export async function crearContratoConCuenta({ numero, ficha, obligaciones, comp
     const cli = await db.connect()
     try {
       await cli.query('BEGIN')
-      const ya = (await cli.query('SELECT * FROM app_contratos WHERE numero = $1', [numero])).rows[0]
+      const ya = (await cli.query(`SELECT * FROM app_contratos WHERE numero = $1 AND ${V()}`, [numero])).rows[0]
       if (ya) {
         await cli.query('ROLLBACK')
         return { estado: 'ya-existia', contrato: contrato(ya) }
       }
-      let u = (await cli.query('SELECT * FROM app_users WHERE usuario = $1', [usuario])).rows[0]
+      let u = (await cli.query(`SELECT * FROM app_users WHERE usuario = $1 AND ${V()}`, [usuario])).rows[0]
       let cuentaNueva = false
       if (u) validarCuenta?.(fila(u))
       else {
-        const ins = (await cli.query("INSERT INTO app_users (usuario, nombre, rol, permisos, activo, hash, componente_id, acceso) VALUES ($1, $2, 'usuario', '[]', false, $3, $4, 'pendiente') ON CONFLICT (usuario) DO NOTHING RETURNING *", [usuario, nombre, hash, componenteId])).rows[0]
+        const ins = (await cli.query("INSERT INTO app_users (usuario, nombre, rol, permisos, activo, hash, componente_id, acceso) VALUES ($1, $2, 'usuario', '[]', false, $3, $4, 'pendiente') ON CONFLICT DO NOTHING RETURNING *", [usuario, nombre, hash, componenteId])).rows[0]
         if (ins) [u, cuentaNueva] = [ins, true]
         else {
-          u = (await cli.query('SELECT * FROM app_users WHERE usuario = $1', [usuario])).rows[0]
+          u = (await cli.query(`SELECT * FROM app_users WHERE usuario = $1 AND ${V()}`, [usuario])).rows[0]
           validarCuenta?.(fila(u))
         }
       }
@@ -992,9 +1073,9 @@ export async function crearContratoConCuenta({ numero, ficha, obligaciones, comp
   }
   const d = leer()
   d.contratos = d.contratos ?? []
-  const ya = d.contratos.find((c) => c.numero === numero)
+  const ya = d.contratos.find((c) => c.numero === numero && vivo(c))
   if (ya) return { estado: 'ya-existia', contrato: contrato(ya) }
-  let u = d.users.find((x) => x.usuario === usuario)
+  let u = d.users.find((x) => x.usuario === usuario && vivo(x))
   let cuentaNueva = false
   if (u) validarCuenta?.(fila(u))
   else {
@@ -1027,16 +1108,16 @@ const supervisorContrato = (r) => ({ id: r.id, contratoId: r.contrato_id, nombre
 
 export async function actaDeContrato(contratoId) {
   const db = await pg()
-  return actaInicio(db ? (await db.query('SELECT * FROM app_contrato_actas WHERE contrato_id = $1', [contratoId])).rows[0] : (leer().contrato_actas ?? []).find((a) => a.contrato_id === contratoId))
+  return actaInicio(db ? (await db.query(`SELECT * FROM app_contrato_actas WHERE contrato_id = $1 AND ${V()}`, [contratoId])).rows[0] : (leer().contrato_actas ?? []).find((a) => a.contrato_id === contratoId && vivo(a)))
 }
 export async function pagosDeContrato(contratoId) {
   const db = await pg()
-  const rows = db ? (await db.query('SELECT * FROM app_contrato_pagos WHERE contrato_id = $1 ORDER BY item, id', [contratoId])).rows : (leer().contrato_pagos ?? []).filter((p) => p.contrato_id === contratoId).sort((a, b) => a.item - b.item || a.id - b.id)
+  const rows = db ? (await db.query(`SELECT * FROM app_contrato_pagos WHERE contrato_id = $1 AND ${V()} ORDER BY item, id`, [contratoId])).rows : (leer().contrato_pagos ?? []).filter((p) => p.contrato_id === contratoId && vivo(p)).sort((a, b) => a.item - b.item || a.id - b.id)
   return rows.map(pagoContrato)
 }
 export async function supervisoresDeContrato(contratoId) {
   const db = await pg()
-  const rows = db ? (await db.query('SELECT * FROM app_supervisores WHERE contrato_id = $1 ORDER BY actual DESC, id', [contratoId])).rows : (leer().supervisores ?? []).filter((s) => s.contrato_id === contratoId).sort((a, b) => Number(b.actual) - Number(a.actual) || a.id - b.id)
+  const rows = db ? (await db.query(`SELECT * FROM app_supervisores WHERE contrato_id = $1 AND ${V()} ORDER BY actual DESC, id`, [contratoId])).rows : (leer().supervisores ?? []).filter((s) => s.contrato_id === contratoId && vivo(s)).sort((a, b) => Number(b.actual) - Number(a.actual) || a.id - b.id)
   return rows.map(supervisorContrato)
 }
 
@@ -1055,17 +1136,17 @@ export async function guardarActaDeContrato({ contratoId, acta: a, cargadoPor })
     const cli = await db.connect()
     try {
       await cli.query('BEGIN')
-      const c = (await cli.query('SELECT * FROM app_contratos WHERE id = $1 FOR UPDATE', [contratoId])).rows[0]
+      const c = (await cli.query(`SELECT * FROM app_contratos WHERE id = $1 AND ${V()} FOR UPDATE`, [contratoId])).rows[0]
       if (!c) {
         await cli.query('ROLLBACK')
         return { estado: 'sin-contrato' }
       }
-      const ya = (await cli.query('SELECT * FROM app_contrato_actas WHERE contrato_id = $1', [contratoId])).rows[0]
+      const ya = (await cli.query(`SELECT * FROM app_contrato_actas WHERE contrato_id = $1 AND ${V()}`, [contratoId])).rows[0]
       if (ya) {
         await cli.query('ROLLBACK')
         return decidir(actaInicio(ya))
       }
-      const otra = (await cli.query('SELECT contrato_id FROM app_contrato_actas WHERE numero_acta = $1', [a.numeroActa])).rows[0]
+      const otra = (await cli.query(`SELECT contrato_id FROM app_contrato_actas WHERE numero_acta = $1 AND ${V()}`, [a.numeroActa])).rows[0]
       if (otra) {
         await cli.query('ROLLBACK')
         return { estado: 'conflicto', motivo: 'Esa acta ya está cargada en otro contrato.' }
@@ -1091,12 +1172,12 @@ export async function guardarActaDeContrato({ contratoId, acta: a, cargadoPor })
     }
   }
   const d = leer()
-  const c = (d.contratos ?? []).find((x) => x.id === contratoId)
+  const c = (d.contratos ?? []).find((x) => x.id === contratoId && vivo(x))
   if (!c) return { estado: 'sin-contrato' }
   d.contrato_actas = d.contrato_actas ?? []
-  const ya = d.contrato_actas.find((x) => x.contrato_id === contratoId)
+  const ya = d.contrato_actas.find((x) => x.contrato_id === contratoId && vivo(x))
   if (ya) return decidir(actaInicio(ya))
-  if (d.contrato_actas.some((x) => x.numero_acta === a.numeroActa)) return { estado: 'conflicto', motivo: 'Esa acta ya está cargada en otro contrato.' }
+  if (d.contrato_actas.some((x) => x.numero_acta === a.numeroActa && vivo(x))) return { estado: 'conflicto', motivo: 'Esa acta ya está cargada en otro contrato.' }
   d.seq.actas = (d.seq.actas ?? 0) + 1
   const ahora = new Date().toISOString()
   const filaActa = { id: d.seq.actas, contrato_id: contratoId, numero_acta: a.numeroActa, datos, impuestos, garantias, cargado_por: cargadoPor, creado: ahora }
@@ -1132,24 +1213,24 @@ const activacion = (r) =>
 export async function vigenciaDeCuenta(userId) {
   const db = await pg()
   if (db) {
-    const r = (await db.query('SELECT min(fecha_inicio) AS i, max(fecha_fin) AS f FROM app_contratos WHERE user_id = $1', [userId])).rows[0]
+    const r = (await db.query(`SELECT min(fecha_inicio) AS i, max(fecha_fin) AS f FROM app_contratos WHERE user_id = $1 AND ${V()}`, [userId])).rows[0]
     return { inicio: r?.i || null, fin: r?.f || null }
   }
-  const cs = (leer().contratos ?? []).filter((c) => c.user_id === userId)
+  const cs = (leer().contratos ?? []).filter((c) => c.user_id === userId && vivo(c))
   return { inicio: cs.map((c) => c.fecha_inicio).filter(Boolean).sort()[0] ?? null, fin: cs.map((c) => c.fecha_fin).filter(Boolean).sort().at(-1) ?? null }
 }
 
 /** El último enlace mandado a esa persona (el más reciente), sea cual sea su estado. */
 export async function ultimaActivacionDeUsuario(userId) {
   const db = await pg()
-  if (db) return activacion((await db.query('SELECT * FROM app_activaciones WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [userId])).rows[0])
-  return activacion((leer().activaciones ?? []).filter((a) => a.user_id === userId).sort((a, b) => b.id - a.id)[0])
+  if (db) return activacion((await db.query(`SELECT * FROM app_activaciones WHERE user_id = $1 AND ${V()} ORDER BY id DESC LIMIT 1`, [userId])).rows[0])
+  return activacion((leer().activaciones ?? []).filter((a) => a.user_id === userId && vivo(a)).sort((a, b) => b.id - a.id)[0])
 }
 
 /** Solo mira (no cambia nada): el enlace con ese hash y la persona a la que es. null si no existe. */
 export async function consultarActivacion(tokenHash) {
   const db = await pg()
-  const a = activacion(db ? (await db.query('SELECT * FROM app_activaciones WHERE token_hash = $1', [tokenHash])).rows[0] : (leer().activaciones ?? []).find((x) => x.token_hash === tokenHash))
+  const a = activacion(db ? (await db.query(`SELECT * FROM app_activaciones WHERE token_hash = $1 AND ${V()}`, [tokenHash])).rows[0] : (leer().activaciones ?? []).find((x) => x.token_hash === tokenHash && vivo(x)))
   if (!a) return null
   return { activacion: a, usuario: await usuarioPorId(a.userId) }
 }
@@ -1165,12 +1246,12 @@ export async function crearActivacion({ contratoId, tokenHash, correo, vence, cr
     const cli = await db.connect()
     try {
       await cli.query('BEGIN')
-      const c = (await cli.query('SELECT * FROM app_contratos WHERE id = $1 FOR UPDATE', [contratoId])).rows[0]
+      const c = (await cli.query(`SELECT * FROM app_contratos WHERE id = $1 AND ${V()} FOR UPDATE`, [contratoId])).rows[0]
       if (!c) {
         await cli.query('ROLLBACK')
         return { estado: 'sin-contrato' }
       }
-      const u = (await cli.query('SELECT * FROM app_users WHERE id = $1 FOR UPDATE', [c.user_id])).rows[0]
+      const u = (await cli.query(`SELECT * FROM app_users WHERE id = $1 AND ${V()} FOR UPDATE`, [c.user_id])).rows[0]
       if (!u || !['completa', 'invitada'].includes(u.acceso)) {
         await cli.query('ROLLBACK')
         return { estado: 'no-aplica', acceso: u?.acceso ?? null }
@@ -1189,9 +1270,9 @@ export async function crearActivacion({ contratoId, tokenHash, correo, vence, cr
     }
   }
   const d = leer()
-  const c = (d.contratos ?? []).find((x) => x.id === contratoId)
+  const c = (d.contratos ?? []).find((x) => x.id === contratoId && vivo(x))
   if (!c) return { estado: 'sin-contrato' }
-  const u = d.users.find((x) => x.id === c.user_id)
+  const u = d.users.find((x) => x.id === c.user_id && vivo(x))
   if (!u || !['completa', 'invitada'].includes(u.acceso)) return { estado: 'no-aplica', acceso: u?.acceso ?? null }
   d.activaciones = d.activaciones ?? []
   for (const a of d.activaciones) if (a.user_id === u.id && a.estado === 'vigente') a.estado = 'reemplazado'
@@ -1219,18 +1300,18 @@ export async function activarCuenta({ tokenHash, hash, correo, hoy, identidad, i
     const cli = await db.connect()
     try {
       await cli.query('BEGIN')
-      const previa = (await cli.query('SELECT user_id FROM app_activaciones WHERE token_hash = $1', [tokenHash])).rows[0]
+      const previa = (await cli.query(`SELECT user_id FROM app_activaciones WHERE token_hash = $1 AND ${V()}`, [tokenHash])).rows[0]
       if (!previa) {
         await cli.query('ROLLBACK')
         return { estado: 'invalido' }
       }
-      const u = (await cli.query('SELECT * FROM app_users WHERE id = $1 FOR UPDATE', [previa.user_id])).rows[0]
+      const u = (await cli.query(`SELECT * FROM app_users WHERE id = $1 AND ${V()} FOR UPDATE`, [previa.user_id])).rows[0]
       const a = (await cli.query('SELECT * FROM app_activaciones WHERE token_hash = $1 FOR UPDATE', [tokenHash])).rows[0]
       if (!u || !a || a.estado !== 'vigente' || new Date(a.vence).getTime() <= Date.now() || u.acceso !== 'invitada') {
         await cli.query('ROLLBACK')
         return { estado: 'invalido' }
       }
-      const v = (await cli.query('SELECT min(fecha_inicio) AS i, max(fecha_fin) AS f FROM app_contratos WHERE user_id = $1', [u.id])).rows[0]
+      const v = (await cli.query(`SELECT min(fecha_inicio) AS i, max(fecha_fin) AS f FROM app_contratos WHERE user_id = $1 AND ${V()}`, [u.id])).rows[0]
       const no = fuera({ inicio: v?.i || null, fin: v?.f || null })
       if (no) {
         await cli.query('ROLLBACK')
@@ -1258,10 +1339,10 @@ export async function activarCuenta({ tokenHash, hash, correo, hoy, identidad, i
     }
   }
   const d = leer()
-  const a = (d.activaciones ?? []).find((x) => x.token_hash === tokenHash)
-  const u = a && d.users.find((x) => x.id === a.user_id)
+  const a = (d.activaciones ?? []).find((x) => x.token_hash === tokenHash && vivo(x))
+  const u = a && d.users.find((x) => x.id === a.user_id && vivo(x))
   if (!a || !u || a.estado !== 'vigente' || new Date(a.vence).getTime() <= Date.now() || u.acceso !== 'invitada') return { estado: 'invalido' }
-  const cs = (d.contratos ?? []).filter((c) => c.user_id === u.id)
+  const cs = (d.contratos ?? []).filter((c) => c.user_id === u.id && vivo(c))
   const no = fuera({ inicio: cs.map((c) => c.fecha_inicio).filter(Boolean).sort()[0] ?? null, fin: cs.map((c) => c.fecha_fin).filter(Boolean).sort().at(-1) ?? null })
   if (no) return no
   Object.assign(a, { estado: 'usado', usado: new Date().toISOString() })

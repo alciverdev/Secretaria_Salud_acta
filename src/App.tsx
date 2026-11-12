@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { Camera, FilePlus2, FileText, FileSignature, History, House, Layers, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
+import { Camera, Trash2, FilePlus2, FileText, FileSignature, History, House, Layers, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
 import { moduloEncendido, novedadAprobada, type Content } from '../shared/control.js'
 import Layout from './components/Layout'
 import LayoutEscudo, { type ItemEscudo } from './components/LayoutEscudo.tsx'
@@ -26,6 +26,7 @@ import Visitas from './pages/Visitas.tsx'
 import Historial from './pages/Historial.tsx'
 import Contratos from './pages/Contratos.tsx' // NOVEDAD:contratos-carga
 import PrimerIngreso from './pages/PrimerIngreso.tsx' // NOVEDAD:primer-ingreso-cedula
+import Eliminados from './pages/Eliminados.tsx' // NOVEDAD:eliminar-logico
 
 interface Seccion extends ItemEscudo {
   modulo: string
@@ -73,6 +74,8 @@ const SECCIONES: Seccion[] = ([
   { ruta: '/historial', modulo: 'historial', grupo: 'admin', label: 'Historial', icon: '🕘', Icono: History, desc: 'Todos los movimientos de la app.', pagina: () => <Historial /> },
   // NOVEDAD:contratos-carga: solo existe con la novedad aprobada y para quien tiene contratos.ver o contratos.cargar (ver ACCESO)
   { ruta: '/contratos', modulo: 'contratos', grupo: 'admin', label: 'Contratos', icon: '📑', Icono: FileSignature, desc: 'Cargar contratos iniciales y ver sus fichas.', pagina: () => <Contratos /> },
+  // NOVEDAD:eliminar-logico: solo existe con la novedad aprobada y para el administrador general (ver ACCESO)
+  { ruta: '/eliminados', modulo: 'ajustes', grupo: 'admin', label: 'Eliminados', icon: '🗑️', Icono: Trash2, desc: 'Restaurar lo que se eliminó.', pagina: () => <Eliminados /> },
   { ruta: '/ajustes', modulo: 'ajustes', grupo: 'admin', label: 'Ajustes', icon: '⚙️', Icono: Settings, desc: 'Tu cuenta, contraseña y guías.', pagina: () => <Ajustes /> },
 ] as Seccion[]).map((s) => ({ ...s, visible: ACCESO[s.ruta]?.visible }))
 

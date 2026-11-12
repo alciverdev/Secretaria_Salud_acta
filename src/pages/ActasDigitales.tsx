@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { fechaCO } from '../../shared/visitas.js'
 import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
+import BotonEliminar from '../components/Eliminar.tsx' // NOVEDAD:eliminar-logico
 import MarcarVisita, { type EleccionVisita } from '../components/MarcarVisita.tsx'
 import Paginado, { usePaginadas } from '../components/Paginado.tsx'
 import { api } from '../lib/api.ts'
@@ -265,6 +266,7 @@ export default function ActasDigitales() {
                       Eliminar
                     </button>
                   )}
+                  <BotonEliminar tipo="acta" id={a.id} nombre={`el acta ${a.numero ?? 'en borrador'}`} alHecho={cargar} className="m-2 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center self-center rounded-lg border border-red-300 px-3 text-sm font-medium text-red-800" />
                 </li>
               ))}
             </ul>

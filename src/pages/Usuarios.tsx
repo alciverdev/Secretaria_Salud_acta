@@ -11,6 +11,7 @@ import { Plus, Search } from 'lucide-react'
 import { useSucio } from '../lib/consolaLimpia.tsx'
 import { useNovedad } from '../lib/novedad.ts'
 import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
+import BotonEliminar from '../components/Eliminar.tsx' // NOVEDAD:eliminar-logico
 import { fechaCO } from '../../shared/visitas.js'
 
 const campo = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3'
@@ -262,6 +263,7 @@ export default function Usuarios() {
                         )}
                         <button type="button" aria-expanded={claveDe === u.id} onClick={() => { setClaveDe(claveDe === u.id ? null : u.id); setClave('') }} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">Contraseña nueva</button>
                         <button type="button" onClick={() => cambiar(u, { activo: !u.activo })} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">{u.activo ? 'Desactivar' : 'Activar'}</button>
+                        <BotonEliminar tipo="persona" id={u.id} nombre={u.nombre} data-guia="usuarios-eliminar" alHecho={cargar} />
                       </div>
                     )}
                   </div>
@@ -415,6 +417,7 @@ export default function Usuarios() {
                 <button type="button" onClick={() => cambiar(u, { activo: !u.activo })} className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm">
                   {u.activo ? 'Desactivar' : 'Activar'}
                 </button>
+                <BotonEliminar tipo="persona" id={u.id} nombre={u.nombre} data-guia="usuarios-eliminar" alHecho={cargar} />
               </>
             )}
           </li>

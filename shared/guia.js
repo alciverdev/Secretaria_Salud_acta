@@ -129,6 +129,18 @@ export const GUIA = [
       { llevaA: 'contrato-activable', objetivoActa: 'activar-enviar', novedad: 'primer-ingreso-cedula', perm: ['usuarios.admin', 'contratos.activar'], objetivo: 'activar-enviar', titulo: 'Enviar el enlace', texto: 'Toca «Enviar enlace de primer ingreso»: sirve una vez y vence en 7 días.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una cuenta real', filas: [{ principal: 'Contrato 000123 · Persona de Ejemplo', secundario: 'Cuenta: Enlace enviado · vence en 7 días', marca: 'Enviado' }] } },
     ],
   },
+  // NOVEDAD:eliminar-logico — el módulo «Eliminados» solo existe con su novedad y para el administrador general (la ruta ya lo exige)
+  {
+    modulo: 'eliminados',
+    ruta: '/eliminados',
+    titulo: 'Eliminados',
+    pasos: [
+      { ruta: '/usuarios', objetivoExacto: ['usuarios-eliminar'], objetivo: 'usuarios-lista', novedad: 'eliminar-logico', perm: 'usuarios.admin', titulo: 'Eliminar a una persona', texto: 'Escribe su cédula para confirmar; se puede restaurar.', ejemplo: { etiqueta: 'Ejemplo ilustrativo', filas: [{ principal: 'Eliminar a Persona de Ejemplo', secundario: 'Caen con ella: 1 contrato, 1 acta, 3 evidencias', marca: 'Eliminar' }] } },
+      // el botón vive en la ficha de cada contrato: el paso lleva a un contrato real o muestra su ejemplo rotulado
+      { ruta: '/contratos', llevaA: 'contrato', objetivoActa: 'contrato-eliminar', novedad: 'eliminar-logico', perm: 'usuarios.admin', objetivo: 'contrato-eliminar', titulo: 'Eliminar un contrato', texto: 'Cae con su acta, sus pagos y su supervisor; se puede restaurar.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un contrato real', filas: [{ principal: 'Eliminar contrato 000123', secundario: 'Caen con él: su acta, 6 pagos y su supervisor', marca: 'Eliminar' }] } },
+      { fijo: true, novedad: 'eliminar-logico', perm: 'usuarios.admin', objetivo: 'eliminados-lista', titulo: 'Restaurar', texto: 'Toca «Restaurar»: vuelve con todo lo que cayó junto.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una persona real', filas: [{ principal: 'Persona de Ejemplo · eliminada el 12/11/2026', secundario: 'Cayeron con ella: 1 contrato, 6 pagos', marca: 'Restaurar' }] } },
+    ],
+  },
   {
     modulo: 'ajustes',
     ruta: '/ajustes',
