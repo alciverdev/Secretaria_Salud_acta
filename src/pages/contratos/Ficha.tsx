@@ -81,27 +81,40 @@ function AvisoElegir({ lista, id, puede, alCambiar }: { lista: Diferencia[]; id:
     }
   }
   const boton = 'min-h-[44px] min-w-[44px] rounded-xl border border-amber-700 bg-white px-3 text-sm font-semibold text-amber-950 disabled:opacity-60'
+  // una vez elegido, el dato sale del aviso; las elegidas quedan en un plegado (solo para quien puede elegir) por si cambia de opinión
+  const pendientes = lista.filter((x) => !x.eleccion)
+  const elegidas = puede ? lista.filter((x) => x.eleccion) : []
+  const fila = (x: Diferencia) => (
+    <li key={x.campo} className="space-y-2 break-words text-sm">
+      <p className="font-semibold">{x.etiqueta}</p>
+      <div className="grid gap-2 sm:grid-cols-2"><TextoDato rotulo="El contrato dice" v={x.contrato} /><TextoDato rotulo="El acta dice" v={x.acta} /></div>
+      <p>{x.eleccion === 'contrato' ? 'Vale el del contrato (elegido).' : x.eleccion === 'acta' ? 'Vale el del acta (elegido).' : 'Vale el del acta (automático).'}</p>
+      {puede && x.elegible ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={Boolean(ocupado)} aria-pressed={x.eleccion === 'contrato'} onClick={() => void elegir(x.campo, 'contrato')} className={boton}>Usar el del contrato</button>
+          <button type="button" disabled={Boolean(ocupado)} aria-pressed={x.eleccion === 'acta'} onClick={() => void elegir(x.campo, 'acta')} className={boton}>Usar el del acta</button>
+          {x.eleccion ? <button type="button" disabled={Boolean(ocupado)} onClick={() => void elegir(x.campo, null)} className={boton}>Volver al automático</button> : null}
+        </div>
+      ) : null}
+    </li>
+  )
+  if (!pendientes.length && !elegidas.length) return null
   return (
-    <section role="note" data-guia="ficha-elegir" className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
-      <h3 className="font-bold">El contrato y el acta no coinciden</h3>
-      <ul className="space-y-3">
-        {lista.map((x) => (
-          <li key={x.campo} className="space-y-2 break-words text-sm">
-            <p className="font-semibold">{x.etiqueta}</p>
-            <div className="grid gap-2 sm:grid-cols-2"><TextoDato rotulo="El contrato dice" v={x.contrato} /><TextoDato rotulo="El acta dice" v={x.acta} /></div>
-            <p>{x.eleccion === 'contrato' ? 'Vale el del contrato (elegido).' : x.eleccion === 'acta' ? 'Vale el del acta (elegido).' : 'Vale el del acta (automático).'}</p>
-            {puede && x.elegible ? (
-              <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={Boolean(ocupado)} aria-pressed={x.eleccion === 'contrato'} onClick={() => void elegir(x.campo, 'contrato')} className={boton}>Usar el del contrato</button>
-                <button type="button" disabled={Boolean(ocupado)} aria-pressed={x.eleccion === 'acta'} onClick={() => void elegir(x.campo, 'acta')} className={boton}>Usar el del acta</button>
-                {x.eleccion ? <button type="button" disabled={Boolean(ocupado)} onClick={() => void elegir(x.campo, null)} className={boton}>Volver al automático</button> : null}
-              </div>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+    <div className="space-y-3">
+      {pendientes.length ? (
+        <section role="note" data-guia="ficha-elegir" className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+          <h3 className="font-bold">El contrato y el acta no coinciden</h3>
+          <ul className="space-y-3">{pendientes.map(fila)}</ul>
+        </section>
+      ) : null}
+      {elegidas.length ? (
+        <details data-guia={pendientes.length ? undefined : 'ficha-elegir'} className="rounded-2xl border border-slate-200 bg-white p-2 text-sm">
+          <summary className="flex min-h-[44px] cursor-pointer items-center px-2 font-semibold text-slate-700">Datos que elegiste ({elegidas.length})</summary>
+          <ul className="space-y-3 p-2">{elegidas.map(fila)}</ul>
+        </details>
+      ) : null}
       <div aria-live="polite">{error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900">{error}</p> : null}</div>
-    </section>
+    </div>
   )
 }
 

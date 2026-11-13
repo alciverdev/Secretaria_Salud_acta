@@ -245,3 +245,16 @@ test('contieneFrase endurecida: positivos y negativos (cifras, negaciones, texto
   // el aviso de «podrás elegir» solo para quien puede elegir
   assert.match(fs.readFileSync('server/src/routes/contratos.js', 'utf8'), /cont && elegir && puedeElegir\(req\.user, cont\)\) out\.elegir = true/)
 })
+
+test('la ficha: lo elegido sale del aviso y queda en un plegado «Datos que elegiste (N)» solo para quien puede elegir; sin pendientes ni elegidas no hay aviso', () => {
+  const f = fs.readFileSync('src/pages/contratos/Ficha.tsx', 'utf8')
+  assert.match(f, /const pendientes = lista\.filter\(\(x\) => !x\.eleccion\)/)
+  assert.match(f, /const elegidas = puede \? lista\.filter\(\(x\) => x\.eleccion\) : \[\]/)
+  assert.match(f, /Datos que elegiste \(\{elegidas\.length\}\)/)
+  assert.match(f, /<summary className="flex min-h-\[44px\]/)
+  assert.doesNotMatch(f, /<details[^>]*\bopen\b/) // cerrado por defecto
+  assert.match(f, /if \(!pendientes\.length && !elegidas\.length\) return null/)
+  // el aviso solo lista las pendientes; las elegidas (con «Volver al automático») van dentro del plegado
+  assert.match(f, /\{pendientes\.length \? \(\s+<section role="note" data-guia="ficha-elegir"/)
+  assert.match(f, /data-guia=\{pendientes\.length \? undefined : 'ficha-elegir'\}/)
+})
