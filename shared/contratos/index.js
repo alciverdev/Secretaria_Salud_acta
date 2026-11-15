@@ -9,3 +9,7 @@ export { analizarActa, verificarActa, camposActaVacios, legibilidadActa, calcula
 export { validarActa, MAX_FILAS_ACTAS } from './validarActa.js'
 // NOVEDAD:contratos-ficha-unica — el dato vigente del contrato y del acta, una sola vez y con su origen
 export { contieneFrase, mezclarContratoActa, separarActa, reconstruirActa, compararComunes, rellenarActa, COMUNES } from './vigente.js'
+// NOVEDAD:contratos-adiciones — lector del anexo de adición, su cálculo (nuevo fin y pagos) y su validación en el servidor
+export { analizarAdicion, verificarAdicion, calcularAdicion, camposAdicionVacios, finLogico360, legibilidadAdicion, sumarPlazo30, dias360, MENSAJE_NO_ES_ADICION, MAX_FILAS_ADICIONES, MAX_PAGOS_ADICION } from './adiciones.js'
+export { validarAdicion } from './validarAdicion.js'
+export { aplicarAdiciones } from './vigente.js'

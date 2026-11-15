@@ -7,21 +7,24 @@ import { navegar } from '../../lib/ruta.ts'
 // NOVEDAD:contratos-carga — ficha del contrato, solo lectura.
 type Ficha = Record<string, string | number | null | string[]>
 // NOVEDAD:contratos-actas-inicio — con la novedad la respuesta trae además fechas, supervisor, cronograma y garantías; sin ella la ficha queda idéntica
-interface Pago { item: number; fecha: string; descripcion: string; desde: string; hasta: string; valor: number }
+interface Pago { item: number; fecha: string; descripcion: string; desde: string; hasta: string; valor: number | null; origen?: string; reparto?: { rp: string; valor: number | null; dias: number; adicion?: boolean }[] }
+// NOVEDAD:contratos-adiciones — con la novedad la ficha trae las adiciones, el fin original y, si la cuenta quedó inactiva a mano con el contrato vigente, la opción de activarla
+interface AdicionFicha { numeroAdicion: number; plazoMeses: number; plazoDias: number; valor: number | null; finAnterior: string; finNuevo: string; rp2: { numero?: string; valor?: number | null }; cdp: { numero?: string }; fechaSuscripcion: string }
+interface ActivarCuentaInfo { puede: boolean; nuevoFin: string; desactivadaPor: 'vencimiento' | 'persona' }
 interface Garantia { aseguradora: string; numeroPoliza: string; amparo: string; valorAsegurado: number | null; vigenciaDesde: string; vigenciaHasta: string }
 // NOVEDAD:contratos-ficha-unica — con la novedad la respuesta trae `vigente`: cada dato del contrato y del acta una sola vez, con su origen (el acta manda) y las diferencias; sin ella la ficha queda idéntica
-interface Dato { valor: string | number; origen: 'acta' | 'contrato' }
+interface Dato { valor: string | number; origen: 'acta' | 'contrato' | 'adicion' }
 // NOVEDAD:contratos-elegir-dato — con la novedad cada diferencia trae `eleccion` (null = automático: vale el del acta) y `puedeElegir` dice si esta persona puede elegir
 interface Diferencia { campo: string; etiqueta: string; contrato: string | number; acta: string | number; eleccion?: 'contrato' | 'acta' | null; elegible?: boolean }
 interface Vigente { origen: 'acta' | 'contrato'; campos: Record<string, Dato>; diferencias: Diferencia[]; puedeElegir?: boolean }
-interface Detalle { vigente?: Vigente; id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; activacion?: Activacion; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; garantias?: Garantia[] }
+interface Detalle { vigente?: Vigente; id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; activacion?: Activacion; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null; finOriginal?: string }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; garantias?: Garantia[]; adiciones?: AdicionFicha[]; activarCuenta?: ActivarCuentaInfo }
 // NOVEDAD:primer-ingreso-cedula — con la novedad, quien puede mandar el enlace de primer ingreso recibe esto; los demás no
 interface Activacion { puede: boolean; correo: string; enviado: string | null; vence: string | null; estado: string | null }
 const diaHora = (iso: string | null | undefined) => (iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleDateString('es-CO') : '—')
 const fecha = (f: string | null | undefined) => (f && /^\d{4}-\d{2}-\d{2}$/.test(f) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : '—')
-const segun = (o: 'acta' | 'contrato') => (o === 'acta' ? 'según el acta' : 'según el contrato')
+const segun = (o: 'acta' | 'contrato' | 'adicion') => (o === 'acta' ? 'según el acta' : o === 'adicion' ? 'con la adición' : 'según el contrato')
 /** NOVEDAD:contratos-ficha-unica — de dónde viene el dato, en letra pequeña pero legible. */
-const Origen = ({ o }: { o: 'acta' | 'contrato' }) => <span className="ml-1 text-xs font-normal text-slate-600">({segun(o)})</span>
+const Origen = ({ o }: { o: 'acta' | 'contrato' | 'adicion' }) => <span className="ml-1 text-xs font-normal text-slate-600">({segun(o)})</span>
 const ver = (v: string | number) => (typeof v === 'number' ? pesos(v) : /^\d{4}-\d{2}-\d{2}$/.test(v) ? fecha(v) : v)
 /** El valor asegurado viene en centavos. */
 const pesosCentavos = (c: number | null | undefined) => (typeof c === 'number' ? pesos(Math.round(c / 100)) : '—')
@@ -198,6 +201,50 @@ function ActivarCuenta({ id, cuenta, act, alCambiar }: { id: number; cuenta: str
   )
 }
 
+/** NOVEDAD:contratos-adiciones — la sección «Adiciones»: número, plazo, valor (solo con montos), nuevo fin y RP 2. */
+function SeccionAdiciones({ lista }: { lista: AdicionFicha[] }) {
+  const plazoDe = (m: number, d: number) => [m ? `${m} mes${m === 1 ? '' : 'es'}` : '', d ? `${d} día${d === 1 ? '' : 's'}` : ''].filter(Boolean).join(' y ') || '—'
+  return (
+    <section data-guia="ficha-adiciones" className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+      <h3 className="font-bold">Adiciones</h3>
+      <ul className="space-y-2">
+        {lista.map((a) => (
+          <li key={a.numeroAdicion} className="rounded-xl border border-slate-200 p-3 text-sm">
+            <p className="font-semibold">Adición {a.numeroAdicion}{typeof a.valor === 'number' ? ` · ${pesos(a.valor)}` : ''}</p>
+            <p className="text-slate-600">Plazo adicional {plazoDe(a.plazoMeses, a.plazoDias)} · el contrato pasó de terminar el {fecha(a.finAnterior)} a terminar el {fecha(a.finNuevo)}</p>
+            <p className="text-slate-600">RP 2: {a.rp2?.numero || 'sin número'}{typeof a.rp2?.valor === 'number' ? ` · ${pesos(a.rp2.valor)}` : ''}{a.cdp?.numero ? ` · CDP ${a.cdp.numero}` : ''}{a.fechaSuscripcion ? ` · suscrita el ${fecha(a.fechaSuscripcion)}` : ''}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** NOVEDAD:contratos-adiciones — la cuenta que alguien inactivó a mano y cuyo contrato sigue vigente por una adición: quien puede decide si la activa. */
+function ActivarCuentaInactiva({ id, info, alCambiar }: { id: number; info: ActivarCuentaInfo; alCambiar: () => void }) {
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState('')
+  const activar = async () => {
+    setOcupado(true)
+    setError('')
+    try {
+      await api(`/contratos/${id}/activar-cuenta`, { method: 'POST', body: {} })
+      alCambiar()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo activar la cuenta. Inténtalo de nuevo.')
+    } finally {
+      setOcupado(false)
+    }
+  }
+  return (
+    <section className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+      <p className="font-semibold">Cuenta inactiva ({info.desactivadaPor === 'vencimiento' ? 'desactivada por vencimiento' : 'desactivada a mano'}). El contrato llega hasta el {fecha(info.nuevoFin)}.</p>
+      <button type="button" disabled={ocupado} onClick={() => void activar()} className="min-h-[44px] min-w-[44px] rounded-xl bg-sky-700 px-4 font-semibold text-white disabled:opacity-60">{ocupado ? 'Activando…' : 'Activar'}</button>
+      <div aria-live="polite">{error ? <p role="alert" className="text-red-900">{error}</p> : null}</div>
+    </section>
+  )
+}
+
 export default function FichaContrato({ id }: { id: number }) {
   const [d, setD] = useState<Detalle | null>(null)
   const [error, setError] = useState('')
@@ -227,9 +274,11 @@ export default function FichaContrato({ id }: { id: number }) {
             {vig && typeof f.valorTotal !== 'number' && !vig.campos.valorTotal ? null : <div><dt className="text-slate-500">Valor total{vig ? <Origen o={vig.campos.valorTotal?.origen ?? 'contrato'} /> : null}</dt><dd>{vig?.campos.valorTotal ? pesos(Number(vig.campos.valorTotal.valor)) : pesos(f.valorTotal as number | null)}</dd></div>}
             {vig && typeof f.mensualidad !== 'number' ? null : <div><dt className="text-slate-500">Mensualidad{vig ? <Origen o="contrato" /> : null}</dt><dd>{pesos(f.mensualidad as number | null)}</dd></div>}
             <div><dt className="text-slate-500">Cargado por</dt><dd>{d.cargadoPor ?? '—'}</dd></div>
-            {d.fechas ? <><div><dt className="text-slate-500">Inicio{vig ? <Origen o="acta" /> : null}</dt><dd>{fecha(d.fechas.inicio)}</dd></div><div><dt className="text-slate-500">Fin{vig ? <Origen o="acta" /> : null}</dt><dd>{fecha(d.fechas.fin)}</dd></div></> : null}
+            {d.fechas ? <><div><dt className="text-slate-500">Inicio{vig ? <Origen o="acta" /> : null}</dt><dd>{fecha(d.fechas.inicio)}</dd></div>{d.fechas.finOriginal ? <div><dt className="text-slate-500">Fin original{vig ? <Origen o="acta" /> : null}</dt><dd>{fecha(d.fechas.finOriginal)}</dd></div> : null}<div><dt className="text-slate-500">{d.fechas.finOriginal ? 'Fin vigente' : 'Fin'}{vig ? <Origen o={d.fechas.finOriginal ? 'adicion' : 'acta'} /> : null}</dt><dd>{fecha(d.fechas.fin)}</dd></div></> : null}
             {d.fechas ? <div><dt className="text-slate-500">Supervisor actual</dt><dd className="break-words">{d.supervisor?.nombre ?? 'Sin supervisor registrado'}</dd></div> : null}
           </dl>
+          {d.activarCuenta?.puede ? <ActivarCuentaInactiva id={d.id} info={d.activarCuenta} alCambiar={() => void cargar()} /> : null}
+          {d.adiciones?.length ? <SeccionAdiciones lista={d.adiciones} /> : null}
           {d.activacion ? <ActivarCuenta id={d.id} cuenta={d.cuenta} act={d.activacion} alCambiar={() => void cargar()} /> : null}
           {vig?.diferencias.length ? <AvisoDiferencias lista={vig.diferencias} id={d.id} elegir={vig.puedeElegir !== undefined} puede={Boolean(vig.puedeElegir)} alCambiar={() => void cargar()} /> : null}
           {vig ? <SeccionCdp v={vig} /> : null}
@@ -254,9 +303,12 @@ export default function FichaContrato({ id }: { id: number }) {
                 <ul className="space-y-2">
                   {d.cronograma.map((p) => (
                     <li key={p.item} className="rounded-xl border border-slate-200 p-3 text-sm">
-                      <p className="font-semibold">Pago {p.item}{typeof p.valor === 'number' ? ` · ${pesos(p.valor)}` : ''}</p>
+                      <p className="font-semibold">Pago {p.item}{typeof p.valor === 'number' ? ` · ${pesos(p.valor)}` : ''}{p.origen === 'calculado' ? <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-normal">calculado</span> : null}</p>
                       <p className="text-slate-600">Periodo {fecha(p.desde)} al {fecha(p.hasta)} · fecha de pago {fecha(p.fecha)}</p>
                       {p.descripcion ? <p className="break-words text-slate-600">{p.descripcion}</p> : null}
+                      {p.reparto?.length && (p.reparto.length > 1 || p.reparto.some((r) => !r.adicion)) ? (
+                        <ul className="mt-1 list-disc pl-5 text-slate-600">{p.reparto.map((r, i) => <li key={i}>{r.adicion ? 'RP 2' : 'RP 1'}{r.rp ? ` (${r.rp})` : ''}: {r.dias} días{typeof r.valor === 'number' ? ` · ${pesos(r.valor)}` : ''}{r.adicion ? '' : ' (ya está en el pago anterior)'}</li>)}</ul>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

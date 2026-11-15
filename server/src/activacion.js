@@ -34,7 +34,8 @@ export async function cuentaVencida(u) {
     if (u?.acceso !== 'activa' || !(await novedadActiva('primer-ingreso-cedula'))) return null
     const { fin } = await vigenciaDeCuenta(u.id)
     if (!fin || hoyColombia() <= fin) return null
-    if (u.activo) await actualizarUsuario(u.id, { activo: false })
+    // NOVEDAD:contratos-adiciones: el sistema deja su marca (la fecha) para distinguir esta desactivación de la que hace una persona a mano; sin la novedad, como siempre
+    if (u.activo) await actualizarUsuario(u.id, (await novedadActiva('contratos-adiciones')) ? { activo: false, desactivada_por_vencimiento: fin } : { activo: false })
     return fin
   } catch (err) {
     console.error('vigencia', err?.message)

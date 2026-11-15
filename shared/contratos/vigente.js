@@ -19,6 +19,20 @@
 //
 // Los montos (valor del contrato, del CDP y del RP) solo entran a la vista si `montos` es true: a quien no puede ver montos no se le agrega ninguno.
 
+// NOVEDAD:contratos-adiciones — la vista vigente con las adiciones: plazo total, valor total (solo con montos) y fin vigente. No cambia nada de lo guardado.
+export function aplicarAdiciones(vigente, { adiciones, plazo, valorOriginal, finVigente, finOriginal, montos } = {}) {
+  if (!vigente || !Array.isArray(adiciones) || !adiciones.length) return vigente
+  let meses = (plazo?.meses ?? 0) + adiciones.reduce((s, x) => s + (x.plazoMeses ?? 0), 0)
+  let dias = (plazo?.dias ?? 0) + adiciones.reduce((s, x) => s + (x.plazoDias ?? 0), 0)
+  meses += Math.floor(dias / 30)
+  dias %= 30
+  vigente.campos.plazo = { valor: plazoTexto({ meses, dias }), origen: 'adicion' }
+  if (montos && Number.isSafeInteger(valorOriginal)) vigente.campos.valorTotal = { valor: valorOriginal + adiciones.reduce((s, x) => s + (Number.isSafeInteger(x.valor) ? x.valor : 0), 0), origen: 'adicion' }
+  if (finVigente) vigente.campos.fechaFin = { valor: finVigente, origen: 'adicion' }
+  if (finOriginal) vigente.campos.fechaFinOriginal = { valor: finOriginal, origen: 'acta' }
+  return vigente
+}
+
 const sinAcentos = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 const norm = (s) => sinAcentos(s).replace(/[^a-z0-9]+/g, ' ').trim()
 const solo = (s) => sinAcentos(s).replace(/[^a-z0-9]+/g, '')

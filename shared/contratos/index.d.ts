@@ -112,3 +112,27 @@ export function reconstruirActa(datos: Record<string, unknown>, ficha: Record<st
 export function compararComunes(ficha: Record<string, unknown>, acta: Record<string, unknown>): { comunes: { campo: string; etiqueta: string; estado: 'coincide' | 'difiere' | 'sin-dato'; contrato: string; acta: string; monto: boolean }[]; relleno: Record<string, string | number> }
 export function rellenarActa(fila: Record<string, unknown>, relleno: Record<string, unknown>): Record<string, unknown>
 export function contieneFrase(x: unknown, y: unknown): boolean
+// NOVEDAD:contratos-adiciones
+export interface CamposAdicion {
+  numeroAdicion: string; numeroContrato: string; numeroProceso: string; contratista: string; identificacion: string; objeto: string
+  valorInicial: number | null; valorAdicion: number | null; valorTotal: number | null; mensualidad: number | null
+  plazoInicialMeses: number; plazoInicialDias: number; plazoMeses: number; plazoDias: number; plazoTotalMeses: number; plazoTotalDias: number
+  cdp: { numero: string; valor: number | null; fecha: string }; rp2: { numero: string; valor: number | null }; rubro: string; fechaSuscripcion: string; supervisor: string
+}
+export interface ResultadoAdicion { ok: boolean; ilegible?: boolean; fragmentado?: boolean; motivo?: string; campos: CamposAdicion; advertencias: Advertencia[] }
+export interface RepartoRp { rp: string; valor: number; dias: number; adicion?: boolean }
+export interface PagoAdicion { item: number; fecha: string; desde: string; hasta: string; dias: number; valor: number; descripcion: string; reparto: RepartoRp[]; origen: string }
+export interface CalculoAdicion { ok: boolean; finNuevo: string; totalDias: number; filas: PagoAdicion[]; suma: number; diferencia: number; formula: number | null }
+export function analizarAdicion(texto: unknown): ResultadoAdicion
+export function verificarAdicion(ad: CamposAdicion, contrato: Record<string, unknown> | null, calc: CalculoAdicion | null, opc?: { yaCargada?: boolean; hoy?: string }): Advertencia[]
+export function calcularAdicion(o: { finOriginal: string; meses: number; dias: number; valorAdicion: number; mensualidad?: number | null; rp1?: string; rp2?: string; numeroAdicion?: string | number; diaFin?: number }): CalculoAdicion
+export function camposAdicionVacios(): CamposAdicion
+export function legibilidadAdicion(texto: unknown): 'ilegible' | 'fragmentado' | null
+export function sumarPlazo30(finOriginal: string, meses: number, dias: number, diaLogico?: number): string
+export function finLogico360(finVigente: string, finOriginal: string, diasPrevios: number): number | null
+export function dias360(desde: string, hasta: string): number | null
+export function validarAdicion(fila: unknown): { ok: boolean; errores: Array<{ campo: string; mensaje: string }>; adicion: CamposAdicion }
+export const MENSAJE_NO_ES_ADICION: string
+export const MAX_FILAS_ADICIONES: number
+export const MAX_PAGOS_ADICION: number
+export function aplicarAdiciones(vigente: { campos: Record<string, { valor: string | number; origen: string }> }, o: { adiciones: Array<{ plazoMeses?: number; plazoDias?: number; valor?: number }>; plazo?: { meses: number; dias: number }; valorOriginal?: number | null; finVigente?: string | null; finOriginal?: string | null; montos?: boolean }): unknown

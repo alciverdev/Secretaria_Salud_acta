@@ -76,6 +76,8 @@ export const fichaUnicaActiva = async (req) => hasDevKey(req) || novedadAprobada
 export const elegirDatoActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-elegir-dato')
 // NOVEDAD:primer-ingreso-cedula
 export const primerIngresoActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'primer-ingreso-cedula')
+// NOVEDAD:contratos-adiciones
+export const contratosAdicionesActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-adiciones')
 
 /** Hasta dónde ejerce esa persona un permiso de contratos: { todo, comps } o null si no lo tiene. */
 export function alcanceContratos(user, perm) {
@@ -94,6 +96,8 @@ export async function exigirPermisosContratos(req, nuevos, actuales = []) {
   if (pedidos.includes('contratos.actas') && !(await contratosActasActivo(req))) throw new HttpError(400, 'Permiso "contratos.actas" no existe o no está disponible.')
   // NOVEDAD:primer-ingreso-cedula: «contratos.activar» solo se puede dar con su propia novedad
   if (pedidos.includes('contratos.activar') && !(await primerIngresoActivo(req))) throw new HttpError(400, 'Permiso "contratos.activar" no existe o no está disponible.')
+  // NOVEDAD:contratos-adiciones: «contratos.adiciones» solo se puede dar con su propia novedad
+  if (pedidos.includes('contratos.adiciones') && !(await contratosAdicionesActivo(req))) throw new HttpError(400, 'Permiso "contratos.adiciones" no existe o no está disponible.')
   if (req.gestion?.todo || tiene(req.user, 'usuarios.admin')) return
   for (const p of pedidos) if (!tiene(req.user, p)) throw new HttpError(403, 'No puedes dar ese permiso: solo puedes dar los que tú mismo tienes.', { code: 'PERMISO_NO_DELEGABLE' })
 }

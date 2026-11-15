@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { HttpError } from './security.js'
 import { pg } from './store.js'
 import { eliminarLogicoActivo } from './filtroEliminados.js' // NOVEDAD:eliminar-logico
+import { calcularAdicion, finLogico360 } from '../../shared/contratos/adiciones.js' // NOVEDAD:contratos-adiciones
 
 // Usuarios y visitas. Con DATABASE_URL viven en Postgres (tablas app_users y app_visits, solo se agregan); sin ella, en un archivo local
 // (server/data/datos.json o DATOS_FILE) para desarrollar y probar sin base.
@@ -122,6 +123,15 @@ export function ensureDatosReady() {
       correo text NOT NULL, estado text NOT NULL DEFAULT 'vigente', vence timestamptz NOT NULL, creado_por int REFERENCES app_users(id),
       creado timestamptz NOT NULL DEFAULT now(), usado timestamptz)`)
     await db.query('CREATE INDEX IF NOT EXISTS app_activaciones_user ON app_activaciones (user_id, id DESC)')
+    // NOVEDAD:contratos-adiciones — solo se agrega: el valor sumado por las adiciones, la fecha de fin original del contrato, la marca de que el SISTEMA desactivó la cuenta por vencimiento
+    // (las desactivaciones hechas a mano por una persona no la ponen) y la tabla de adiciones. El reparto por RP de cada pago vive en app_contrato_pagos.reparto (ya existía).
+    await db.query('ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS valor_adiciones bigint NOT NULL DEFAULT 0')
+    await db.query('ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS fecha_fin_original text')
+    await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS desactivada_por_vencimiento text')
+    await db.query(`CREATE TABLE IF NOT EXISTS app_contrato_adiciones (
+      id serial PRIMARY KEY, contrato_id int NOT NULL REFERENCES app_contratos(id), numero_adicion int NOT NULL, datos jsonb NOT NULL DEFAULT '{}', plazo_meses int NOT NULL DEFAULT 0, plazo_dias int NOT NULL DEFAULT 0,
+      valor bigint NOT NULL, fin_anterior text NOT NULL, fin_nuevo text NOT NULL, rp2 jsonb NOT NULL DEFAULT '{}', cdp jsonb NOT NULL DEFAULT '{}', cargado_por int NOT NULL REFERENCES app_users(id),
+      creado timestamptz NOT NULL DEFAULT now(), UNIQUE (contrato_id, numero_adicion))`)
     // NOVEDAD:eliminar-logico — el arranque SOLO agrega columnas (aditivo, una sentencia por tabla): cuándo, quién, un motivo corto y el lote de lo eliminado.
     // No toca ninguna llave ni índice: el cambio de llaves únicas a parciales es perezoso y solo con la novedad aprobada (ver asegurarLlavesParciales).
     for (const t of TABLAS_ELIMINABLES) await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado timestamptz, ADD COLUMN IF NOT EXISTS eliminado_por int, ADD COLUMN IF NOT EXISTS eliminado_motivo text, ADD COLUMN IF NOT EXISTS eliminado_lote text`)
@@ -229,6 +239,7 @@ const fila = (r) =>
     sesionPrevia: r.sesion_previa ? new Date(r.sesion_previa).toISOString() : null,
     adminComponentes: Array.isArray(r.admin_componentes) ? r.admin_componentes.map(Number).filter(Number.isInteger) : [],
     acceso: r.acceso || null, // NOVEDAD:contratos-carga
+    ...(r.desactivada_por_vencimiento ? { desactivadaPorVencimiento: r.desactivada_por_vencimiento } : {}), // NOVEDAD:contratos-adiciones: solo la trae la cuenta que el SISTEMA desactivó por vencimiento
     ...(r.eliminado ? { eliminado: new Date(r.eliminado).toISOString() } : {}), // NOVEDAD:eliminar-logico: solo las cuentas eliminadas lo traen (las demás, idénticas a hoy)
   }
 const visita = (r) => r && { id: r.id, userId: r.user_id, nombre: r.nombre, tipo: r.tipo, establecimiento: r.establecimiento || null, nota: r.nota || '', lat: Number(r.lat), lng: Number(r.lng), precision: r.precision == null ? null : Number(r.precision), municipio: r.municipio || null, at: new Date(r.at).toISOString() }
@@ -288,11 +299,13 @@ export async function crearUsuario({ usuario, nombre, rol = 'usuario', permisos 
 
 /** patch: { nombre?, permisos?, activo?, hash?, usuario? } (usuario: solo para el administrador que sale de las variables) */
 export async function actualizarUsuario(id, patch) {
+  // NOVEDAD:contratos-adiciones: quien cambia «activo» a mano borra la marca de «desactivada por vencimiento» (solo el sistema la pone, y lo hace diciéndola)
+  if (Object.hasOwn(patch, 'activo') && patch.desactivada_por_vencimiento === undefined) patch = { ...patch, desactivada_por_vencimiento: null }
   const db = await pg()
   // identidadInfo se guarda en la columna identidad_info
   const campos = Object.entries(patch)
     .map(([k, v]) => [k === 'identidadInfo' ? 'identidad_info' : k === 'componenteId' ? 'componente_id' : k === 'subcomponenteId' ? 'subcomponente_id' : k === 'adminComponentes' ? 'admin_componentes' : k, v])
-    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil', 'borrado', 'apoyo', 'lider', 'admin_componentes', 'ultima_sesion', 'sesion_previa', 'acceso'].includes(k) && v !== undefined)
+    .filter(([k, v]) => ['nombre', 'permisos', 'activo', 'hash', 'usuario', 'email', 'identidad', 'identidad_info', 'componente_id', 'subcomponente_id', 'perfil', 'borrado', 'apoyo', 'lider', 'admin_componentes', 'ultima_sesion', 'sesion_previa', 'acceso', 'desactivada_por_vencimiento'].includes(k) && v !== undefined)
   if (!campos.length) return usuarioPorId(id)
   if (db) {
     const sets = campos.map(([k], i) => `${k} = $${i + 2}`)
@@ -309,6 +322,7 @@ export async function actualizarUsuario(id, patch) {
   const u = d.users.find((x) => x.id === id)
   if (!u) return null
   const nuevo = Object.fromEntries(campos)
+  if (nuevo.desactivada_por_vencimiento === null && !('desactivada_por_vencimiento' in u)) delete nuevo.desactivada_por_vencimiento // NOVEDAD:contratos-adiciones: sin marca previa no se agrega nada al archivo
   if (nuevo.usuario && d.users.some((x) => x.id !== id && x.usuario === nuevo.usuario && vivo(x))) throw new HttpError(409, 'Ese usuario ya existe.')
   Object.assign(u, nuevo)
   escribir(d)
@@ -1017,6 +1031,9 @@ const contrato = (r) =>
     anticipo: r.anticipo === null || r.anticipo === undefined ? null : Number(r.anticipo),
     // NOVEDAD:contratos-elegir-dato
     elecciones: r.elecciones && typeof r.elecciones === 'object' && !Array.isArray(r.elecciones) ? r.elecciones : {},
+    // NOVEDAD:contratos-adiciones: solo salen si el contrato tiene adiciones (los demás, idénticos a hoy)
+    ...(Number(r.valor_adiciones) > 0 ? { valorAdiciones: Number(r.valor_adiciones) } : {}),
+    ...(r.fecha_fin_original ? { fechaFinOriginal: r.fecha_fin_original } : {}),
   }
 
 export async function listarContratos() {
@@ -1243,6 +1260,170 @@ export async function guardarActaDeContrato({ contratoId, acta: a, cargadoPor })
   return { estado: 'creado', acta: actaInicio(filaActa), contrato: contrato(c), cuentaCompleta }
 }
 
+// ---------- adiciones (NOVEDAD:contratos-adiciones) ----------
+// Una adición EXTIENDE un contrato ya cargado (con acta): registra la adición, mueve fecha_fin (conserva fecha_fin_original), suma el valor, agrega los pagos nuevos al cronograma
+// (origen 'calculado', con su reparto por RP en la columna `reparto`) y decide qué pasa con la cuenta. Todo junto: o queda todo o nada.
+// CUENTA (decisión del dueño): si el SISTEMA la desactivó por vencimiento (marca desactivada_por_vencimiento) y la nueva fecha de fin es futura, se REACTIVA sola.
+// Si la desactivó una PERSONA a mano (o no se sabe), NO se toca: se devuelve `preguntarActivar` y la persona decide con activarCuentaDeContrato.
+const adicionContrato = (r) =>
+  r && {
+    id: r.id,
+    contratoId: r.contrato_id,
+    numeroAdicion: r.numero_adicion,
+    datos: r.datos && typeof r.datos === 'object' ? r.datos : {},
+    plazoMeses: r.plazo_meses ?? 0,
+    plazoDias: r.plazo_dias ?? 0,
+    valor: Number(r.valor),
+    finAnterior: r.fin_anterior,
+    finNuevo: r.fin_nuevo,
+    rp2: r.rp2 && typeof r.rp2 === 'object' ? r.rp2 : {},
+    cdp: r.cdp && typeof r.cdp === 'object' ? r.cdp : {},
+    cargadoPor: r.cargado_por,
+    creado: new Date(r.creado).toISOString(),
+  }
+
+export async function adicionesDeContrato(contratoId) {
+  const db = await pg()
+  const rows = db ? (await db.query('SELECT * FROM app_contrato_adiciones WHERE contrato_id = $1 ORDER BY numero_adicion', [contratoId])).rows : (leer().contrato_adiciones ?? []).filter((a) => a.contrato_id === contratoId).sort((a, b) => a.numero_adicion - b.numero_adicion)
+  return rows.map(adicionContrato)
+}
+
+const normNombre = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/** Lo que se decide con la cuenta al llegar una adición: 'reactivar' | 'preguntar' | null. */
+function decidirCuenta(u, finCuenta, hoy) {
+  if (!u || u.acceso !== 'activa' || u.activo !== false || !finCuenta || !hoy || finCuenta < hoy) return null
+  return u.desactivada_por_vencimiento ? 'reactivar' : 'preguntar'
+}
+
+// el RP del tramo anterior y el día lógico del fin SIEMPRE se sacan de las adiciones previas leídas DENTRO de la transacción (con el contrato bloqueado): determinista aunque lleguen dos a la vez
+function planAdicion({ finActual, finOriginal, previas, rpActa, a, mensualidad }) {
+  const numeros = previas.map((x) => x.numero_adicion)
+  const ultima = [...previas].sort((x, y) => x.numero_adicion - y.numero_adicion).at(-1)
+  const rp1 = String(ultima ? (ultima.rp2?.numero ?? '') : (rpActa ?? ''))
+  const diaFin = finLogico360(finActual, finOriginal || finActual, previas.reduce((s, x) => s + Number(x.plazo_meses) * 30 + Number(x.plazo_dias), 0)) ?? undefined
+  if (!finActual) return { estado: 'sin-acta', motivo: 'Este contrato todavía no tiene su acta de inicio: carga primero el acta.' }
+  const n = Number(a.numeroAdicion)
+  const max = numeros.length ? Math.max(...numeros) : 0
+  if (n < max) return { estado: 'conflicto', motivo: `El contrato ya tiene cargada la adición ${max}: carga las adiciones en orden.` }
+  const calc = calcularAdicion({ finOriginal: finActual, meses: a.plazoMeses, dias: a.plazoDias, valorAdicion: a.valorAdicion, mensualidad, rp1, rp2: a.rp2?.numero ?? '', numeroAdicion: n, diaFin })
+  if (!calc.ok || calc.suma !== a.valorAdicion) return { estado: 'conflicto', motivo: 'Los pagos nuevos no suman el valor de la adición: corrige el plazo o el valor.' }
+  return { calc }
+}
+
+/**
+ * Guarda una adición ya validada. a = datos limpios (validarAdicion); mensualidad y rpActa (el RP del acta) salen del contrato y su acta; el RP 1 del reparto se decide dentro, con el contrato bloqueado; hoy = AAAA-MM-DD de Colombia.
+ * Idempotente: la misma adición (mismo número) del mismo contrato devuelve { estado: 'ya-existia' } sin tocar nada. Los envíos a la vez del mismo contrato se serializan
+ * (FOR UPDATE en Postgres) y UNIQUE (contrato_id, numero_adicion) cubre cualquier carrera. → { estado: 'creado' | 'ya-existia' | 'sin-contrato' | 'sin-acta' | 'conflicto', ... }
+ */
+export async function guardarAdicionDeContrato({ contratoId, adicion: a, mensualidad = null, rpActa = '', cargadoPor, hoy = '' }) {
+  const datos = { ...a }
+  const filaAdicion = (calc, finAnterior) => ({ numero_adicion: Number(a.numeroAdicion), datos, plazo_meses: a.plazoMeses, plazo_dias: a.plazoDias, valor: a.valorAdicion, fin_anterior: finAnterior, fin_nuevo: calc.finNuevo, rp2: { numero: a.rp2?.numero ?? '', valor: a.rp2?.valor ?? a.valorAdicion }, cdp: a.cdp ?? {} })
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const c = (await cli.query(`SELECT * FROM app_contratos WHERE id = $1 AND ${V()} FOR UPDATE`, [contratoId])).rows[0]
+      if (!c) {
+        await cli.query('ROLLBACK')
+        return { estado: 'sin-contrato' }
+      }
+      const previas = (await cli.query('SELECT * FROM app_contrato_adiciones WHERE contrato_id = $1', [contratoId])).rows
+      const ya = previas.find((x) => x.numero_adicion === Number(a.numeroAdicion))
+      if (ya) {
+        await cli.query('ROLLBACK')
+        return { estado: 'ya-existia', adicion: adicionContrato(ya) }
+      }
+      const plan = planAdicion({ finActual: c.fecha_fin, finOriginal: c.fecha_fin_original, previas, rpActa, a, mensualidad })
+      if (!plan.calc) {
+        await cli.query('ROLLBACK')
+        return plan
+      }
+      const f = filaAdicion(plan.calc, c.fecha_fin)
+      const ins = (await cli.query('INSERT INTO app_contrato_adiciones (contrato_id, numero_adicion, datos, plazo_meses, plazo_dias, valor, fin_anterior, fin_nuevo, rp2, cdp, cargado_por) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *', [contratoId, f.numero_adicion, JSON.stringify(f.datos), f.plazo_meses, f.plazo_dias, f.valor, f.fin_anterior, f.fin_nuevo, JSON.stringify(f.rp2), JSON.stringify(f.cdp), cargadoPor])).rows[0]
+      const con = (await cli.query('UPDATE app_contratos SET fecha_fin = $2, fecha_fin_original = COALESCE(fecha_fin_original, $3), valor_adiciones = valor_adiciones + $4, actualizado = now() WHERE id = $1 RETURNING *', [contratoId, plan.calc.finNuevo, c.fecha_fin, a.valorAdicion])).rows[0]
+      let item = Number((await cli.query('SELECT COALESCE(max(item), 0) AS m FROM app_contrato_pagos WHERE contrato_id = $1', [contratoId])).rows[0].m)
+      for (const p of plan.calc.filas) await cli.query("INSERT INTO app_contrato_pagos (contrato_id, item, fecha, desde, hasta, valor, descripcion, origen, reparto) VALUES ($1, $2, '', $3, $4, $5, $6, 'calculado', $7)", [contratoId, ++item, p.desde, p.hasta, p.valor, p.descripcion, JSON.stringify(p.reparto)])
+      if (a.supervisor) {
+        const act = (await cli.query(`SELECT * FROM app_supervisores WHERE contrato_id = $1 AND actual AND ${V()}`, [contratoId])).rows[0]
+        if (!act || normNombre(act.nombre) !== normNombre(a.supervisor)) {
+          if (act) await cli.query('UPDATE app_supervisores SET actual = false, hasta = $2 WHERE id = $1', [act.id, a.fechaSuscripcion || c.fecha_fin])
+          await cli.query("INSERT INTO app_supervisores (contrato_id, nombre, identificacion, desde, hasta, actual) VALUES ($1, $2, '', $3, NULL, true)", [contratoId, a.supervisor, a.fechaSuscripcion || plan.calc.filas[0]?.desde || ''])
+        }
+      }
+      const u = (await cli.query('SELECT * FROM app_users WHERE id = $1', [c.user_id])).rows[0]
+      const finCuenta = (await cli.query(`SELECT max(fecha_fin) AS f FROM app_contratos WHERE user_id = $1 AND ${V()}`, [c.user_id])).rows[0]?.f
+      const que = decidirCuenta(u, finCuenta, hoy)
+      if (que === 'reactivar') await cli.query('UPDATE app_users SET activo = true, desactivada_por_vencimiento = NULL, actualizado = now() WHERE id = $1', [u.id])
+      await cli.query('COMMIT')
+      return { estado: 'creado', adicion: adicionContrato(ins), contrato: contrato(con), calculo: plan.calc, reactivada: que === 'reactivar', preguntarActivar: que === 'preguntar' }
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      if (err.code === '23505') {
+        const ya = (await adicionesDeContrato(contratoId)).find((x) => x.numeroAdicion === Number(a.numeroAdicion))
+        if (ya) return { estado: 'ya-existia', adicion: ya }
+        return { estado: 'conflicto', motivo: 'Otra carga a la vez tocó este contrato: inténtalo de nuevo.' }
+      }
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  const c = (d.contratos ?? []).find((x) => x.id === contratoId && vivo(x))
+  if (!c) return { estado: 'sin-contrato' }
+  d.contrato_adiciones = d.contrato_adiciones ?? []
+  const previas = d.contrato_adiciones.filter((x) => x.contrato_id === contratoId)
+  const ya = previas.find((x) => x.numero_adicion === Number(a.numeroAdicion))
+  if (ya) return { estado: 'ya-existia', adicion: adicionContrato(ya) }
+  const plan = planAdicion({ finActual: c.fecha_fin, finOriginal: c.fecha_fin_original, previas, rpActa, a, mensualidad })
+  if (!plan.calc) return plan
+  const f = filaAdicion(plan.calc, c.fecha_fin)
+  const ahora = new Date().toISOString()
+  d.seq.adiciones = (d.seq.adiciones ?? 0) + 1
+  const fila = { id: d.seq.adiciones, contrato_id: contratoId, ...f, cargado_por: cargadoPor, creado: ahora }
+  d.contrato_adiciones.push(fila)
+  c.fecha_fin_original = c.fecha_fin_original || c.fecha_fin
+  c.valor_adiciones = Number(c.valor_adiciones ?? 0) + a.valorAdicion
+  c.fecha_fin = plan.calc.finNuevo
+  c.actualizado = ahora
+  d.contrato_pagos = d.contrato_pagos ?? []
+  let item = Math.max(0, ...d.contrato_pagos.filter((p) => p.contrato_id === contratoId).map((p) => p.item))
+  for (const p of plan.calc.filas) d.contrato_pagos.push({ id: (d.seq.pagos = (d.seq.pagos ?? 0) + 1), contrato_id: contratoId, item: ++item, fecha: '', desde: p.desde, hasta: p.hasta, valor: p.valor, descripcion: p.descripcion, origen: 'calculado', reparto: p.reparto, creado: ahora })
+  if (a.supervisor) {
+    d.supervisores = d.supervisores ?? []
+    const act = d.supervisores.find((s) => s.contrato_id === contratoId && s.actual && vivo(s))
+    if (!act || normNombre(act.nombre) !== normNombre(a.supervisor)) {
+      if (act) Object.assign(act, { actual: false, hasta: a.fechaSuscripcion || f.fin_anterior })
+      d.supervisores.push({ id: (d.seq.supervisores = (d.seq.supervisores ?? 0) + 1), contrato_id: contratoId, nombre: a.supervisor, identificacion: '', desde: a.fechaSuscripcion || plan.calc.filas[0]?.desde || '', hasta: null, actual: true, creado: ahora })
+    }
+  }
+  const u = d.users.find((x) => x.id === c.user_id)
+  const finCuenta = (d.contratos ?? []).filter((x) => x.user_id === c.user_id && vivo(x)).map((x) => x.fecha_fin).filter(Boolean).sort().at(-1)
+  const que = decidirCuenta(u ? { ...u, activo: u.activo !== false } : null, finCuenta, hoy)
+  if (que === 'reactivar') Object.assign(u, { activo: true, desactivada_por_vencimiento: null })
+  escribir(d)
+  return { estado: 'creado', adicion: adicionContrato(fila), contrato: contrato(c), calculo: plan.calc, reactivada: que === 'reactivar', preguntarActivar: que === 'preguntar' }
+}
+
+/**
+ * Activa A PETICIÓN la cuenta de la persona de un contrato (la que alguien inactivó a mano y que ahora tiene contrato vigente por una adición). Revalida: la cuenta debe estar
+ * inactiva y activada alguna vez ('activa') y la fecha de fin de su contrato debe ser de hoy en adelante. Idempotente: si ya está activa devuelve 'ya-activa'.
+ * → { estado: 'activada' | 'ya-activa' | 'sin-contrato' | 'no-aplica' | 'fin-pasado', fin }
+ */
+export async function activarCuentaDeContrato({ contratoId, hoy }) {
+  const c = await contratoPorId(contratoId)
+  if (!c) return { estado: 'sin-contrato' }
+  const u = await usuarioPorId(c.userId)
+  if (!u || u.acceso !== 'activa') return { estado: 'no-aplica' }
+  const { fin } = await vigenciaDeCuenta(u.id)
+  if (u.activo) return { estado: 'ya-activa', fin }
+  if (!fin || !hoy || fin < hoy) return { estado: 'fin-pasado', fin }
+  await actualizarUsuario(u.id, { activo: true, desactivada_por_vencimiento: null })
+  return { estado: 'activada', fin }
+}
+
 // ---------- NOVEDAD:primer-ingreso-cedula: enlaces de primer ingreso de un solo uso ----------
 // Solo se guarda el HASH del enlace. Estados: 'vigente' (se puede usar hasta que venza), 'usado' (ya se usó: nunca más) y 'reemplazado' (se mandó uno nuevo).
 const activacion = (r) =>
@@ -1367,7 +1548,7 @@ export async function activarCuenta({ tokenHash, hash, correo, hoy, identidad, i
         return no
       }
       await cli.query("UPDATE app_activaciones SET estado = 'usado', usado = now() WHERE id = $1", [a.id])
-      const sets = ['hash = $2', 'email = $3', 'activo = true', "acceso = 'activa'", 'actualizado = now()']
+      const sets = ['hash = $2', 'email = $3', 'activo = true', "acceso = 'activa'", 'desactivada_por_vencimiento = NULL', 'actualizado = now()'] // NOVEDAD:contratos-adiciones: la marca solo existe con la novedad aprobada; sin ella ya es NULL (no cambia nada)
       const vals = [u.id, hash, correo]
       if (identidad !== undefined) {
         vals.push(identidad)
@@ -1396,6 +1577,7 @@ export async function activarCuenta({ tokenHash, hash, correo, hoy, identidad, i
   if (no) return no
   Object.assign(a, { estado: 'usado', usado: new Date().toISOString() })
   Object.assign(u, { hash, email: correo, activo: true, acceso: 'activa' })
+  if ('desactivada_por_vencimiento' in u) delete u.desactivada_por_vencimiento // NOVEDAD:contratos-adiciones: activarse por enlace borra la marca (solo si la había)
   if (identidad !== undefined) u.identidad = identidad
   if (identidadInfo) u.identidad_info = { ...(u.identidad_info ?? {}), ...identidadInfo }
   escribir(d)

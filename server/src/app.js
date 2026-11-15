@@ -47,6 +47,8 @@ const normal = express.json({ limit: '100kb' })
 // (se mira con la caché corta de lo aprobado: si la lectura falla se comporta como «sin la novedad» y no da 500)
 // NOVEDAD:contratos-actas-inicio — lo mismo para /api/contratos/actas (el texto de un acta, hasta 200 KB): sin su novedad responde 403 antes de leer el cuerpo
 app.use('/api/contratos/actas', (req, res, next) => novedadActiva('contratos-actas-inicio').then((si) => (si || hasDevKey(req) ? next() : res.status(403).json({ error: 'Esta opción no está disponible.', code: 'NOVELTY_PENDING' }))))
+// NOVEDAD:contratos-adiciones — lo mismo para /api/contratos/adiciones (el texto de una adición, hasta 200 KB)
+app.use('/api/contratos/adiciones', (req, res, next) => novedadActiva('contratos-adiciones').then((si) => (si || hasDevKey(req) ? next() : res.status(403).json({ error: 'Esta opción no está disponible.', code: 'NOVELTY_PENDING' }))))
 app.use('/api/contratos', (req, res, next) => novedadActiva('contratos-carga').then((si) => (si || hasDevKey(req) ? next() : res.status(403).json({ error: 'Esta opción no está disponible.', code: 'NOVELTY_PENDING' }))), express.json({ limit: '600kb' }))
 const grande = (req) => (req.method === 'POST' && /^\/api\/(identidad\/(cedula|foto)|evidencias)$/.test(req.path)) || (['PUT', 'POST'].includes(req.method) && /^\/api\/(actas(\/|$)|perfil\/(firma|foto)$)/.test(req.path))
 app.use((req, res, next) => (grande(req) ? conArchivos : normal)(req, res, next))

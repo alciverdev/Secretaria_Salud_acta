@@ -9,6 +9,7 @@ process.env.DATABASE_URL = ''
 
 const CONTRATOS = ['contratos-carga', 'contratos-actas-inicio', 'primer-ingreso-cedula']
 const ELEGIR = 'contratos-elegir-dato' // NOVEDAD:contratos-elegir-dato: su único paso vive en la ficha y sale a quien puede elegir
+const ADICIONES = 'contratos-adiciones' // NOVEDAD:contratos-adiciones: sus tres pasos solo salen a quien tiene contratos.adiciones (o al general)
 const UNICA = 'contratos-ficha-unica' // NOVEDAD:contratos-ficha-unica: su único paso vive en la ficha y sale a quien ve fichas
 const PERM = { 'contratos-carga': 'contratos.cargar', 'contratos-actas-inicio': 'contratos.actas', 'primer-ingreso-cedula': 'contratos.activar' }
 // espejo de rutaPermitida('/contratos') en src/lib/acceso-rutas.ts: la novedad de carga y algún permiso de contratos
@@ -89,7 +90,12 @@ test('guía de Contratos: cada novedad sigue siendo nueva y condicionada, y todo
   const m = GUIA.find((x) => x.modulo === 'contratos')
   const usadas = new Set()
   for (const p of m.pasos) {
-    assert.ok(p.novedad && [...CONTRATOS, UNICA, ELEGIR].includes(p.novedad), `${p.titulo}: sin novedad de contratos`)
+    assert.ok(p.novedad && [...CONTRATOS, UNICA, ELEGIR, ADICIONES].includes(p.novedad), `${p.titulo}: sin novedad de contratos`)
+    if (p.novedad === ADICIONES) {
+      assert.deepEqual(p.perm, ['usuarios.admin', 'contratos.adiciones'])
+      for (const o of [p.objetivo, p.objetivoActa].flat().filter(Boolean)) assert.ok(existentes.has(o), `el data-guia «${o}» no existe en src`)
+      continue
+    }
     if (p.novedad === ELEGIR) {
       assert.deepEqual(p.perm, ['usuarios.admin', 'contratos.actas', 'contratos.cargar'])
       assert.equal(p.llevaA, 'contrato')

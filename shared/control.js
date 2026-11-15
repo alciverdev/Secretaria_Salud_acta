@@ -1027,6 +1027,21 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'contratos-adiciones',
+    modulo: 'Usuarios',
+    titulo: 'Carga de adiciones y prórrogas que extienden el contrato, su cronograma de pagos y su valor',
+    corto: 'Cargar adiciones y prórrogas en PDF',
+    desc: 'Quien tiene el permiso «Cargar adiciones de su componente» sube el PDF del anexo de adición y prórroga de un contrato que ya tiene su acta de inicio (hasta 5 a la vez): el navegador lee el texto (el PDF no se guarda ni viaja), el servidor lo vuelve a leer, lo verifica contra el contrato (cédula, valor, plazo, CDP, número de adición) y guarda la adición: no crea cuentas ni contratos, EXTIENDE el que ya existe. La nueva fecha de fin es la fecha de fin original más el plazo adicional con la regla legal de 30 días (todos los meses cuentan 30); el valor se comprueba contra la mensualidad por los días de la adición (si no coincide, avisa y manda el documento). Se agregan al cronograma los pagos nuevos (marcados «calculado», con la mensualidad) y el mes en que cae la adición se reparte por días entre el RP del contrato y el RP 2 de la adición (con su propio número, el mismo CDP y sin fecha). La ficha muestra «Adiciones», las fechas «Inicio / Fin original / Fin vigente» y el plazo y valor vigentes (los montos solo para quien ya ve montos). Si la cuenta de la persona la desactivó el sistema por vencimiento y el contrato vuelve a estar vigente, se reactiva sola; si la desactivó una persona a mano, se pregunta si se activa (nunca es automático). En el Historial solo queda «Cargó la adición N del contrato N» y «Activó la cuenta del contrato N». El administrador general da el permiso a cualquiera y el de componente solo a su gente y solo si él lo tiene. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-ficha-unica'],
+    perm: ['usuarios.admin', 'contratos.adiciones'],
+    // NOVEDAD:contratos-adiciones: la guía solo sale a quien carga adiciones (o al administrador general); los tres pasos llevan a la pantalla real y señalan lo que nombran
+    pasos: [
+      { ruta: '/contratos', objetivo: 'cargar-adiciones', titulo: 'Cargar adiciones', texto: 'Toca aquí para subir las adiciones de contratos que ya tienen su acta de inicio.' },
+      { ruta: '/contratos/adiciones', objetivo: 'adiciones-origen', titulo: 'Carpeta con las adiciones', texto: 'Toca «Carpeta» para elegir hasta 30 adiciones por tanda (también hay ZIP y PDF sueltos); el contrato de cada una ya debe estar cargado y con acta.' },
+      { ruta: '/contratos/adiciones', objetivo: 'adiciones-vista-previa', titulo: 'Vista previa', texto: 'Debajo de este título sale cada adición con su nuevo fin, los pagos nuevos con su reparto por RP y las advertencias: corrige lo marcado como «Error» y guarda.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: 'Adición 1 · contrato 000123', secundario: 'Nuevo fin: 22/12/2026 · 3 pagos nuevos · RP 2 de la adición', marca: 'Revisar' }, { principal: 'Mes compartido: 3 días del RP 1 y 27 días del RP 2', secundario: 'Los pagos nuevos suman el valor de la adición' }] } },
+    ],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

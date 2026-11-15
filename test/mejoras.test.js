@@ -706,7 +706,7 @@ test('«Guía por módulo»: novedad nueva, todas las novedades visibles traen s
   leer(fileURLToPath(new URL('../src', import.meta.url)))
   assert.deepEqual(GUIA.map((m) => m.modulo), ['inicio', 'actas', 'visitas', 'evidencias', 'usuarios', 'componentes', 'permisos', 'historial', 'contratos', 'eliminados', 'ajustes'])
   for (const m of GUIA) {
-    assert.ok(m.pasos.filter((p) => !p.conNovedad).length >= 3 && m.pasos.filter((p) => !p.conNovedad).length <= (m.modulo === 'contratos' ? 11 : 6), `${m.modulo}: de 3 a 6 pasos`)
+    assert.ok(m.pasos.filter((p) => !p.conNovedad).length >= 3 && m.pasos.filter((p) => !p.conNovedad).length <= (m.modulo === 'contratos' ? 14 : 6), `${m.modulo}: de 3 a 6 pasos`)
     for (const p of m.pasos) {
       assert.ok(p.titulo.split(/\s+/).length <= 4, `${m.modulo}/${p.titulo}: título largo`)
       assert.ok(p.texto.split(/\s+/).length <= 14, `${m.modulo}/${p.titulo}: texto largo`)
@@ -826,7 +826,7 @@ test('«guia-pasos-completos»: novedad nueva, pasos de Actas con ejemplo propio
   assert.equal(n.pasos[0].objetivo, 'boton-guia')
   const ids = NOVEDADES.map((x) => x.id)
   // las novedades de guía posteriores se insertan entre esta y «primera-apertura»; esta sigue estando antes y nada más se interpone
-  assert.ok(ids.slice(ids.indexOf('guia-pasos-completos') + 1, ids.indexOf('primera-apertura')).every((x) => x.startsWith('guia-') || x === 'historial-detalle-completo' || x === 'acta-correo-varios' || x === 'consola-limpia' || x === 'actas-datos-validados' || x === 'historial-campos-seguros' || x === 'permisos-delegados-acotados' || x === 'acceso-bloqueo-justo' || x === 'sesion-cierre-real' || x === 'csp-estricta' || x === 'consola-aviso' || x === 'contratos-carga' || x === 'contratos-actas-inicio' || x === 'primer-ingreso-cedula' || x === 'eliminar-logico' || x === 'contratos-ficha-unica' || x === 'contratos-elegir-dato'))
+  assert.ok(ids.slice(ids.indexOf('guia-pasos-completos') + 1, ids.indexOf('primera-apertura')).every((x) => x.startsWith('guia-') || x === 'historial-detalle-completo' || x === 'acta-correo-varios' || x === 'consola-limpia' || x === 'actas-datos-validados' || x === 'historial-campos-seguros' || x === 'permisos-delegados-acotados' || x === 'acceso-bloqueo-justo' || x === 'sesion-cierre-real' || x === 'csp-estricta' || x === 'consola-aviso' || x === 'contratos-carga' || x === 'contratos-actas-inicio' || x === 'primer-ingreso-cedula' || x === 'eliminar-logico' || x === 'contratos-ficha-unica' || x === 'contratos-elegir-dato' || x === 'contratos-adiciones'))
   const actas = GUIA.find((m) => m.modulo === 'actas')
   for (const t of ['Llena y firma', 'PDF y envío']) {
     const p = actas.pasos.find((x) => x.titulo === t)

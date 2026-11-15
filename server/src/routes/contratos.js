@@ -1,13 +1,13 @@
 import crypto from 'node:crypto'
 import { Router } from 'express'
-import { analizarActa, analizarContrato, COMUNES, compararComunes, mezclarContratoActa, reconstruirActa, rellenarActa, separarActa, MAX_FILAS, MAX_FILAS_ACTAS, MAX_TEXTO, resolverComponente, validarActa, validarFicha, verificarActa } from '../../../shared/contratos/index.js'
+import { analizarActa, analizarAdicion, analizarContrato, aplicarAdiciones, calcularAdicion, finLogico360, validarAdicion, verificarAdicion, MAX_FILAS_ADICIONES, COMUNES, compararComunes, mezclarContratoActa, reconstruirActa, rellenarActa, separarActa, MAX_FILAS, MAX_FILAS_ACTAS, MAX_TEXTO, resolverComponente, validarActa, validarFicha, verificarActa } from '../../../shared/contratos/index.js'
 import { CORREO_OK } from '../../../shared/identidad.js'
 import { hashClave, requireAuth, requireIdentidad } from '../auth.js'
 import { DIAS_ENLACE, correoListo, fechaLarga, hoyColombia, nuevoToken, sha } from '../activacion.js' // NOVEDAD:primer-ingreso-cedula
 import { enviarCorreo } from '../correo.js'
 import { sumarIntento } from '../intentos.js'
-import { actaDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearActivacion, crearContratoConCuenta, fijarEleccion, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, ultimaActivacionDeUsuario, usuarioPorId, usuarioPorNombre, vigenciaDeCuenta } from '../datos.js'
-import { alcanceContratos, contratosActasActivo, elegirDatoActivo, fichaUnicaActiva, primerIngresoActivo } from '../gestion.js'
+import { actaDeContrato, activarCuentaDeContrato, adicionesDeContrato, guardarAdicionDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearActivacion, crearContratoConCuenta, fijarEleccion, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, ultimaActivacionDeUsuario, usuarioPorId, usuarioPorNombre, vigenciaDeCuenta } from '../datos.js'
+import { alcanceContratos, contratosActasActivo, contratosAdicionesActivo, elegirDatoActivo, fichaUnicaActiva, primerIngresoActivo } from '../gestion.js'
 import { requireNovedad } from '../guardNovedad.js'
 import { clientIp, HttpError, rateLimit } from '../security.js'
 
@@ -20,6 +20,9 @@ const router = Router()
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
 // NOVEDAD:contratos-actas-inicio — todo lo de /actas responde 403 NOVELTY_PENDING sin su novedad (antes de pedir sesión y sin tocar nada)
 router.use('/actas', requireNovedad('contratos-actas-inicio'))
+// NOVEDAD:contratos-adiciones — todo lo de /adiciones y /:id/activar-cuenta responde 403 NOVELTY_PENDING sin su novedad (antes de pedir sesión y sin tocar nada)
+router.use('/adiciones', requireNovedad('contratos-adiciones'))
+router.use((req, res, next) => (/^\/\d+\/activar-cuenta\/?$/.test(req.path) ? requireNovedad('contratos-adiciones')(req, res, next) : next()))
 // NOVEDAD:primer-ingreso-cedula — lo del enlace de primer ingreso (/activacion y /:id/activacion) responde 403 NOVELTY_PENDING sin su novedad, antes de pedir sesión y sin tocar nada
 router.use((req, res, next) => (/^\/(activacion(\/|$)|\d+\/activacion\/?$)/.test(req.path) ? requireNovedad('primer-ingreso-cedula')(req, res, next) : next()))
 // NOVEDAD:contratos-elegir-dato — elegir cuál dato vale (/:id/eleccion) responde 403 NOVELTY_PENDING sin su novedad, antes de pedir sesión y sin tocar nada
@@ -47,7 +50,10 @@ function puedeVer(user, c) {
   if (cargar && c.cargadoPor === user.id && puedeEn(cargar, c.componenteId)) return true
   // NOVEDAD:primer-ingreso-cedula: quien manda enlaces ve los contratos de su componente (el permiso solo existe con la novedad)
   const activar = alcanceContratos(user, 'contratos.activar')
-  return Boolean(activar && puedeEn(activar, c.componenteId))
+  if (activar && puedeEn(activar, c.componenteId)) return true
+  // NOVEDAD:contratos-adiciones: quien carga adiciones ve los contratos de su componente (el permiso solo existe con la novedad)
+  const adic = alcanceContratos(user, 'contratos.adiciones')
+  return Boolean(adic && puedeEn(adic, c.componenteId))
 }
 
 /** NOVEDAD:contratos-ficha-unica — ¿puede ver dinero de este contrato? La persona (lo suyo), el general, quien tiene «ver» o quien lo cargó, dentro de su componente. Quien solo manda enlaces no. */
@@ -57,6 +63,8 @@ function puedeMontos(user, c) {
   if (ver && (ver.todo || puedeEn(ver, c.componenteId))) return true
   const actas = alcanceContratos(user, 'contratos.actas') // quien carga actas dentro de su componente ve los montos de ese componente
   if (actas && puedeEn(actas, c.componenteId)) return true
+  const adic = alcanceContratos(user, 'contratos.adiciones') // NOVEDAD:contratos-adiciones: lo mismo para quien carga adiciones
+  if (adic && puedeEn(adic, c.componenteId)) return true
   const cargar = alcanceContratos(user, 'contratos.cargar')
   return Boolean(cargar && c.cargadoPor === user.id && puedeEn(cargar, c.componenteId))
 }
@@ -78,7 +86,8 @@ function sinMontos(ficha) {
     const q = (o) => (o ? { ...o, valor: null } : o)
     Object.assign(ficha.acta, { cdp: q(ficha.acta.cdp), rp: q(ficha.acta.rp), totalCronograma: null, impuestos: (ficha.acta.impuestos ?? []).map((i) => ({ ...i, valorBase: null, valor: null })) })
   }
-  if (ficha.cronograma) ficha.cronograma = ficha.cronograma.map((x) => ({ ...x, valor: null }))
+  if (ficha.cronograma) ficha.cronograma = ficha.cronograma.map((x) => ({ ...x, valor: null, ...(x.reparto ? { reparto: x.reparto.map((r) => ({ ...r, valor: null })) } : {}) }))
+  if (ficha.adiciones) ficha.adiciones = ficha.adiciones.map((x) => ({ ...x, valor: null, rp2: { ...x.rp2, valor: null }, cdp: { ...x.cdp, valor: null } })) // NOVEDAD:contratos-adiciones
   if (ficha.garantias) ficha.garantias = ficha.garantias.map((g) => ({ ...g, valorAsegurado: null }))
 }
 
@@ -263,6 +272,146 @@ router.post('/actas/guardar', rateLimit({ name: 'acta-guardar', max: 60, windowS
   res.json({ resultados })
 }))
 
+// ---------- NOVEDAD:contratos-adiciones: adiciones y prórrogas de contratos YA cargados y con acta ----------
+// Igual que las actas: el PDF nunca llega aquí (solo su TEXTO) y todo se vuelve a leer y a revisar en el servidor. Permiso individual «contratos.adiciones», que se ejerce
+// solo en el componente del contrato. La adición NO crea cuentas: extiende el contrato (nuevo fin, valor, pagos nuevos y un RP 2). En el Historial solo queda «Cargó la adición N del contrato N».
+const OTRO_COMPONENTE_ADICION = 'Ese contrato es de otro componente: solo puedes cargar adiciones de contratos del tuyo.'
+const mensualidadDe = (c) => {
+  if (Number.isSafeInteger(c.ficha?.mensualidad) && c.ficha.mensualidad > 0) return c.ficha.mensualidad
+  const v = c.ficha?.valorTotal
+  const dias = (Number(c.ficha?.plazoMeses) || 0) * 30 + (Number(c.ficha?.plazoDias) || 0)
+  return Number.isSafeInteger(v) && v > 0 && dias > 0 ? Math.round((v * 30) / dias) : null
+}
+/** Lo que se necesita del contrato para verificar y calcular la adición. */
+async function contextoAdicion(cont) {
+  const [acta, adiciones] = [await actaDeContrato(cont.id), await adicionesDeContrato(cont.id)]
+  const datosActa = acta ? reconstruirActa(acta.datos, { ...cont.ficha, numeroContrato: cont.numero }) : {}
+  const info = {
+    numeroDocumento: cont.ficha?.numeroDocumento ?? '',
+    valorOriginal: Number.isSafeInteger(cont.ficha?.valorTotal) ? cont.ficha.valorTotal : null,
+    valorAdiciones: cont.valorAdiciones ?? 0,
+    plazoMeses: Number(cont.ficha?.plazoMeses) || 0,
+    plazoDias: Number(cont.ficha?.plazoDias) || 0,
+    plazoAdicionalDias: adiciones.reduce((s, x) => s + x.plazoMeses * 30 + x.plazoDias, 0),
+    mensualidad: mensualidadDe(cont),
+    cdpNumero: cont.ficha?.cdpNumero || datosActa.cdp?.numero || '',
+    finActual: cont.fechaFin,
+    tieneActa: Boolean(acta),
+    numerosAdiciones: adiciones.map((x) => x.numeroAdicion),
+  }
+  // el RP del tramo anterior (vista previa): el RP 2 de la última adición (si la hay) o el RP del acta. Al GUARDAR se recalcula dentro de la transacción (guardarAdicionDeContrato).
+  const rpActa = String(datosActa.rp?.numero ?? '')
+  info.diaFinLogico = finLogico360(cont.fechaFin, cont.fechaFinOriginal || cont.fechaFin, info.plazoAdicionalDias) ?? undefined
+  return { acta, adiciones, info, rpActa, rp1: String(adiciones.at(-1)?.rp2?.numero ?? rpActa) }
+}
+const calcularDe = (ctx, c) => (ctx.acta && fechaIsoOk(ctx.info.finActual) ? calcularAdicion({ finOriginal: ctx.info.finActual, meses: c.plazoMeses, dias: c.plazoDias, valorAdicion: c.valorAdicion, mensualidad: ctx.info.mensualidad, rp1: ctx.rp1, rp2: c.rp2?.numero ?? '', numeroAdicion: c.numeroAdicion, diaFin: ctx.info.diaFinLogico }) : null)
+const fechaIsoOk = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
+const sinTilde = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+router.post('/adiciones/analizar', rateLimit({ name: 'adicion-analizar', max: 300, windowSec: 3600 }), exigir('contratos.adiciones'), h(async (req, res) => {
+  const texto = req.body?.texto
+  if (typeof texto !== 'string' || !texto.trim()) throw new HttpError(400, 'Falta el texto de la adición.')
+  if (texto.length > MAX_TEXTO) throw new HttpError(413, 'El texto de la adición es demasiado grande (máximo 200 KB).')
+  const r = analizarAdicion(texto)
+  const out = { ...r, advertencias: [...r.advertencias], contrato: null, calculo: null, yaCargada: false }
+  if (!r.ok) return res.json(out)
+  const c = r.campos
+  let cont = c.numeroContrato ? await contratoPorNumero(c.numeroContrato) : null
+  let fuera = false
+  if (cont && !puedeEn(req.alcance, cont.componenteId)) [cont, fuera] = [null, true]
+  const ctx = cont ? await contextoAdicion(cont) : null
+  out.yaCargada = Boolean(ctx && ctx.info.numerosAdiciones.includes(Number(c.numeroAdicion)))
+  if (cont) {
+    out.contrato = { id: cont.id, numeroContrato: cont.numero, componenteId: cont.componenteId, componente: nombreComp(await listarComponentes(), cont.componenteId), nombreContratista: `${cont.ficha?.nombres ?? ''} ${cont.ficha?.apellidos ?? ''}`.trim(), tieneActa: ctx.info.tieneActa, finActual: cont.fechaFin, adiciones: ctx.info.numerosAdiciones.length }
+    // lo común con el contrato, una línea por dato: «coincide» o «difiere» (el documento manda)
+    const montos = puedeMontos(req.user, cont)
+    const nombre = `${cont.ficha?.nombres ?? ''} ${cont.ficha?.apellidos ?? ''}`
+    const par = (campo, etiqueta, cv, av, igual) => ({ campo, etiqueta, estado: !av ? 'sin-dato' : igual(cv, av) ? 'coincide' : 'difiere', contrato: String(cv ?? ''), adicion: String(av ?? '') })
+    out.comunes = [
+      par('contratista', 'Nombre de la persona contratista', nombre, c.contratista, (x, y) => sinTilde(x).split(' ').sort().join(' ') === sinTilde(y).split(' ').sort().join(' ')),
+      par('identificacion', 'Documento', cont.ficha?.numeroDocumento, c.identificacion, (x, y) => String(x) === String(y)),
+      par('numeroProceso', 'Número del proceso', cont.ficha?.numeroProceso, c.numeroProceso, (x, y) => sinTilde(x).replace(/ /g, '') === sinTilde(y).replace(/ /g, '')),
+      par('objeto', 'Objeto', cont.ficha?.objeto, c.objeto, (x, y) => sinTilde(x) === sinTilde(y)),
+    ]
+    if (montos && ctx.info.valorOriginal !== null && c.valorInicial !== null) out.comunes.push({ campo: 'valorInicial', etiqueta: 'Valor inicial', estado: c.valorInicial === ctx.info.valorOriginal ? 'coincide' : 'difiere', contrato: String(ctx.info.valorOriginal), adicion: String(c.valorInicial), monto: true })
+  }
+  const calc = ctx && !out.yaCargada ? calcularDe(ctx, c) : null
+  if (calc?.ok) out.calculo = { finAnterior: ctx.info.finActual, finNuevo: calc.finNuevo, totalDias: calc.totalDias, filas: calc.filas, suma: calc.suma, diferencia: calc.diferencia, formula: calc.formula, rp1: ctx.rp1, mensualidad: ctx.info.mensualidad }
+  let v = verificarAdicion(c, ctx ? ctx.info : null, calc, { yaCargada: out.yaCargada, hoy: hoyColombia() })
+  if (fuera) v = [{ campo: 'numeroContrato', nivel: 'error', mensaje: OTRO_COMPONENTE_ADICION }, ...v.filter((x) => !(x.campo === 'numeroContrato' && x.nivel === 'error'))]
+  out.advertencias.push(...v)
+  res.json(out)
+}))
+
+const MOTIVO_ADICION = 'No se pudo guardar esta adición. Inténtalo de nuevo.'
+async function guardarAdicion(req, fila, indice) {
+  const a = req.alcance
+  const base = { indice, numeroContrato: String(fila?.numeroContrato ?? '').replace(/\D+/g, '').slice(0, 30), numeroAdicion: String(fila?.numeroAdicion ?? '').replace(/\D+/g, '').slice(0, 3) }
+  const error = (motivo, errores = []) => ({ ...base, estado: 'error', motivo, errores })
+  try {
+    const v = validarAdicion(fila)
+    if (!v.ok) return error(v.errores[0].mensaje, v.errores)
+    const ad = v.adicion
+    const pedido = fila.contratoId === undefined || fila.contratoId === null || fila.contratoId === '' ? null : fila.contratoId
+    if (pedido !== null && !Number.isInteger(pedido)) return error('El contrato no es válido.', [{ campo: 'contratoId', mensaje: 'El contrato no es válido.' }])
+    const cont = pedido === null ? await contratoPorNumero(ad.numeroContrato) : await contratoPorId(pedido)
+    if (!cont) return error(`Carga primero el contrato ${ad.numeroContrato}.`, [{ campo: 'numeroContrato', mensaje: `Carga primero el contrato ${ad.numeroContrato}.` }])
+    if (cont.numero !== ad.numeroContrato) return error('La adición no es del contrato elegido (el número no coincide).', [{ campo: 'numeroContrato', mensaje: 'El número del contrato de la adición no coincide con el contrato elegido.' }])
+    if (!puedeEn(a, cont.componenteId)) return error(OTRO_COMPONENTE_ADICION, [{ campo: 'numeroContrato', mensaje: OTRO_COMPONENTE_ADICION }])
+    const ctx = await contextoAdicion(cont)
+    const quien = { ...(puedeVer(req.user, cont) ? { contratoId: cont.id } : {}) }
+    if (ctx.info.numerosAdiciones.includes(Number(ad.numeroAdicion))) return { ...base, estado: 'ya-existia', ...quien, mensaje: 'Esa adición ya estaba cargada; no se cambió nada.' }
+    const calc = calcularDe(ctx, ad)
+    const problemas = verificarAdicion(ad, ctx.info, calc, { hoy: hoyColombia() }).filter((x) => x.nivel === 'error')
+    if (problemas.length) return error(problemas[0].mensaje, problemas.map(({ campo, mensaje }) => ({ campo, mensaje })))
+    const hoy = hoyColombia()
+    const r = await guardarAdicionDeContrato({ contratoId: cont.id, adicion: ad, mensualidad: ctx.info.mensualidad, rpActa: ctx.rpActa, cargadoPor: req.user.id, hoy })
+    if (r.estado === 'ya-existia') return { ...base, estado: 'ya-existia', ...quien, mensaje: 'Esa adición ya estaba cargada; no se cambió nada.' }
+    if (r.estado === 'conflicto' || r.estado === 'sin-acta') return error(r.motivo)
+    if (r.estado !== 'creado') return error(`Carga primero el contrato ${ad.numeroContrato}.`)
+    // Historial: solo «Cargó la adición N del contrato N» (nunca montos, cédulas ni nombres)
+    await agregarHistorial({ userId: req.user.id, nombre: req.user.nombre, rol: req.user.rol, componenteId: req.user.componenteId ?? null, objetivo: null, objetivoComponenteId: cont.componenteId, modulo: 'Contratos', accion: `Cargó la adición ${ad.numeroAdicion} del contrato ${cont.numero}`, detalle: {}, metodo: 'POST', ruta: '/contratos/adiciones/guardar', ip: clientIp(req).slice(0, 60) }).catch((err) => console.error('historial', err?.message))
+    return {
+      ...base, estado: 'creado', ...quien, nuevoFin: r.calculo.finNuevo, reactivada: r.reactivada,
+      ...(r.preguntarActivar ? { preguntarActivar: { contratoId: cont.id, numeroContrato: cont.numero, nuevoFin: r.calculo.finNuevo } } : {}),
+      mensaje: 'Adición cargada: nuevo fin, valor y pagos nuevos guardados.',
+    }
+  } catch (err) {
+    if (err?.expose) return error(err.message)
+    console.error('adiciones', err?.message)
+    return error(MOTIVO_ADICION)
+  }
+}
+
+router.post('/adiciones/guardar', rateLimit({ name: 'adicion-guardar', max: 60, windowSec: 3600 }), exigir('contratos.adiciones'), h(async (req, res) => {
+  const filas = req.body?.filas
+  if (!Array.isArray(filas) || !filas.length) throw new HttpError(400, 'Envía al menos una adición.')
+  if (filas.length > MAX_FILAS_ADICIONES) throw new HttpError(400, `Se pueden guardar hasta ${MAX_FILAS_ADICIONES} adiciones por envío.`)
+  const resultados = []
+  for (const [i, fila] of filas.entries()) {
+    resultados.push(fila && typeof fila === 'object' && !Array.isArray(fila) ? await guardarAdicion(req, fila, i) : { indice: i, numeroContrato: '', estado: 'error', motivo: 'Los datos de la adición no vienen en el formato esperado.', errores: [] })
+  }
+  res.json({ resultados })
+}))
+
+// Activar A PETICIÓN la cuenta que alguien inactivó a mano y que ahora tiene contrato vigente por una adición. Nunca es automático: la persona lo decide.
+// Quien puede: el administrador general y quien tiene «contratos.adiciones» dentro del componente del contrato. Revalida (cuenta inactiva y fin de hoy en adelante); es idempotente.
+router.post('/:id/activar-cuenta', rateLimit({ name: 'contrato-activar-cuenta', max: 120, windowSec: 3600 }), h(async (req, res) => {
+  const id = Number(req.params.id)
+  const c = Number.isInteger(id) && id > 0 ? await contratoPorId(id) : null
+  const alc = alcanceContratos(req.user, 'contratos.adiciones')
+  if (!alc) throw new HttpError(403, 'No tienes permiso para esto.', { code: 'NO_PERM' })
+  if (!c || !puedeEn(alc, c.componenteId)) throw new HttpError(404, NO_ENCONTRADO)
+  const r = await activarCuentaDeContrato({ contratoId: c.id, hoy: hoyColombia() })
+  if (r.estado === 'sin-contrato') throw new HttpError(404, NO_ENCONTRADO)
+  if (r.estado === 'no-aplica') throw new HttpError(409, 'Esa cuenta todavía no se activó por su enlace: no se puede activar desde aquí.')
+  if (r.estado === 'fin-pasado') throw new HttpError(409, `El contrato ${r.fin ? `terminó el ${fechaLarga(r.fin)}` : 'no tiene fecha de fin'}: la cuenta no se puede activar.`)
+  if (r.estado === 'activada') {
+    await agregarHistorial({ userId: req.user.id, nombre: req.user.nombre, rol: req.user.rol, componenteId: req.user.componenteId ?? null, objetivo: null, objetivoComponenteId: c.componenteId, modulo: 'Contratos', accion: `Activó la cuenta del contrato ${c.numero}`, detalle: {}, metodo: 'POST', ruta: `/contratos/${c.id}/activar-cuenta`, ip: clientIp(req).slice(0, 60) }).catch((err) => console.error('historial', err?.message))
+  }
+  res.json({ ok: true, estado: r.estado, fin: r.fin ?? null })
+}))
+
 const MAX_LOTE_ACTIVACION = 30
 
 // ---------- NOVEDAD:primer-ingreso-cedula: el enlace de primer ingreso ----------
@@ -401,11 +550,12 @@ router.get('/:id', rateLimit({ name: 'contrato-ficha', max: 300, windowSec: 900 
     const [acta, pagos, supervisores] = [await actaDeContrato(c.id), await pagosDeContrato(c.id), await supervisoresDeContrato(c.id)]
     // capa de lectura: un acta guardada con «contratos-ficha-unica» se vuelve a completar con los datos del contrato; las anteriores se leen tal cual
     const datosActa = acta ? reconstruirActa(acta.datos, { ...c.ficha, numeroContrato: c.numero }) : {}
+    const adicionesOn = await contratosAdicionesActivo(req) // NOVEDAD:contratos-adiciones
     Object.assign(ficha, {
       fechas: { suscripcion: c.fechaSuscripcion, inicio: c.fechaInicio, fin: c.fechaFin },
       acta: acta ? { numeroActa: acta.numeroActa, formato: datosActa.formato ?? '', numeroContratoSecop: datosActa.numeroContratoSecop ?? '', modalidad: datosActa.modalidad ?? '', tipoContratacion: datosActa.tipoContratacion ?? '', numeroProceso: datosActa.numeroProceso ?? '', anticipo: c.anticipo, formaPago: datosActa.formaPago ?? '', cdp: datosActa.cdp ?? null, rp: datosActa.rp ?? null, rubro: datosActa.rubro ?? '', concepto: datosActa.concepto ?? '', totalCronograma: datosActa.totalCronograma ?? null, impuestos: acta.impuestos, cargadoPor: (await usuarioPorId(acta.cargadoPor))?.nombre ?? null, creado: acta.creado } : null,
       supervisor: ((s) => (s ? { nombre: s.nombre, desde: s.desde ?? null } : null))(supervisores.find((s) => s.actual)),
-      cronograma: pagos.map((p) => ({ item: p.item, fecha: p.fecha, descripcion: p.descripcion, desde: p.desde, hasta: p.hasta, valor: p.valor, origen: p.origen })),
+      cronograma: pagos.map((p) => ({ item: p.item, fecha: p.fecha, descripcion: p.descripcion, desde: p.desde, hasta: p.hasta, valor: p.valor, origen: p.origen, ...(adicionesOn && p.reparto?.length ? { reparto: p.reparto } : {}) })),
       garantias: acta ? acta.garantias : [],
     })
     // NOVEDAD:contratos-ficha-unica: contrato y acta mezclados (el acta manda), cada dato una vez y con su origen; los montos solo para quien ya puede ver dinero. Sin la novedad no existe `vigente`.
@@ -415,6 +565,18 @@ router.get('/:id', rateLimit({ name: 'contrato-ficha', max: 300, windowSec: 900 
       const elegir = await elegirDatoActivo(req)
       ficha.vigente = mezclarContratoActa({ ficha: { ...c.ficha, numeroContrato: c.numero }, acta: acta ? datosActa : null, montos, ...(elegir ? { suave: true, elecciones: c.elecciones } : {}) })
       if (elegir) ficha.vigente.puedeElegir = puedeElegir(req.user, c)
+      // NOVEDAD:contratos-adiciones: con la novedad la ficha trae las adiciones (con su RP 2), las fechas «inicio / fin original / fin vigente» y el plazo y el valor vigentes
+      if (adicionesOn) {
+        const adics = await adicionesDeContrato(c.id)
+        ficha.adiciones = adics.map((x) => ({ numeroAdicion: x.numeroAdicion, plazoMeses: x.plazoMeses, plazoDias: x.plazoDias, valor: x.valor, finAnterior: x.finAnterior, finNuevo: x.finNuevo, rp2: x.rp2, cdp: x.cdp, fechaSuscripcion: x.datos?.fechaSuscripcion ?? '', creado: x.creado }))
+        if (adics.length) {
+          ficha.fechas.finOriginal = c.fechaFinOriginal ?? adics[0].finAnterior
+          aplicarAdiciones(ficha.vigente, { adiciones: adics, plazo: { meses: Number(c.ficha?.plazoMeses) || 0, dias: Number(c.ficha?.plazoDias) || 0 }, valorOriginal: c.ficha?.valorTotal, finVigente: c.fechaFin, finOriginal: c.fechaFinOriginal ?? adics[0].finAnterior, montos })
+        }
+        // la cuenta que alguien inactivó a mano y cuyo contrato sigue vigente por una adición: quien puede decide si la activa (nunca es automático)
+        const alc = alcanceContratos(req.user, 'contratos.adiciones')
+        if (adics.length && alc && puedeEn(alc, c.componenteId) && cuenta?.acceso === 'activa' && cuenta.activo === false && c.fechaFin && c.fechaFin >= hoyColombia()) ficha.activarCuenta = { puede: true, nuevoFin: c.fechaFin, desactivadaPor: cuenta.desactivadaPorVencimiento ? 'vencimiento' : 'persona' }
+      }
       if (!montos) sinMontos(ficha)
     }
   } else if (await fichaUnicaActiva(req) && !puedeMontos(req.user, c)) sinMontos(ficha)

@@ -8,6 +8,7 @@ import { useControl } from '../lib/control.tsx'
 import { useRuta } from '../lib/ruta.ts'
 import { puede, useSesion } from '../lib/sesion.tsx'
 import Actas from './contratos/Actas.tsx'
+import Adiciones from './contratos/Adiciones.tsx' // NOVEDAD:contratos-adiciones
 import Cargar, { ConfirmarGuardar } from './contratos/Cargar.tsx'
 import Ficha from './contratos/Ficha.tsx'
 
@@ -26,6 +27,8 @@ function ListaContratos() {
   const { content } = useControl()
   // NOVEDAD:contratos-actas-inicio: el botón solo con la novedad aprobada y el permiso (el administrador general lo tiene al aprobarse)
   const puedeActas = novedadAprobada(content, 'contratos-actas-inicio') && puede(usuario, 'contratos.actas')
+  // NOVEDAD:contratos-adiciones: el botón solo con la novedad aprobada y el permiso (el administrador general lo tiene al aprobarse)
+  const puedeAdiciones = novedadAprobada(content, 'contratos-adiciones') && puede(usuario, 'contratos.adiciones')
   const [d, setD] = useState<Lista | null>(null)
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
@@ -67,6 +70,7 @@ function ListaContratos() {
           {d?.puedeCargar ? <a data-guia="contratos-cargar" href="#/contratos/cargar" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl bg-sky-700 px-4 font-semibold text-white">Cargar contratos</a> : null}
           {d?.puedeActivar ? <button ref={botonEnlaces} type="button" data-guia="activar-lote" disabled={mandando || !completas.length} onClick={() => setConfirmando(true)} className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl border border-sky-700 px-4 font-semibold text-sky-900 disabled:opacity-50">{mandando ? 'Enviando…' : `Enviar enlaces (${Math.min(completas.length, MAX_ENLACES)})`}</button> : null}
           {puedeActas ? <a data-guia="cargar-actas" href="#/contratos/actas" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl border border-sky-700 px-4 font-semibold text-sky-900">Cargar actas</a> : null}
+          {puedeAdiciones ? <a data-guia="cargar-adiciones" href="#/contratos/adiciones" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl border border-sky-700 px-4 font-semibold text-sky-900">Cargar adiciones</a> : null}
         </div>
       </div>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900">{error}</p> : null}
@@ -120,6 +124,8 @@ export default function Contratos() {
   if (resto === 'cargar') return puede(usuario, 'contratos.cargar') || puede(usuario, 'usuarios.admin') ? <Cargar /> : <ListaContratos />
   // NOVEDAD:contratos-actas-inicio: #/contratos/actas solo existe con la novedad aprobada y el permiso (el servidor lo vuelve a exigir)
   if (resto === 'actas') return novedadAprobada(content, 'contratos-actas-inicio') && puede(usuario, 'contratos.actas') ? <Actas /> : <ListaContratos />
+  // NOVEDAD:contratos-adiciones: #/contratos/adiciones solo existe con la novedad aprobada y el permiso (el servidor lo vuelve a exigir)
+  if (resto === 'adiciones') return novedadAprobada(content, 'contratos-adiciones') && puede(usuario, 'contratos.adiciones') ? <Adiciones /> : <ListaContratos />
   const id = Number(resto)
   if (Number.isInteger(id) && id > 0) return <Ficha id={id} />
   return <ListaContratos />
