@@ -20,6 +20,7 @@ interface Detalle {
   umbral: number
   revision: string[]
   motivo: string | null
+  version?: string
 }
 
 const COLOR: Record<string, string> = { verificada: 'bg-green-100 text-green-900', en_revision: 'bg-amber-100 text-amber-900', rechazada: 'bg-red-100 text-red-900' }
@@ -46,13 +47,18 @@ export default function RevisionIdentidad({ id, alCerrar }: { id: number; alCerr
   useEffect(() => {
     let vivo = true
     const urls: string[] = []
+    // NOVEDAD:seguridad-ronda-1: primero la revisión (con su versión) y después los archivos PIDIENDO esa versión: si la persona subió otros, el servidor responde 409 y no se mezclan fotos de una revisión con la versión de otra
     api<Detalle>(`/identidad/${id}`)
-      .then((x) => vivo && setD(x))
+      .then(async (x) => {
+        if (!vivo) return
+        setD(x)
+        const q = x.version ? `?v=${encodeURIComponent(x.version)}` : ''
+        const [cara, foto] = await Promise.all([archivoLocal(`/identidad/${id}/archivo/cara_cedula${q}`), archivoLocal(`/identidad/${id}/archivo/foto${q}`)])
+        for (const u of [cara, foto]) if (u) urls.push(u)
+        if (vivo) setImgs({ cara, foto })
+        else urls.forEach((u) => URL.revokeObjectURL(u))
+      })
       .catch((e) => setError(e.message))
-    Promise.all([archivoLocal(`/identidad/${id}/archivo/cara_cedula`), archivoLocal(`/identidad/${id}/archivo/foto`)]).then(([cara, foto]) => {
-      for (const u of [cara, foto]) if (u) urls.push(u)
-      if (vivo) setImgs({ cara, foto })
-    })
     return () => {
       vivo = false
       urls.forEach((u) => URL.revokeObjectURL(u))
@@ -62,7 +68,7 @@ export default function RevisionIdentidad({ id, alCerrar }: { id: number; alCerr
   const verPdf = async () => {
     // «Ver y descargar archivos en la app del celular»: la cédula se abre con el lector de PDF del celular
     if (novedadAprobada(content, 'app-abrir-archivos')) {
-      const b = await traerArchivo(`/identidad/${id}/archivo/cedula_pdf`)
+      const b = await traerArchivo(`/identidad/${id}/archivo/cedula_pdf${d?.version ? `?v=${encodeURIComponent(d.version)}` : ''}`)
       if (!b) return setError('No hay cédula cargada.')
       try {
         await abrirArchivo(b, `cedula-${d?.usuario ?? id}.pdf`)
@@ -71,7 +77,7 @@ export default function RevisionIdentidad({ id, alCerrar }: { id: number; alCerr
       }
       return
     }
-    const u = await archivoLocal(`/identidad/${id}/archivo/cedula_pdf`)
+    const u = await archivoLocal(`/identidad/${id}/archivo/cedula_pdf${d?.version ? `?v=${encodeURIComponent(d.version)}` : ''}`)
     if (u) window.open(u, '_blank', 'noopener')
     else setError('No hay cédula cargada.')
   }
@@ -79,7 +85,7 @@ export default function RevisionIdentidad({ id, alCerrar }: { id: number; alCerr
   const decidir = async (aprobar: boolean) => {
     setError('')
     try {
-      await api(`/identidad/${id}/decision`, { method: 'PUT', body: { aprobar, motivo } })
+      await api(`/identidad/${id}/decision`, { method: 'PUT', body: { aprobar, motivo, version: d?.version } })
       alCerrar(true)
     } catch (e) {
       setError((e as Error).message)

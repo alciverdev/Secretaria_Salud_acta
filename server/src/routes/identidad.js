@@ -2,14 +2,16 @@ import crypto from 'node:crypto'
 import { Router } from 'express'
 import { CEDULA_OK, CORREO_OK, MISMA_PERSONA, claveSegura, distancia, limpiarCedula } from '../../../shared/identidad.js'
 import { cifrar, cifrarTexto, descifrar, descifrarTexto } from '../archivos.js'
-import { crearToken, hashClave, publico, requireAuth } from '../auth.js'
+import { crearToken, hashClave, publico, requireAuth, requireIdentidad } from '../auth.js'
 import { exigirGestiona, gestiona, requireGestion } from '../gestion.js'
 import { enviarCorreo } from '../correo.js'
-import { actualizarUsuario, avisarAdmins, crearAviso, guardarArchivo, leerArchivo, usuarioPorCorreoToken, usuarioPorId } from '../datos.js'
+import { actualizarUsuario, avisarAdmins, crearAviso, huellaArchivos, leerArchivo, usuarioPorCorreoToken, usuarioPorId } from '../datos.js'
 import { imagenSana } from '../imagenes.js'
 import { novedadAprobada } from '../../../shared/control.js'
 import { requireNovedad, sinArchivo } from '../guardNovedad.js'
 import { readContent } from '../store.js'
+import { rondaActiva, siRonda } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
+import { actualizarPropio, guardarPropio } from '../escrituraPropia.js' // NOVEDAD:seguridad-ronda-1
 import { HttpError, rateLimit } from '../security.js'
 
 // Validación de identidad (novedad «identidad-verificacion»). Al entrar por primera vez con el usuario que le dio el administrador,
@@ -24,6 +26,9 @@ router.use(requireNovedad('identidad-verificacion'))
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
 // la dirección de los enlaces: APP_URL si está configurada (nunca una cabecera que pueda poner quien llama)
 const base = (req) => process.env.APP_URL?.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
+// versión opaca de la revisión que ve el administrador (estado + fecha de la foto + fecha de la última decisión): al decidir se devuelve y debe seguir siendo la vigente
+// NOVEDAD:seguridad-ronda-1: incluye la huella de los archivos (cédula, cara y foto): si la persona sube otro archivo, la versión cambia
+const versionRevision = (u, archivos) => sha(`${u.identidad ?? ''}|${u.identidadInfo?.decidido ?? ''}|${u.identidadInfo?.revisado ?? ''}|${archivos}`).slice(0, 32)
 const estadoDe = (u) => u.identidad || 'pendiente'
 const b64 = (v, max, que) => {
   const s = String(v ?? '').replace(/^data:[^,]*,/, '')
@@ -38,7 +43,7 @@ const huella = (v) => (Array.isArray(v) && v.length === 128 && v.every((n) => Nu
 export async function mandarEnlace(req, u, email) {
   const token = crypto.randomBytes(32).toString('base64url')
   const info = { ...u.identidadInfo, correoToken: sha(token), correoVence: Date.now() + 48 * 3600 * 1000 }
-  await actualizarUsuario(u.id, { identidadInfo: info })
+  await actualizarPropio(req, u.id, { identidadInfo: info })
   const enlace = `${base(req)}/api/identidad/correo/verificar?t=${token}`
   await enviarCorreo({
     para: email,
@@ -60,7 +65,7 @@ router.get('/correo/verificar', rateLimit({ name: 'id-verificar', max: 30, windo
   res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'")
   if (!u || !(u.identidadInfo.correoVence > Date.now())) return res.status(400).type('html').send(pagina('Enlace no válido', 'El enlace ya se usó o venció. Vuelve a la app y pide uno nuevo.', false))
   const { correoToken: _t, correoVence: _v, ...info } = u.identidadInfo
-  await actualizarUsuario(u.id, { identidadInfo: { ...info, correoVerificado: new Date().toISOString() }, identidad: estadoDe(u) === 'correo' ? 'cedula' : u.identidad })
+  await actualizarPropio(req, u.id, { identidadInfo: { ...info, correoVerificado: new Date().toISOString() }, identidad: estadoDe(u) === 'correo' ? 'cedula' : u.identidad })
   res.type('html').send(pagina('Correo confirmado', 'Listo. Vuelve a la app para seguir con la validación de tu identidad.'))
 }))
 
@@ -117,7 +122,7 @@ router.put('/datos', rateLimit({ name: 'id-datos', max: 20, windowSec: 900 }), h
   if (clave !== String(b.clave2 ?? '')) throw new HttpError(400, 'Las dos contraseñas no son iguales.')
   let nuevo
   try {
-    nuevo = await actualizarUsuario(u.id, { usuario: cedula, hash: await hashClave(clave), email, identidad: 'correo', identidadInfo: { ...u.identidadInfo, autorizacion: new Date().toISOString() } })
+    nuevo = await actualizarPropio(req, u.id, { usuario: cedula, hash: await hashClave(clave), email, identidad: 'correo', identidadInfo: { ...u.identidadInfo, autorizacion: new Date().toISOString() } })
   } catch (err) {
     // mensaje general: no confirma qué cédulas ya están en la app
     if (err.status === 409) throw new HttpError(409, 'No se pudieron guardar estos datos. Revísalos o habla con el administrador.')
@@ -145,10 +150,10 @@ router.post('/cedula', rateLimit({ name: 'id-cedula', max: 20, windowSec: 3600 }
   const cara = b.cara ? b64(b.cara, 400 * 1024, 'Cara de la cédula') : null
   if (cara && !imagenSana(cara)) throw new HttpError(400, 'La cara de la cédula no es una imagen válida. Vuelve a cargar la cédula.')
   const huellaCedula = huella(b.huella)
-  await guardarArchivo(u.id, 'cedula_pdf', 'application/pdf', cifrar(pdf))
-  if (cara) await guardarArchivo(u.id, 'cara_cedula', 'image/jpeg', cifrar(cara))
+  await guardarPropio(req, u.id, 'cedula_pdf', 'application/pdf', cifrar(pdf))
+  if (cara) await guardarPropio(req, u.id, 'cara_cedula', 'image/jpeg', cifrar(cara))
   const { motivo: _m, ...info } = u.identidadInfo
-  await actualizarUsuario(u.id, {
+  await actualizarPropio(req, u.id, {
     identidad: 'foto',
     identidadInfo: { ...info, numeroCoincide: b.numeroCoincide === true, metodoLectura: ['texto', 'ocr'].includes(b.metodo) ? b.metodo : 'ninguno', caraEnCedula: Boolean(huellaCedula), huellaCedula: huellaCedula ? cifrarTexto(JSON.stringify(huellaCedula)) : null },
   })
@@ -166,7 +171,7 @@ router.post('/foto', rateLimit({ name: 'id-foto', max: 20, windowSec: 3600 }), h
   if (b.fondoBlanco !== true) throw new HttpError(400, 'La foto debe tener fondo blanco.')
   const huellaFoto = huella(b.huella)
   if (!huellaFoto) throw new HttpError(400, 'No se encontró un rostro en la foto. Toma otra mirando de frente.')
-  await guardarArchivo(u.id, 'foto', 'image/jpeg', cifrar(foto))
+  await guardarPropio(req, u.id, 'foto', 'image/jpeg', cifrar(foto))
   const info = u.identidadInfo
   const hc = info.huellaCedula ? JSON.parse(descifrarTexto(info.huellaCedula)) : null
   const d = distancia(hc, huellaFoto)
@@ -177,7 +182,7 @@ router.post('/foto', rateLimit({ name: 'id-foto', max: 20, windowSec: 3600 }), h
   // seguridad: lo que revisa el celular (número, rostros, fondo) llega del dispositivo y no se puede comprobar aquí, así que nunca
   // aprueba solo: queda siempre en revisión y decide un administrador. La distancia y los motivos quedan como referencia para él.
   const estado = 'en_revision'
-  await actualizarUsuario(u.id, { identidad: estado, identidadInfo: { ...info, distancia: d, fondoBlanco: true, fotoTomada: b.tomada === true, revision: motivos, decidido: new Date().toISOString() } })
+  await actualizarPropio(req, u.id, { identidad: estado, identidadInfo: { ...info, distancia: d, fondoBlanco: true, fotoTomada: b.tomada === true, revision: motivos, decidido: new Date().toISOString() } })
   await avisarAdmins({ titulo: `Revisar identidad de ${u.nombre}`, texto: motivos.length ? motivos.join('; ') : 'El celular no encontró diferencias. Revisa la cédula y la foto y apruébala.', ruta: '/usuarios' }, { componenteId: u.componenteId })
   res.json(vista(await usuarioPorId(u.id)))
 }))
@@ -189,31 +194,48 @@ router.get('/mi-foto', h(async (req, res) => {
 }))
 
 // ---------- administrador ----------
-router.get('/:id/archivo/:tipo', requireGestion('identidad.componente'), h(async (req, res) => {
+router.get('/:id/archivo/:tipo', siRonda(requireIdentidad), requireGestion('identidad.componente'), h(async (req, res) => {
   if (!['cedula_pdf', 'foto', 'cara_cedula'].includes(req.params.tipo)) return res.status(404).end()
   // «Administradores de componente»: solo de su gente
   if (!gestiona(req.gestion, await usuarioPorId(Number(req.params.id)))) return res.status(404).end()
+  // NOVEDAD:seguridad-ronda-1: con la ronda, si el panel dice con qué versión abrió la revisión (?v=), el archivo se sirve solo si esa versión sigue siendo la vigente
+  if (req.query.v && (await rondaActiva(req)) && String(req.query.v) !== versionRevision(await usuarioPorId(Number(req.params.id)), await huellaArchivos(Number(req.params.id)))) {
+    return res.status(409).json({ error: 'Esta revisión cambió desde que la abriste. Ábrela otra vez.', code: 'REVISION_CAMBIO' })
+  }
   const a = await leerArchivo(Number(req.params.id), req.params.tipo)
   if (!a) return sinArchivo(req, res) // NOVEDAD:consola-limpia
   res.set('Cache-Control', 'private, no-store').type(a.mime).send(descifrar(a.datos))
 }))
 
-router.get('/:id', requireGestion('identidad.componente'), h(async (req, res) => {
+router.get('/:id', siRonda(requireIdentidad), requireGestion('identidad.componente'), h(async (req, res) => {
   const u = await usuarioPorId(Number(req.params.id))
   exigirGestiona(req.gestion, u)
   const i = u.identidadInfo
-  res.json({ id: u.id, nombre: u.nombre, usuario: u.usuario, email: u.email, estado: estadoDe(u), correoVerificado: i.correoVerificado || null, numeroCoincide: i.numeroCoincide ?? null, metodoLectura: i.metodoLectura || null, caraEnCedula: i.caraEnCedula ?? null, distancia: i.distancia ?? null, umbral: MISMA_PERSONA, revision: i.revision || [], motivo: i.motivo || null })
+  res.json({ ...((await rondaActiva(req)) ? { version: versionRevision(u, await huellaArchivos(u.id)) } : {}), id: u.id, nombre: u.nombre, usuario: u.usuario, email: u.email, estado: estadoDe(u), correoVerificado: i.correoVerificado || null, numeroCoincide: i.numeroCoincide ?? null, metodoLectura: i.metodoLectura || null, caraEnCedula: i.caraEnCedula ?? null, distancia: i.distancia ?? null, umbral: MISMA_PERSONA, revision: i.revision || [], motivo: i.motivo || null })
 }))
 
 // { aprobar: true|false, motivo } — aprobar la identidad o rechazarla (la persona vuelve a cargar la cédula y la foto)
-router.put('/:id/decision', requireGestion('identidad.componente'), h(async (req, res) => {
+router.put('/:id/decision', siRonda(requireIdentidad), requireGestion('identidad.componente'), h(async (req, res) => {
   const u = await usuarioPorId(Number(req.params.id))
   exigirGestiona(req.gestion, u)
-  if (!['en_revision', 'verificada', 'foto', 'rechazada'].includes(estadoDe(u))) throw new HttpError(409, 'Esta persona todavía no ha cargado su cédula y su foto.')
+  // NOVEDAD:seguridad-ronda-1: con ella no se aprueba ni se rechaza a quien todavía no cargó la foto (estado «foto»): quedaría verificada sin haber pasado la comparación
+  const ronda = await rondaActiva(req)
+  const admitidos = ronda ? ['en_revision', 'verificada', 'rechazada'] : ['en_revision', 'verificada', 'foto', 'rechazada']
+  if (!admitidos.includes(estadoDe(u))) throw new HttpError(409, 'Esta persona todavía no ha cargado su cédula y su foto.')
   const aprobar = req.body?.aprobar === true
   const motivo = String(req.body?.motivo ?? '').trim().slice(0, 300)
   if (!aprobar && !motivo) throw new HttpError(400, 'Escribe por qué se rechaza, para que la persona sepa qué corregir.')
-  await actualizarUsuario(u.id, { identidad: aprobar ? 'verificada' : 'rechazada', identidadInfo: { ...u.identidadInfo, motivo: aprobar ? null : motivo, revisadoPor: req.user.id, revisado: new Date().toISOString() } })
+  const cambio = { identidad: aprobar ? 'verificada' : 'rechazada', identidadInfo: { ...u.identidadInfo, motivo: aprobar ? null : motivo, revisadoPor: req.user.id, revisado: new Date().toISOString() } }
+  if (ronda) {
+    // NOVEDAD:seguridad-ronda-1 — solo se aprueba una revisión que tiene su foto, y la decisión se guarda SOLO si la revisión sigue siendo la que se leyó (estado, fecha en que la persona
+    // envió su foto y fecha de la última decisión): si otra persona decidió a la vez o la persona volvió a cargar, 409 y no se cambia nada.
+    const huellaVista = await huellaArchivos(u.id)
+    if (String(req.body?.version ?? '') !== versionRevision(u, huellaVista)) throw new HttpError(409, 'Esta revisión cambió desde que la abriste (otra persona decidió o la persona volvió a cargar sus datos). Ábrela otra vez y decide de nuevo.', { code: 'REVISION_CAMBIO' })
+    if (aprobar && !(await leerArchivo(u.id, 'foto'))) throw new HttpError(409, 'Esta persona no tiene foto cargada: no se puede aprobar su identidad.', { code: 'SIN_FOTO' })
+    const i = u.identidadInfo ?? {}
+    const hecho = await actualizarUsuario(u.id, cambio, { version: { identidad: u.identidad, decidido: i.decidido, revisado: i.revisado, archivos: huellaVista } })
+    if (!hecho) throw new HttpError(409, 'Esta revisión cambió mientras la decidías (otra persona decidió o la persona volvió a cargar sus datos). Ábrela otra vez y decide de nuevo.', { code: 'REVISION_CAMBIO' })
+  } else await actualizarUsuario(u.id, cambio)
   await crearAviso(u.id, aprobar ? { titulo: 'Tu identidad quedó verificada', texto: 'Ya puedes usar la app.', ruta: '/inicio' } : { titulo: 'Tu identidad fue rechazada', texto: motivo, ruta: '/inicio' })
   res.json({ ok: true, estado: aprobar ? 'verificada' : 'rechazada' })
 }))

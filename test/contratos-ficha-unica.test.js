@@ -42,7 +42,7 @@ const aprobar = async (id, valor = true) => {
 const entrar = (usuario, clave) => call('POST', '/api/session', { body: { usuario, clave } })
 const T = {}
 
-const FICHA = { numeroDocumento: '', nombres: 'Prueba', apellidos: 'Inventada', valorTotal: 8000000, plazoMeses: 8, plazoDias: 0, objeto: 'Apoyar actividades de prueba', cdpNumero: '123', cdpFecha: '2026-01-20', rubro: '3811-2302', concepto: 'TALENTO HUMANO', formaPago: 'Ocho pagos mensuales de $ 1.000.000' }
+const FICHA = { numeroDocumento: '', nombres: 'Prueba', apellidos: 'Inventada', valorTotal: 8000000, mensualidad: 1000000, plazoMeses: 8, plazoDias: 0, objeto: 'Apoyar actividades de prueba', cdpNumero: '123', cdpFecha: '2026-01-20', rubro: '3811-2302', concepto: 'TALENTO HUMANO', formaPago: 'Ocho pagos mensuales de $ 1.000.000' }
 const ACTA = { numeroActa: 'AIC-FU-1', fechaInicio: '2026-02-02', fechaFin: '2026-10-03', fechaSuscripcion: '2026-01-30', anticipo: 0, impuestos: [], garantias: [], cronograma: [], supervisores: [], objeto: 'APOYAR ACTIVIDADES DE PRUEBA', valorContrato: 8000000, plazoMeses: 8, plazoDias: 0, cdp: { numero: '124', valor: 50000000, fecha: '2026-01-20' }, rp: { numero: '456', valor: 8000000, fecha: '2026-01-31' }, rubro: '3811-2302', concepto: 'Talento humano', formaPago: 'Pago único al final' }
 
 async function sembrar({ numero, cedula, comp, acta = true, ficha = {} }) {
@@ -311,4 +311,54 @@ test('el aviso «Novedades» lleva a la ficha real (copia llevaA, objetivoActa y
   const otra = NOVEDADES.find((x) => (x.pasos ?? []).length && !x.pasos.some((s) => s.llevaA))
   assert.deepEqual(Object.keys(pasosDeAviso([otra], () => true)[0]).sort(), ['objetivo', 'ruta', 'texto', 'titulo'])
   for (const f of ['src/pages/contratos/Actas.tsx', 'src/pages/contratos/Ficha.tsx', 'server/src/routes/contratos.js', 'shared/contratos/vigente.js']) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /\/\^d\+|[^\\w]d\+\/[gi.]|\/d\+\//, f)
+})
+
+// NOVEDAD:seguridad-ronda-1 — la lista de contratos no enseña dinero que la ficha le oculta a quien solo manda enlaces
+test('seguridad-ronda-1: la lista pone valor y mensualidad en null a quien solo tiene «activar»; sin la novedad es idéntica a hoy; quien tiene «ver» sigue viendo el valor', async () => {
+  const lista = async (token) => call('GET', '/api/contratos', { token })
+  const fila = (r) => r.data.contratos.find((c) => c.id === T.c1.id)
+  // SIN la novedad: idéntica a hoy (quien solo activa ve el valor en la lista)
+  assert.equal(fila(await lista(T.tAct)).valorTotal, 8000000)
+  assert.ok('mensualidad' in fila(await lista(T.tAct)))
+  // la mensualidad sembrada es positiva y, con la novedad desactivada, la ven quien solo activa y quien tiene «ver» (idéntica a hoy)
+  assert.equal(fila(await lista(T.tAct)).mensualidad, 1000000)
+  assert.equal(fila(await lista(T.tVer)).mensualidad, 1000000)
+  await aprobar('seguridad-ronda-1')
+  const act = await lista(T.tAct)
+  assert.equal(act.status, 200)
+  assert.equal(fila(act).valorTotal, null)
+  assert.equal(fila(act).mensualidad, null)
+  assert.equal(fila(await lista(T.tVer)).mensualidad, 1000000, 'con la novedad, el rol autorizado sigue viendo la mensualidad')
+  assert.equal(fila(await lista(T.tAdmin)).mensualidad, 1000000)
+  // la ficha del mismo contrato tampoco entrega importes escondidos en la forma de pago ni el anticipo (tAct no ve montos)
+  const fichaAct = await call('GET', `/api/contratos/${T.c1.id}`, { token: T.tAct })
+  assert.equal(fichaAct.status, 200)
+  assert.equal(fichaAct.text.includes('1.000.000'), false, 'la forma de pago «Ocho pagos mensuales de $ 1.000.000» no sale')
+  assert.equal(fichaAct.text.includes('"formaPago"'), false)
+  assert.equal(fichaAct.text.includes('"anticipo"'), false)
+  assert.equal(fichaAct.data.contrato.ficha.formaPagoCategoria, 'Pagos mensuales')
+  assert.equal(fichaAct.data.contrato.acta.formaPagoCategoria, 'Pago único')
+  assert.equal(fichaAct.data.contrato.vigente.campos.formaPagoCategoria.valor, 'Pago único')
+  const dif = fichaAct.data.contrato.vigente.diferencias.find((x) => x.campo === 'formaPagoCategoria')
+  assert.deepEqual([dif.contrato, dif.acta], ['Pagos mensuales', 'Pago único'], 'las diferencias también van sin importes')
+  // quien ve montos (ver) y el general siguen viendo el texto tal cual
+  const fichaVer = await call('GET', `/api/contratos/${T.c1.id}`, { token: T.tVer })
+  assert.equal(fichaVer.data.contrato.ficha.formaPago, 'Ocho pagos mensuales de $ 1.000.000')
+  assert.equal(fichaVer.data.contrato.vigente.campos.formaPago.valor, 'Pago único al final')
+  assert.ok(fichaVer.data.contrato.acta.formaPago.length > 0)
+  assert.equal(act.text.includes('8000000'), false, 'la respuesta no trae la cifra')
+  assert.equal(fila(act).numeroContrato, '2026099001') // el resto de la fila sigue igual
+  // quien tiene «ver» y el general siguen viendo el valor
+  assert.equal(fila(await lista(T.tVer)).valorTotal, 8000000)
+  assert.equal(fila(await lista(T.tAdmin)).valorTotal, 8000000)
+  // sin la ficha única, la novedad no cambia la lista (la ficha tampoco oculta nada entonces)
+  await aprobar('contratos-ficha-unica', false)
+  assert.equal(fila(await lista(T.tAct)).valorTotal, 8000000)
+  await aprobar('contratos-ficha-unica')
+  await aprobar('seguridad-ronda-1', false)
+  assert.equal(fila(await lista(T.tAct)).valorTotal, 8000000)
+  // sin la novedad, la ficha de quien solo activa trae la forma de pago como hoy
+  assert.equal((await call('GET', `/api/contratos/${T.c1.id}`, { token: T.tAct })).data.contrato.ficha.formaPago, 'Ocho pagos mensuales de $ 1.000.000')
+  // la pantalla muestra «—» cuando no hay valor
+  assert.match(fs.readFileSync('src/lib/contratos/formato.ts', 'utf8'), /typeof n === 'number'[^\n]*: '—'/)
 })

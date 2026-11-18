@@ -1042,6 +1042,83 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'contratos-adiciones-fechas',
+    modulo: 'Usuarios',
+    titulo: 'Al leer la adición, el CDP y la fecha de suscripción se entienden también con la fecha en números (05/11/2026)',
+    corto: 'Adiciones: CDP y fecha también en números',
+    desc: 'Al subir el PDF de una adición, la vista previa ya entiende el CDP de la adición y la fecha de suscripción escritos con la fecha en letras («124 del 5 de noviembre de 2026») o en números día/mes/año («124 del 05/11/2026», también con guiones o puntos), con mayúsculas o minúsculas, «del» o «de», «setiembre» o «septiembre». Siempre se lee primero el día (formato colombiano). Si el CDP trae solo el año («124 del 2026»), se toma el número, la fecha queda vacía y sale el aviso «Revisar» para escribirla a mano: nunca se toma en silencio el CDP del contrato inicial. Una fecha imposible (31/02, mes 13) queda vacía con su aviso. Solo cambia lo que se lee del PDF: lo que se guarda, los permisos y el cálculo del nuevo fin y de los pagos siguen igual. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-adiciones'],
+    perm: ['usuarios.admin', 'contratos.adiciones'],
+    // NOVEDAD:contratos-adiciones-fechas: la guía solo sale a quien carga adiciones (o al administrador general); lleva a la vista previa real y, si todavía no hay ninguna adición cargada, muestra su ejemplo rotulado
+    pasos: [
+      { ruta: '/contratos/adiciones', objetivo: 'adiciones-cdp', titulo: 'CDP y fecha leídos', texto: 'El CDP se lee también con fecha en números; si falta, sale «Revisar».', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: 'CDP 0000 · fecha 05/11/2026', secundario: 'Suscripción de la adición: 06/11/2026', marca: 'Revisar' }] } },
+    ],
+  },
+  {
+    id: 'seguridad-ronda-1',
+    modulo: 'Seguridad',
+    titulo: 'Primera ronda de seguridad: sesión, identidad, montos, borrado de datos y PDF de actas',
+    corto: 'Primera ronda de seguridad',
+    desc: 'Endurecimientos sin pantalla nueva. 1) Una sesión guardada con texto de más al final ya no esquiva el cierre de sesión: solo valen sesiones con su forma exacta y «Salir» revoca esa forma. 2) Ver o decidir la identidad de otra persona (cédula, foto y aprobación) exige que quien revisa haya validado la suya cuando «Validación de identidad» está aprobada (el administrador general no la necesita), y no se aprueba a quien aún no cargó su foto. 3) La lista de contratos (con la ficha única) solo trae el valor y la mensualidad de los contratos donde la persona ya podía verlos en la ficha; en los demás sale «—». 4) Al borrar los datos personales de alguien, sus enlaces de primer ingreso vigentes dejan de servir y su cuenta no se reactiva; la ficha del contrato se conserva; el borrado de archivos, avisos, enlaces y cuenta se confirma todo junto, no se repite sobre quien ya lo tiene y ya no se puede reactivar ni poner clave nueva a esa cuenta (tampoco entra ni la reactiva una adición); desactivar o cambiar la clave de una cuenta, y restaurar un contrato, dejan sin servir sus enlaces de primer ingreso vigentes; quien solo manda enlaces los manda únicamente al correo ya guardado en la ficha del contrato (cambiarlo es del administrador general o del administrador de ese componente). 5) Actas: las firmas nuevas se aceptan hasta 1200 px por lado, con tope de cantidad y de peso entre todas; cada texto libre del acta tiene un máximo (5 000 caracteres; 2 000 en una celda de tabla); el PDF parte las palabras larguísimas sin espacios y cada persona puede pedir hasta 60 PDF por hora (la descarga y el envío por correo cuentan igual) y el PDF revisa antes de dibujar que las firmas no pasen del presupuesto; las firmas se miden leyendo primero la cabecera de la imagen, un borrador anterior con firmas o textos grandes se sigue corrigiendo y finalizando (solo se valida lo nuevo), el correo del acta se toma del dato original y finalizar no gasta el consecutivo si el acta ya no existe. Además: las rutas de contratos con novedad propia se cierran aunque se escriban con otras mayúsculas o barra final; un intento de entrada rechazado por exceso de peticiones no queda en el Historial y los fallidos se agrupan en una fila por IP y persona cada 10 minutos con su contador; el límite de ingreso agrupa las direcciones IPv6 por su red /64; el control del desarrollador no cuenta contra el cupo por IP las peticiones con la clave buena; cada acta acepta como máximo 20 fotos aun con cargas a la vez; y una decisión de identidad exige foto y se rechaza si la revisión cambió mientras se decidía. Lo ya guardado se sigue viendo y generando igual. Sin esta novedad todo sigue como hoy.',
+    requiere: ['usuarios-acceso'],
+    interna: true,
+  },
+  {
+    id: 'contratos-adiciones-pago-unico',
+    modulo: 'Usuarios',
+    titulo: 'En el cronograma, el mes donde cambia el RP es un solo pago y cada pago dice de qué RP sale',
+    corto: 'Adiciones: un solo pago donde cambia el RP',
+    desc: 'Cada pago del cronograma sale de un RP: los pagos anteriores al inicio de la adición son del RP 1 y los posteriores del RP 2. Cuando el RP cambia a mitad de mes (la adición empieza un día que no es el primero del mes), ese mes es UN solo pago que se paga todo junto: antes salían dos (el parcial con los primeros días y el calculado con el resto) y ahora sale uno, con el periodo del mes completo, el valor total, la misma fecha de pago y el mismo texto del informe del pago parcial, y el reparto «RP 1: N días · valor» y «RP 2: N días · valor» solo informa de qué RP sale cada parte (ya no dice «ya está en el pago anterior»). Los pagos siguientes se renumeran (solo si hubo unión). Si la adición empieza justo al inicio de un mes no se une ni se reparte nada, y si todavía no tiene RP 2 todo el pago sale del RP 1 y nada se une. Vale para cualquier número de pago y de días, y para dos adiciones seguidas. Cada pago del cronograma (en la ficha del contrato y en la vista previa de la adición) dice «Sale del RP 1», «Sale del RP 2» o el reparto. No se guarda, borra ni cambia ningún dato: la unión se calcula al mostrar el cronograma (también el de adiciones ya cargadas), así que al quitar la aprobación todo vuelve a verse como hoy. Lo que se guarda al cargar una adición no cambia. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-adiciones'],
+    perm: ['usuarios.admin', 'contratos.adiciones'],
+    // NOVEDAD:contratos-adiciones-pago-unico: la guía solo sale a quien carga adiciones (o al administrador general); un paso en la vista previa y otro en la ficha real, cada uno señala su bloque de pagos
+    pasos: [
+      { ruta: '/contratos/adiciones', objetivo: 'adiciones-pagos', titulo: 'Pagos y su RP', texto: 'Cada pago dice su RP; el mes donde cambia el RP es un pago.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: 'Pago 9 · $ 1.000.000 · un solo pago', secundario: 'Sale del RP 1 y RP 2: 3 días del RP 1 y 27 días del RP 2', marca: 'Revisar' }] } },
+      { ruta: '/contratos', llevaA: 'contrato', objetivoActa: 'ficha-cronograma', objetivo: 'ficha-cronograma', titulo: 'Cronograma de pagos', texto: 'Cada pago dice su RP; el mes del cambio sale como un solo pago.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Pago 9 · Periodo 01/10 al 31/10 · Sale del RP 1 y RP 2', secundario: 'Se paga todo junto; el reparto solo informa', marca: 'Ejemplo' }] } },
+    ],
+  },
+  {
+    id: 'contratos-adiciones-rp2-valor',
+    modulo: 'Usuarios',
+    titulo: 'Al cargar una adición, el valor del RP 2 se llena con el valor de la adición',
+    corto: 'Adiciones: valor del RP 2 automático',
+    desc: 'En la vista previa de una adición, el campo «Valor del RP 2 (pesos)» ya no queda vacío cuando el anexo no lo trae: se llena con el valor de la adición y sigue siendo editable (mientras no lo toques, acompaña al valor de la adición si lo corriges). Si queda distinto del valor de la adición, sale el aviso «Revisar: El valor del RP 2 no es el de la adición» (también al editarlo). Si el anexo sí trae el valor del RP 2, se respeta tal cual. El número del RP 2 se sigue pidiendo a mano cuando el anexo no lo trae. Lo que se guarda no cambia. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-adiciones'],
+    perm: ['usuarios.admin', 'contratos.adiciones'],
+    // NOVEDAD:contratos-adiciones-rp2-valor: la guía solo sale a quien carga adiciones (o al administrador general); señala el bloque «RP 2 de la adición» y, si todavía no trae número, muestra su ejemplo rotulado
+    pasos: [
+      { ruta: '/contratos/adiciones', objetivo: 'adiciones-rp2', titulo: 'Valor del RP 2', texto: 'Su valor sale lleno con el de la adición; el número lo escribes tú.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: 'RP 2 número 0000 · valor $ 1.000.000', secundario: 'Igual al valor de la adición', marca: 'Revisar' }] } },
+    ],
+  },
+  {
+    id: 'contratos-cronograma-saldos',
+    modulo: 'Usuarios',
+    titulo: 'En la ficha del contrato, saldos por RP y por CDP; y la adición avisa si el CDP alcanza',
+    corto: 'Saldos por RP y por CDP',
+    desc: 'El cronograma de pagos de la ficha es el control de pagos: de él salen los saldos. Solo para quien ya ve los montos de ese contrato, la ficha trae «Saldos por RP y por CDP»: de cada RP, su valor, lo asignado al cronograma (los pagos del acta son del RP 1; los de la adición, del RP 2, o el reparto del mes donde cambia el RP), lo pagado (los pagos marcados), lo pendiente por pagar y el saldo sin asignar; y de cada CDP, su valor, lo comprometido (la suma de los RP cargados en este contrato que lo respaldan), lo pagado y lo disponible. Ejemplo: CDP de $ 48.123.724 con un RP de $ 30.893.408 y otro de $ 10.169.080 deja comprometidos $ 41.062.488 y disponibles $ 7.061.236. Todo se rotula «según los RP cargados»: la disponibilidad real de un CDP depende de todos los compromisos de la entidad, no solo de este contrato. Si falta el valor de un RP o del CDP sale «sin valor», nunca un saldo inventado. Sale «Revisar» (sin bloquear nada ya guardado) cuando un RP tiene asignado más de su valor, cuando en un pago la suma por RP no es el valor del periodo, o cuando los días que el RP 1 alcanza a cubrir según su valor no coinciden con el plazo del contrato (el cambio de RP se sigue calculando por la fecha). Reglas de la adición con esta novedad: (1) cada adición exige su RP 2 con número y valor; sin ellos no se guarda. (2) El valor de cada RP va aparte; lo que cambia con la adición es el valor del CONTRATO: la vista previa y la ficha muestran «antes → después» (ejemplo: $ 30.893.408 + $ 10.169.080 = $ 41.062.488). (3) Un pago no puede tener dos adiciones (un pago mezcla a lo sumo el RP anterior con el RP de UNA adición): si una adición lo haría, no se guarda y el mensaje dice qué fechas corregir. (4) El RP nuevo se respalda con un CDP que alcance: si cabe en lo disponible del CDP existente no se pregunta nada; si no cabe, se pregunta «¿El CDP nuevo cubrirá todo el RP o se dividen los gastos?»: si cubre todo se exige el CDP nuevo (número, valor y fecha) con valor al menos el del RP; si se dividen, parte sale del CDP existente (por defecto todo lo disponible, nunca más) y el resto del CDP nuevo (ejemplo: RP de $ 10.169.080 con $ 7.061.236 disponibles deja $ 3.107.844 al CDP nuevo). Sin completarlo no se guarda, y los pagos consumen primero la parte del CDP existente y después la del nuevo; cada CDP conserva su valor y su parte, nunca se cruzan. (5) Número y valor de un CDP salen siempre del mismo CDP. La verificación del RP 1 compara su valor con mensualidad por plazo (con tolerancia de redondeo en pesos). Quien no ve montos de ese contrato no recibe cifras (ni en la lista ni en las descripciones de los pagos). Además la frase «Se paga todo junto» solo sale en un pago que de verdad se unió. Lo que se guarda además de lo de siempre: cómo se reparte el RP entre CDP, dentro de los datos de la adición. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-adiciones', 'contratos-adiciones-pago-unico'],
+    perm: ['usuarios.admin', 'contratos.ver', 'contratos.actas', 'contratos.adiciones', 'contratos.pagos'],
+    // NOVEDAD:contratos-cronograma-saldos: la guía solo sale a quien ve montos (la ficha) o carga adiciones (la vista previa); cada paso señala su bloque real y, si todavía no existe, muestra su ejemplo rotulado
+    pasos: [
+      { ruta: '/contratos', llevaA: 'contrato', objetivoActa: 'ficha-saldos', objetivo: 'ficha-saldos', titulo: 'Saldos RP y CDP', texto: 'Lo asignado, pagado y disponible de cada RP y de su CDP.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'CDP 0000 · valor $ 3.000.000 · disponible $ 1.000.000', secundario: 'Según los RP cargados: RP 1 + RP 2', marca: 'Ejemplo' }] } },
+      { ruta: '/contratos/adiciones', objetivo: 'adiciones-cdp-alcanza', titulo: '¿Alcanza el CDP?', texto: 'Muestra el saldo del CDP y pregunta cómo se cubre si no cabe.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: 'El CDP no alcanza: ¿cubre todo el CDP nuevo o se dividen?', secundario: 'Escribe el CDP nuevo (número, valor y fecha)', marca: 'Revisar' }] } },
+      { ruta: '/contratos/adiciones', objetivo: 'adiciones-valor-contrato', titulo: 'Valor del contrato', texto: 'Lo que cambia con la adición es el valor del contrato: antes y después.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: 'Valor del contrato: antes $ 3.000.000 → después $ 4.000.000', secundario: 'El valor del RP 2 va aparte', marca: 'Ejemplo' }] } },
+    ],
+  },
+  {
+    id: 'contratos-pagos-marcados',
+    modulo: 'Usuarios',
+    titulo: 'En el cronograma de la ficha, cada pago se marca como pagado (y se puede quitar la marca)',
+    corto: 'Marcar pagos del cronograma',
+    desc: 'Con el permiso nuevo «Marcar los pagos del cronograma de su componente» (individual, se da en Usuarios o Permisos, solo dentro del componente de quien lo tiene; el administrador general siempre puede), cada pago del cronograma de la ficha trae el botón «Marcar como pagado» y, ya marcado, «Quitar marca de pagado». Marcar el pago ES el registro del pago: queda quién lo marcó, cuándo y, si la persona la escribe, la fecha de pago real (opcional), y el valor va consumiendo el RP y el CDP en «Saldos por RP y por CDP». No existe un «pago efectivo» aparte. Los pagos de un mes se marcan del día 1 al 10 del mes SIGUIENTE (en octubre, en los primeros 10 días, se marca septiembre; el pago unido de octubre se marca en noviembre), con la hora de Colombia: fuera de esa ventana el botón sale deshabilitado con el texto que la explica, y solo el administrador general puede marcar o quitar la marca fuera de ella; la fecha de pago real se propone como el día 10 y se puede cambiar. Al marcar, el servidor vuelve a armar el pago y, si cambió desde que lo viste, no lo marca y te pide revisar; tampoco deja marcar un pago que dejaría a un RP con más pagado que su valor. El mes donde cambia el RP es un solo pago: se marca entero. Lo ya pagado no se toca nunca: al cargar una adición solo se agregan pagos nuevos, y si el pago del mes del cambio de RP ya estaba pagado y se une con los días de la adición, sale «Revisar» en vez de cambiar nada. Quien ve el cronograma sin el permiso solo ve si cada pago está pagado. En el Historial solo queda «Marcó como pagado el pago N del contrato N» (nunca montos, cédulas ni nombres). Necesita la novedad de los saldos. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-cronograma-saldos'],
+    perm: ['usuarios.admin', 'contratos.pagos'],
+    // NOVEDAD:contratos-pagos-marcados: la guía solo sale a quien tiene el permiso (o al administrador general); lleva a la ficha real y señala el botón del pago
+    pasos: [
+      { ruta: '/contratos', llevaA: 'contrato', objetivoActa: 'ficha-pagar', objetivo: 'ficha-pagar', titulo: 'Marcar pagos', texto: 'Del día 1 al 10 del mes siguiente; marcarlo es el registro del pago.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Pago 1 · Periodo 01/01 al 31/01', secundario: 'Marcar como pagado · fecha de pago real (opcional)', marca: 'Ejemplo' }] } },
+    ],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

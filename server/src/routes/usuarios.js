@@ -1,11 +1,12 @@
 import crypto from 'node:crypto'
 import { Router } from 'express'
 import { MARCA_CONFIG, PERMISOS, PERMISOS_GESTION, PERMISO_LIDERES, ROL_ADMIN_COMPONENTE, tiene } from '../../../shared/visitas.js'
-import { hashClave, publico, requireAuth, requireIdentidad, USUARIO_OK, validarClave } from '../auth.js'
-import { actualizarUsuario, borrarArchivo, borrarAvisos, crearUsuario, listarComponentes, listarUsuarios, usuarioPorId } from '../datos.js'
+import { cuentaBorrada, hashClave, publico, requireAuth, requireIdentidad, USUARIO_OK, validarClave } from '../auth.js'
+import { actualizarUsuario, borrarArchivo, borrarAvisos, borrarDatosDePersona, crearUsuario, listarComponentes, listarUsuarios, usuarioPorId } from '../datos.js'
 import { adminComponenteActivo, exigirGestiona, exigirPermisosContratos, exigirPermisosDelegables, gestiona, liderAdminActivo, permisosPropiosActivos, requireGestion } from '../gestion.js'
 import { requireModulo, requireNovedad } from '../guardNovedad.js'
 import { HttpError } from '../security.js'
+import { rondaActiva } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 import { assertLimit } from '../service.js'
 
 // Panel del administrador: crear usuarios, darles permisos, desactivarlos y ponerles una contraseña nueva si la olvidan.
@@ -57,6 +58,18 @@ router.post('/:id/borrar-datos', requireNovedad('borrar-mis-datos'), h(async (re
   if (u.rol === 'admin') throw new HttpError(400, 'La cuenta del administrador no se borra.')
   if (!req.gestion.todo) exigirGestiona(req.gestion, u)
   if (req.body?.confirmo !== true) throw new HttpError(400, 'Confirma que quieres borrar los datos personales de esta persona.')
+  // NOVEDAD:seguridad-ronda-1 — con ella, sus enlaces de primer ingreso vigentes dejan de servir y, si la cuenta venía de un contrato, su acceso queda en un estado final («borrada»):
+  // ningún enlace la reactiva. La ficha del contrato se CONSERVA tal cual (decisión del dueño). Además todo el borrado (archivos, avisos, enlaces y cuenta) se confirma JUNTO,
+  // en una sola transacción que bloquea primero a la persona: un reenvío a la vez no deja un enlace vigente ni la cuenta habilitada tras un borrado a medias, y un segundo borrado
+  // de quien ya tiene `borrado.hecho` se rechaza.
+  const ronda = await rondaActiva(req)
+  if (ronda) {
+    const hash = await hashClave(crypto.randomBytes(24).toString('base64url')) // antes de escribir nada
+    const r = await borrarDatosDePersona({ id: u.id, hash, por: req.user.id })
+    if (r.estado === 'ya-borrada') throw new HttpError(409, 'A esta persona ya se le borraron los datos personales.', { code: 'YA_BORRADA' })
+    if (r.estado !== 'ok') throw new HttpError(404, 'Esa persona no existe.')
+    return res.json({ usuario: publico(r.usuario) })
+  }
   // la ley obliga a suprimirlos de verdad (incluidos los que se habían borrado antes y quedaron guardados)
   for (const t of ['cedula_pdf', 'cara_cedula', 'foto', 'firma']) await borrarArchivo(u.id, t, { fisico: true })
   await borrarAvisos(u.id)
@@ -144,6 +157,19 @@ router.put('/:id', h(async (req, res) => {
     patch.activo = b.activo
   }
   if (b.clave !== undefined) patch.hash = await hashClave(validarClave(b.clave, { usuario: u.usuario, nombre: patch.nombre ?? u.nombre }))
+  // NOVEDAD:seguridad-ronda-1 — a una cuenta a la que ya se le borraron los datos no se le puede reactivar ni ponerle clave nueva (la actualización es condicional: si otro borrado ocurre
+  // a la vez, no se aplica); y desactivar o cambiar la clave de una cuenta deja sin servir sus enlaces de primer ingreso vigentes (si no, el enlace la reactivaría).
+  if (await rondaActiva(req)) {
+    const reactiva = patch.activo === true || patch.hash !== undefined
+    const msg = 'A esta cuenta ya se le borraron los datos personales: no se puede reactivar ni cambiarle la clave.'
+    if (reactiva && cuentaBorrada(u)) throw new HttpError(409, msg, { code: 'CUENTA_BORRADA' })
+    // cuenta y enlaces en UNA transacción (los que se mandan a la vez ven el cambio y no dejan un enlace vigente)
+    const revocar = patch.activo === false || patch.hash !== undefined
+    const cond = { ...(reactiva ? { sinBorradas: true } : {}), ...(revocar ? { revocarActivaciones: true } : {}) }
+    const n = await actualizarUsuario(id, patch, Object.keys(cond).length ? cond : null)
+    if (!n) throw new HttpError(409, msg, { code: 'CUENTA_BORRADA' })
+    return res.json({ usuario: publico(n) })
+  }
   res.json({ usuario: publico(await actualizarUsuario(id, patch)) })
 }))
 

@@ -10,6 +10,7 @@ import { imagenSana } from '../imagenes.js'
 import { datosValidados, vistaSegura } from '../datosActa.js'
 import { HttpError, rateLimit } from '../security.js'
 import { alcance, veActa, veActasDeTodos } from '../acceso.js'
+import { rondaActiva } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 
 // Evidencias de las visitas (novedad «evidencias»): fotos de cada acta con la marca de agua de la georreferencia (la pone la app al
 // tomarlas o cargarlas), guardadas cifradas. El módulo «Evidencias» las muestra por componente, subcomponente, persona, municipio y
@@ -46,6 +47,7 @@ router.post('/', requireUso('actas.usar'), rateLimit({ name: 'evidencia', max: 2
   const municipio = b.municipio ? String(b.municipio) : null
   if (municipio && !NOMBRES_MUNICIPIOS.includes(municipio)) throw new HttpError(400, 'Ese municipio no es del Cesar.')
   const tomada = b.tomada && !Number.isNaN(Date.parse(String(b.tomada))) ? new Date(String(b.tomada)).toISOString() : new Date().toISOString()
+  const atomico = await rondaActiva(req) // NOVEDAD:seguridad-ronda-1: el tope de 20 por acta se aplica DENTRO de la inserción (dos cargas a la vez no lo pasan); nunca se borra nada
   const e = await crearEvidencia({
     actaId: a.id,
     userId: req.user.id,
@@ -56,7 +58,8 @@ router.post('/', requireUso('actas.usar'), rateLimit({ name: 'evidencia', max: 2
     tomada,
     mime: 'image/jpeg',
     datos: cifrar(buf),
-  })
+  }, atomico ? { max: MAX_FOTOS } : {})
+  if (!e) throw new HttpError(409, `Cada acta lleva hasta ${MAX_FOTOS} fotos.`)
   res.status(201).json({ evidencia: e })
 }))
 

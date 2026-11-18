@@ -8,6 +8,7 @@ import { verIntento } from './intentos.js'
 import { contenidoCorto, novedadActiva } from './novedadCache.js'
 import { claveFuerteActiva, motivoClaveDebil } from './politicaClave.js'
 import { cuentaVencida } from './activacion.js' // NOVEDAD:primer-ingreso-cedula
+import { rondaActiva } from './rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 
 // Contraseñas (scrypt, con sal) y sesiones firmadas con JWT_SECRET. La sesión dura 30 días y deja de servir si la persona cambia de contraseña
 // o el administrador la desactiva.
@@ -56,6 +57,8 @@ export function crearToken(u) {
 // NOVEDAD:sesion-cierre-real — un token revocado (al cerrar sesión) se guarda en app_intentos (Postgres o archivo; sin tabla ni columna nuevas) con
 // vencimiento igual al del token. Solo existen si la novedad estaba aprobada al salir, así que sin ella la búsqueda nunca encuentra nada.
 export const claveRevocado = (token) => `revocado|${crypto.createHash('sha256').update(String(token)).digest('base64url')}`
+// NOVEDAD:seguridad-ronda-1 — la forma canónica del token (solo «datos.firma»): la revocación se calcula sobre ella, no sobre el texto completo
+export const tokenCanonico = (token) => String(token ?? '').split('.').slice(0, 2).join('.')
 export function venceToken(token) {
   try {
     return Number(JSON.parse(Buffer.from(String(token).split('.')[0], 'base64url').toString()).exp) || 0
@@ -66,12 +69,13 @@ export function venceToken(token) {
 
 
 // Sin la novedad no se consulta nada (ni se crea la tabla). Con ella, la consulta tiene un tope de 300 ms y, si falla o tarda, la petición sigue (falla abierto).
-async function estaRevocado(token) {
+async function estaRevocado(token, ronda = false) {
   if (!(await novedadActiva('sesion-cierre-real'))) return false
   let t
   try {
     const espera = new Promise((ok) => { t = setTimeout(() => ok(false), 300) })
-    return await Promise.race([verIntento(claveRevocado(token)).then((r) => r.cuenta > 0, () => false), espera])
+    // NOVEDAD:seguridad-ronda-1: con ella, la revocación se lee sobre la MISMA forma canónica con que se escribe (la decisión es una sola por petición)
+    return await Promise.race([verIntento(claveRevocado(ronda ? tokenCanonico(token) : token)).then((r) => r.cuenta > 0, () => false), espera])
   } catch {
     return false
   } finally {
@@ -79,9 +83,17 @@ async function estaRevocado(token) {
   }
 }
 
-async function usuarioDelToken(token) {
-  const [datos, f] = String(token ?? '').split('.')
+/** NOVEDAD:seguridad-ronda-1 — ¿a esta cuenta ya se le borraron los datos personales? (estado final: no inicia sesión ni se reactiva) */
+export const cuentaBorrada = (u) => Boolean(u && ((u.borrado && typeof u.borrado === 'object' && u.borrado.hecho) || u.acceso === 'borrada'))
+
+async function usuarioDelToken(token, req) {
+  const partes = String(token ?? '').split('.')
+  const [datos, f] = partes
   if (!datos || !f) return null
+  // NOVEDAD:seguridad-ronda-1 — UNA sola decisión por petición (aprobada o con la clave del desarrollador): decide los segmentos, la forma de la revocación y las cuentas borradas.
+  const ronda = req ? await rondaActiva(req, { corta: true }) : false
+  // un token con segmentos de más (D.S.x) no vale: así no se puede esquivar la revocación cambiando el texto
+  if (partes.length > 2 && ronda) return null
   const esperada = Buffer.from(firma(datos))
   const dada = Buffer.from(f)
   if (esperada.length !== dada.length || !crypto.timingSafeEqual(esperada, dada)) return null
@@ -100,7 +112,8 @@ async function usuarioDelToken(token) {
     const c = await contenidoCorto()
     if (!c || entregada(c, 'eliminar-logico')) return null // aprobada aunque sin permiso de uso: la cuenta eliminada sigue sin entrar
   }
-  if (await estaRevocado(token)) return null // NOVEDAD:sesion-cierre-real
+  if (ronda && cuentaBorrada(u)) return null // NOVEDAD:seguridad-ronda-1: una cuenta a la que se le borraron los datos nunca vuelve a tener sesión
+  if (await estaRevocado(token, ronda)) return null // NOVEDAD:sesion-cierre-real
   if (await cuentaVencida(u)) return null // NOVEDAD:primer-ingreso-cedula: pasada la fecha de fin del acta, la cuenta se desactiva (no se borra) y la sesión deja de servir
   return u
 }
@@ -124,7 +137,7 @@ export async function requireIdentidad(req, res, next) {
 export function requireAuth(req, res, next) {
   const h = String(req.headers.authorization ?? '')
   const token = h.startsWith('Bearer ') ? h.slice(7) : ''
-  usuarioDelToken(token)
+  usuarioDelToken(token, req)
     .then((u) => {
       if (!u) return res.status(401).json({ error: 'Tu sesión terminó. Vuelve a entrar.', code: 'NO_SESSION' })
       req.user = u

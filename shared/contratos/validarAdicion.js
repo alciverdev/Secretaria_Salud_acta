@@ -98,6 +98,24 @@ export function validarAdicion(fila) {
       a.rp2 = x
     }
   }
+  // NOVEDAD:contratos-cronograma-saldos: cómo se respalda el RP nuevo cuando no cabe en el CDP existente. Solo salen si vienen (sin ellos, la adición validada es la de siempre); el servidor decide si hacen falta.
+  const modo = String(o.cdpModo ?? '').trim()
+  if (modo) {
+    if (modo !== 'cubre-todo' && modo !== 'dividir') mal('cdpModo', 'Elige si el CDP nuevo cubre todo el RP o se dividen los gastos.')
+    else a.cdpModo = modo
+  }
+  const ex = o.cdpExistente
+  if (ex !== undefined && ex !== null) {
+    if (!esObjeto(ex)) mal('cdpExistente', 'Los datos del CDP existente no vienen en el formato esperado.')
+    else {
+      const x = { numero: '', parte: null }
+      const num = texto(ex.numero ?? '', 12)
+      if (num && !/^\d{1,12}$/.test(num)) mal('cdpExistente.numero', 'El número del CDP existente lleva solo números.')
+      else x.numero = num
+      dinero(x, 'parte', { fuente: ex }, 'cdpExistente.parte')
+      a.cdpExistente = x
+    }
+  }
   const rubro = String(o.rubro ?? '').replace(/\s+/g, '')
   if (rubro && !/^[0-9A-Za-z.-]{1,120}$/.test(rubro)) mal('rubro', 'El rubro solo lleva números, letras, puntos y guiones.')
   else a.rubro = rubro

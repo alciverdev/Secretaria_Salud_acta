@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { HttpError } from './security.js'
 import { pg } from './store.js'
 import { eliminarLogicoActivo } from './filtroEliminados.js' // NOVEDAD:eliminar-logico
-import { calcularAdicion, finLogico360 } from '../../shared/contratos/adiciones.js' // NOVEDAD:contratos-adiciones
+import { calcularAdicion, calcularAdicionUnida, finLogico360, unirPagosAdiciones, pagoMezclaDosAdiciones, MENSAJE_DOS_ADICIONES } from '../../shared/contratos/adiciones.js' // NOVEDAD:contratos-adiciones; NOVEDAD:contratos-cronograma-saldos (unirPagosAdiciones, pagoMezclaDosAdiciones)
+import { referenciaDePago } from './referenciaPago.js' // NOVEDAD:contratos-pagos-marcados
 
 // Usuarios y visitas. Con DATABASE_URL viven en Postgres (tablas app_users y app_visits, solo se agregan); sin ella, en un archivo local
 // (server/data/datos.json o DATOS_FILE) para desarrollar y probar sin base.
@@ -128,10 +129,14 @@ export function ensureDatosReady() {
     await db.query('ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS valor_adiciones bigint NOT NULL DEFAULT 0')
     await db.query('ALTER TABLE app_contratos ADD COLUMN IF NOT EXISTS fecha_fin_original text')
     await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS desactivada_por_vencimiento text')
+    await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS activacion_rev int NOT NULL DEFAULT 0') // NOVEDAD:seguridad-ronda-1: cuenta las revocaciones de enlaces; un envío que empezó antes de una revocación no crea enlace
     await db.query(`CREATE TABLE IF NOT EXISTS app_contrato_adiciones (
       id serial PRIMARY KEY, contrato_id int NOT NULL REFERENCES app_contratos(id), numero_adicion int NOT NULL, datos jsonb NOT NULL DEFAULT '{}', plazo_meses int NOT NULL DEFAULT 0, plazo_dias int NOT NULL DEFAULT 0,
       valor bigint NOT NULL, fin_anterior text NOT NULL, fin_nuevo text NOT NULL, rp2 jsonb NOT NULL DEFAULT '{}', cdp jsonb NOT NULL DEFAULT '{}', cargado_por int NOT NULL REFERENCES app_users(id),
       creado timestamptz NOT NULL DEFAULT now(), UNIQUE (contrato_id, numero_adicion))`)
+    // NOVEDAD:contratos-pagos-marcados — solo se agrega, idempotente: quién y cuándo marcó el pago como pagado (NULL = sin marcar) y la fecha de pago real que la persona quiera escribir (texto AAAA-MM-DD, opcional).
+    // Ninguna fila existente cambia: todas quedan «sin marcar».
+    await db.query('ALTER TABLE app_contrato_pagos ADD COLUMN IF NOT EXISTS pagado_en timestamptz, ADD COLUMN IF NOT EXISTS pagado_por int, ADD COLUMN IF NOT EXISTS fecha_pago_real text')
     // NOVEDAD:eliminar-logico — el arranque SOLO agrega columnas (aditivo, una sentencia por tabla): cuándo, quién, un motivo corto y el lote de lo eliminado.
     // No toca ninguna llave ni índice: el cambio de llaves únicas a parciales es perezoso y solo con la novedad aprobada (ver asegurarLlavesParciales).
     for (const t of TABLAS_ELIMINABLES) await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado timestamptz, ADD COLUMN IF NOT EXISTS eliminado_por int, ADD COLUMN IF NOT EXISTS eliminado_motivo text, ADD COLUMN IF NOT EXISTS eliminado_lote text`)
@@ -239,6 +244,7 @@ const fila = (r) =>
     sesionPrevia: r.sesion_previa ? new Date(r.sesion_previa).toISOString() : null,
     adminComponentes: Array.isArray(r.admin_componentes) ? r.admin_componentes.map(Number).filter(Number.isInteger) : [],
     acceso: r.acceso || null, // NOVEDAD:contratos-carga
+    ...(r.activacion_rev ? { activacionRev: r.activacion_rev } : {}), // NOVEDAD:seguridad-ronda-1: solo la trae quien tuvo alguna revocación de enlaces
     ...(r.desactivada_por_vencimiento ? { desactivadaPorVencimiento: r.desactivada_por_vencimiento } : {}), // NOVEDAD:contratos-adiciones: solo la trae la cuenta que el SISTEMA desactivó por vencimiento
     ...(r.eliminado ? { eliminado: new Date(r.eliminado).toISOString() } : {}), // NOVEDAD:eliminar-logico: solo las cuentas eliminadas lo traen (las demás, idénticas a hoy)
   }
@@ -298,7 +304,29 @@ export async function crearUsuario({ usuario, nombre, rol = 'usuario', permisos 
 }
 
 /** patch: { nombre?, permisos?, activo?, hash?, usuario? } (usuario: solo para el administrador que sale de las variables) */
-export async function actualizarUsuario(id, patch) {
+/**
+ * NOVEDAD:seguridad-ronda-1 — `cond` (opcional) vuelve la actualización CONDICIONAL: se aplica solo si la fila sigue como se leyó; si no, devuelve null y no cambia nada.
+ *   cond.sinBorradas: la cuenta no tiene los datos borrados (borrado.hecho) ni acceso «borrada».
+ *   cond.version: { identidad, decidido, revisado } — la revisión de identidad sigue siendo la misma que se leyó.
+ */
+const versionDe = (v) => ({ identidad: v?.identidad ?? '', decidido: String(v?.decidido ?? ''), revisado: String(v?.revisado ?? ''), archivos: v?.archivos == null ? null : String(v.archivos) })
+const TIPOS_REVISION = ['cara_cedula', 'cedula_pdf', 'foto']
+const md5 = (b) => crypto.createHash('md5').update(b).digest('hex')
+const huellaJson = (d, id) => {
+  const a = d.archivos ?? {}
+  return TIPOS_REVISION.filter((t) => a[`${id}:${t}`] && vivo(a[`${id}:${t}`])).map((t) => `${t}:${md5(Buffer.from(a[`${id}:${t}`].datos, 'base64'))}`).join(',')
+}
+/** NOVEDAD:seguridad-ronda-1 — huella de los archivos que revisa el administrador (cédula, cara y foto): «tipo:md5» de cada uno vivo. Cambia si la persona sube otro archivo. */
+export async function huellaArchivos(userId) {
+  const db = await pg()
+  if (db) {
+    const { rows } = await db.query("SELECT COALESCE(string_agg(tipo || ':' || md5(datos), ',' ORDER BY tipo), '') AS h FROM app_archivos WHERE user_id = $1 AND eliminado IS NULL AND tipo = ANY($2)", [userId, TIPOS_REVISION])
+    return rows[0].h
+  }
+  return huellaJson(leer(), userId)
+}
+const borradaCruda = (x) => Boolean((x.borrado && typeof x.borrado === 'object' && x.borrado.hecho) || x.acceso === 'borrada')
+export async function actualizarUsuario(id, patch, cond = null) {
   // NOVEDAD:contratos-adiciones: quien cambia «activo» a mano borra la marca de «desactivada por vencimiento» (solo el sistema la pone, y lo hace diciéndola)
   if (Object.hasOwn(patch, 'activo') && patch.desactivada_por_vencimiento === undefined) patch = { ...patch, desactivada_por_vencimiento: null }
   const db = await pg()
@@ -310,8 +338,56 @@ export async function actualizarUsuario(id, patch) {
   if (db) {
     const sets = campos.map(([k], i) => `${k} = $${i + 2}`)
     const vals = campos.map(([k, v]) => (k === 'permisos' || k === 'identidad_info' || k === 'perfil' || k === 'borrado' || k === 'apoyo' || k === 'admin_componentes' ? JSON.stringify(v) : v))
+    let donde = ''
+    if (cond?.sinBorradas) donde += " AND COALESCE(borrado->>'hecho', '') = '' AND COALESCE(acceso, '') <> 'borrada'"
+    if (cond?.version) {
+      const v = versionDe(cond.version)
+      vals.push(v.identidad, v.decidido, v.revisado)
+      const n = vals.length + 1
+      donde += ` AND COALESCE(identidad, '') = $${n - 2} AND COALESCE(identidad_info->>'decidido', '') = $${n - 1} AND COALESCE(identidad_info->>'revisado', '') = $${n}`
+      if (v.archivos != null) {
+        // los archivos revisados siguen siendo los mismos, comprobado en la MISMA sentencia que escribe la decisión
+        vals.push(v.archivos)
+        donde += ` AND COALESCE((SELECT string_agg(tipo || ':' || md5(datos), ',' ORDER BY tipo) FROM app_archivos WHERE user_id = $1 AND eliminado IS NULL AND tipo = ANY(ARRAY['cara_cedula','cedula_pdf','foto'])), '') = $${vals.length + 1}`
+      }
+    }
+    if (cond?.revocarActivaciones) {
+      // NOVEDAD:seguridad-ronda-1 — cuenta y enlaces en UNA transacción que bloquea primero a la persona (crearActivacion la bloquea igual): un reenvío en curso o gana y su enlace se revoca aquí, o pierde y se entera
+      const cli = await db.connect()
+      try {
+        await cli.query('BEGIN')
+        await cli.query('SELECT id FROM app_users WHERE id = $1 FOR UPDATE', [id])
+        const { rows } = await cli.query(`UPDATE app_users SET ${sets.join(', ')}, activacion_rev = activacion_rev + 1, actualizado = now() WHERE id = $1${donde} RETURNING *`, [id, ...vals])
+        if (rows[0]) await cli.query("UPDATE app_activaciones SET estado = 'reemplazado' WHERE user_id = $1 AND estado = 'vigente'", [id])
+        await cli.query('COMMIT')
+        return fila(rows[0])
+      } catch (err) {
+        await cli.query('ROLLBACK').catch(() => {})
+        if (err.code === '23505') throw new HttpError(409, 'Ese usuario ya existe.')
+        throw err
+      } finally {
+        cli.release()
+      }
+    }
+    if (cond?.version && versionDe(cond.version).archivos != null) {
+      // NOVEDAD:seguridad-ronda-1 — la huella de archivos se calcula DESPUÉS de tener el bloqueo de la persona: en READ COMMITTED cada sentencia toma su propia instantánea, y así una carga que acabó de confirmarse mientras esperábamos sí cuenta (si fuera en la misma sentencia que espera el bloqueo, vería la huella anterior)
+      const cli = await db.connect()
+      try {
+        await cli.query('BEGIN')
+        await cli.query('SELECT id FROM app_users WHERE id = $1 FOR UPDATE', [id])
+        const { rows } = await cli.query(`UPDATE app_users SET ${sets.join(', ')}, actualizado = now() WHERE id = $1${donde} RETURNING *`, [id, ...vals])
+        await cli.query('COMMIT')
+        return fila(rows[0])
+      } catch (err) {
+        await cli.query('ROLLBACK').catch(() => {})
+        if (err.code === '23505') throw new HttpError(409, 'Ese usuario ya existe.')
+        throw err
+      } finally {
+        cli.release()
+      }
+    }
     try {
-      const { rows } = await db.query(`UPDATE app_users SET ${sets.join(', ')}, actualizado = now() WHERE id = $1 RETURNING *`, [id, ...vals])
+      const { rows } = await db.query(`UPDATE app_users SET ${sets.join(', ')}, actualizado = now() WHERE id = $1${donde} RETURNING *`, [id, ...vals])
       return fila(rows[0])
     } catch (err) {
       if (err.code === '23505') throw new HttpError(409, 'Ese usuario ya existe.')
@@ -321,10 +397,21 @@ export async function actualizarUsuario(id, patch) {
   const d = leer()
   const u = d.users.find((x) => x.id === id)
   if (!u) return null
+  if (cond?.sinBorradas && borradaCruda(u)) return null // NOVEDAD:seguridad-ronda-1
+  if (cond?.version) {
+    const v = versionDe(cond.version)
+    const w = versionDe({ identidad: u.identidad, ...(u.identidad_info ?? {}) })
+    if (v.identidad !== w.identidad || v.decidido !== w.decidido || v.revisado !== w.revisado) return null
+    if (v.archivos != null && huellaJson(d, id) !== v.archivos) return null
+  }
   const nuevo = Object.fromEntries(campos)
   if (nuevo.desactivada_por_vencimiento === null && !('desactivada_por_vencimiento' in u)) delete nuevo.desactivada_por_vencimiento // NOVEDAD:contratos-adiciones: sin marca previa no se agrega nada al archivo
   if (nuevo.usuario && d.users.some((x) => x.id !== id && x.usuario === nuevo.usuario && vivo(x))) throw new HttpError(409, 'Ese usuario ya existe.')
   Object.assign(u, nuevo)
+  if (cond?.revocarActivaciones) {
+    u.activacion_rev = (u.activacion_rev ?? 0) + 1
+    for (const a of d.activaciones ?? []) if (a.user_id === id && a.estado === 'vigente') a.estado = 'reemplazado'
+  }
   escribir(d)
   return fila(u)
 }
@@ -410,15 +497,41 @@ export async function visitaPorId(id) {
 }
 
 // ---------- archivos (cédula en PDF, foto, cara de la cédula): llegan ya cifrados (ver archivos.js) ----------
-export async function guardarArchivo(userId, tipo, mime, datos) {
+/** NOVEDAD:seguridad-ronda-1 — `sinBorradas`: bloquea la cuenta y comprueba, en la misma transacción (o la misma lectura/escritura del archivo), que NO se le hayan borrado los datos. → true si guardó, false si el borrado ganó. */
+export async function guardarArchivo(userId, tipo, mime, datos, { sinBorradas = false } = {}) {
   const db = await pg()
+  const SQL = 'INSERT INTO app_archivos (user_id, tipo, mime, datos) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, tipo) DO UPDATE SET mime = $3, datos = $4, creado = now()'
   if (db) {
-    await db.query('INSERT INTO app_archivos (user_id, tipo, mime, datos) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, tipo) DO UPDATE SET mime = $3, datos = $4, creado = now()', [userId, tipo, mime, datos])
-    return
+    if (!sinBorradas) {
+      await db.query(SQL, [userId, tipo, mime, datos])
+      return true
+    }
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const u = (await cli.query('SELECT borrado, acceso FROM app_users WHERE id = $1 FOR UPDATE', [userId])).rows[0]
+      if (!u || borradaCruda(u)) {
+        await cli.query('ROLLBACK')
+        return false
+      }
+      await cli.query(SQL, [userId, tipo, mime, datos])
+      await cli.query('COMMIT')
+      return true
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
   }
   const d = leer()
+  if (sinBorradas) {
+    const u = d.users.find((x) => x.id === userId)
+    if (!u || borradaCruda(u)) return false
+  }
   d.archivos = { ...(d.archivos ?? {}), [`${userId}:${tipo}`]: { mime, datos: datos.toString('base64') } }
   escribir(d)
+  return true
 }
 
 export async function leerArchivo(userId, tipo) {
@@ -480,6 +593,71 @@ export async function borrarAvisos(userId) {
   const d = leer()
   d.avisos = (d.avisos ?? []).filter((a) => a.user_id !== userId)
   escribir(d)
+}
+
+/**
+ * NOVEDAD:seguridad-ronda-1 — «Eliminación de datos personales» TODO JUNTO (o queda todo o nada): borra los archivos (cédula, foto, firma), borra los avisos, revoca los enlaces de primer
+ * ingreso vigentes y deja la cuenta desactivada, con el correo y los datos con que firmaba vacíos. En Postgres es UNA transacción que bloquea primero la fila de la persona (app_users): un
+ * reenvío a la vez espera y encuentra `borrado.hecho` ya puesto; con archivo, todo ocurre en una sola escritura. El hash de la clave inservible llega ya calculado.
+ * La ficha del contrato NO se toca (decisión del dueño). → { estado: 'ok', usuario } | { estado: 'ya-borrada' } | { estado: 'sin-persona' }
+ */
+export async function borrarDatosDePersona({ id, hash, por }) {
+  const TIPOS = ['cedula_pdf', 'cara_cedula', 'foto', 'firma', 'avatar'] // el avatar y sus copias archivadas («avatar:borrado:…») también
+  const hecho = new Date().toISOString()
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const u = (await cli.query(`SELECT * FROM app_users WHERE id = $1 AND ${V()} FOR UPDATE`, [id])).rows[0]
+      if (!u) {
+        await cli.query('ROLLBACK')
+        return { estado: 'sin-persona' }
+      }
+      if (u.borrado && typeof u.borrado === 'object' && u.borrado.hecho) {
+        // limpieza idempotente: si quedó algún archivo suelto (p. ej. un avatar de antes de esta corrección), se borra aunque ya estuviera marcada
+        for (const t of TIPOS) await cli.query('DELETE FROM app_archivos WHERE user_id = $1 AND (tipo = $2 OR tipo LIKE $3)', [id, t, `${t}:borrado:%`])
+        await cli.query('COMMIT')
+        return { estado: 'ya-borrada' }
+      }
+      for (const t of TIPOS) await cli.query('DELETE FROM app_archivos WHERE user_id = $1 AND (tipo = $2 OR tipo LIKE $3)', [id, t, `${t}:borrado:%`])
+      await cli.query('DELETE FROM app_avisos WHERE user_id = $1', [id])
+      await cli.query("UPDATE app_activaciones SET estado = 'reemplazado' WHERE user_id = $1 AND estado = 'vigente'", [id])
+      const nuevo = (
+        await cli.query(
+          `UPDATE app_users SET acceso = CASE WHEN acceso IS NOT NULL AND acceso <> '' THEN 'borrada' ELSE acceso END, usuario = $2, email = NULL, hash = $3, activo = false, desactivada_por_vencimiento = NULL, permisos = '[]'::jsonb, perfil = '{}'::jsonb, identidad = NULL, identidad_info = '{}'::jsonb, borrado = $4::jsonb, actualizado = now() WHERE id = $1 RETURNING *`,
+          [id, `borrado-${id}`, hash, JSON.stringify({ ...(u.borrado && typeof u.borrado === 'object' ? u.borrado : {}), hecho, por })],
+        )
+      ).rows[0]
+      await cli.query('COMMIT')
+      return { estado: 'ok', usuario: fila(nuevo) }
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      if (err.code === '23505') throw new HttpError(409, 'Ese usuario ya existe.')
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  const u = d.users.find((x) => x.id === id && vivo(x))
+  if (!u) return { estado: 'sin-persona' }
+  const yaBorrada = Boolean(u.borrado && typeof u.borrado === 'object' && u.borrado.hecho)
+  for (const t of TIPOS) {
+    const k = `${id}:${t}`
+    for (const x of Object.keys(d.archivos ?? {})) if (x === k || x.startsWith(`${k}:borrado:`)) delete d.archivos[x]
+  }
+  if (yaBorrada) {
+    escribir(d)
+    return { estado: 'ya-borrada' }
+  }
+  d.avisos = (d.avisos ?? []).filter((a) => a.user_id !== id)
+  for (const a of d.activaciones ?? []) if (a.user_id === id && a.estado === 'vigente') a.estado = 'reemplazado'
+  if (u.acceso) u.acceso = 'borrada'
+  if ('desactivada_por_vencimiento' in u) u.desactivada_por_vencimiento = null
+  Object.assign(u, { usuario: `borrado-${id}`, email: null, hash, activo: false, permisos: [], perfil: {}, identidad: null, identidad_info: {}, borrado: { ...(u.borrado && typeof u.borrado === 'object' ? u.borrado : {}), hecho, por } })
+  escribir(d)
+  return { estado: 'ok', usuario: fila(u) }
 }
 
 // ---------- correos dados de baja (el enlace «No quiero recibir más correos») ----------
@@ -701,13 +879,14 @@ export async function guardarDatosActa(id, datos) {
  * El consecutivo es de todo el componente (lo comparten sus funcionarios) y nunca se repite: en Postgres se toma con una sola sentencia
  * atómica dentro de una transacción (si algo falla, el número no se gasta).
  */
-export async function finalizarActa(id, { anio, numerar, datos }) {
+export async function finalizarActa(id, { anio, numerar, datos, estricto = false }) {
+  // NOVEDAD:seguridad-ronda-1 — `estricto`: el acta eliminada no se finaliza (409) y, si la actualización final no toca ninguna fila, se lanza 409 y el ROLLBACK deshace el consecutivo gastado
   const db = await pg()
   if (db) {
     const cli = await db.connect()
     try {
       await cli.query('BEGIN')
-      const a = (await cli.query("SELECT * FROM app_actas WHERE id = $1 AND estado = 'borrador' FOR UPDATE", [id])).rows[0]
+      const a = (await cli.query(`SELECT * FROM app_actas WHERE id = $1 AND estado = 'borrador'${estricto ? ' AND eliminado IS NULL' : ''} FOR UPDATE`, [id])).rows[0]
       if (!a) throw new HttpError(409, 'Esta acta ya se finalizó.')
       const sigla = (await cli.query('SELECT sigla FROM app_componentes WHERE id = $1', [a.componente_id])).rows[0]?.sigla
       if (!sigla) throw new HttpError(409, 'El componente del acta ya no existe.')
@@ -718,6 +897,7 @@ export async function finalizarActa(id, { anio, numerar, datos }) {
         )
       ).rows[0].ultimo
       const { rows } = await cli.query("UPDATE app_actas SET estado = 'finalizada', numero = $2, datos = $3, finalizado = now(), actualizado = now() WHERE id = $1 AND eliminado IS NULL RETURNING *", [id, numerar(sigla, anio, n), JSON.stringify(datos)])
+      if (estricto && !rows[0]) throw new HttpError(409, 'Esta acta ya no se puede finalizar (se eliminó o cambió).')
       await cli.query('COMMIT')
       return acta(rows[0])
     } catch (err) {
@@ -728,7 +908,7 @@ export async function finalizarActa(id, { anio, numerar, datos }) {
     }
   }
   const d = leer()
-  const a = (d.actas ?? []).find((x) => x.id === id && x.estado === 'borrador')
+  const a = (d.actas ?? []).find((x) => x.id === id && x.estado === 'borrador' && (!estricto || !x.eliminado))
   if (!a) throw new HttpError(409, 'Esta acta ya se finalizó.')
   const sigla = (d.componentes ?? []).find((c) => c.id === a.componente_id)?.sigla
   if (!sigla) throw new HttpError(409, 'El componente del acta ya no existe.')
@@ -790,6 +970,46 @@ export async function agregarHistorial(e) {
   d.seq.historial = (d.seq.historial ?? 0) + 1
   d.historial = [...(d.historial ?? []), { id: d.seq.historial, en: new Date().toISOString(), user_id: e.userId, nombre: e.nombre ?? '', rol: e.rol, componente_id: e.componenteId, objetivo: e.objetivo, objetivo_componente_id: e.objetivoComponenteId, modulo: e.modulo, accion: e.accion, detalle: e.detalle ?? {}, metodo: e.metodo, ruta: e.ruta, ip: e.ip }]
   escribir(d)
+}
+
+/**
+ * NOVEDAD:seguridad-ronda-1 — un intento de entrada fallido se guarda como MÁXIMO UNA fila por IP y persona cada 10 minutos, con un contador (`detalle.intentos`): el segundo intento en esa
+ * ventana solo suma uno al contador de la fila ya guardada. Nada de lo ya guardado se toca ni se borra (solo se suma a filas marcadas por esta novedad, con `ultimoIntento`; nunca a las de antes). Queda documentado: con «historial-campos-seguros» apagada dos cuentas con el mismo nombre visible desde la misma IP comparten fila. En Postgres un candado por IP+persona evita que dos intentos a la vez creen dos filas.
+ */
+export async function agregarFalloAgrupado(e, { ventanaMin = 10 } = {}) {
+  const db = await pg()
+  const ultimo = new Date().toISOString()
+  const nuevo = { ...e, detalle: { ...(e.detalle ?? {}), intentos: 1, ultimoIntento: ultimo } }
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      await cli.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`hist-fallo|${e.ip ?? ''}|${e.objetivo ?? ''}`])
+      const r = await cli.query(
+        `UPDATE app_historial SET detalle = detalle || jsonb_build_object('intentos', COALESCE((detalle->>'intentos')::int, 1) + 1, 'ultimoIntento', $4::text)
+         WHERE id = (SELECT id FROM app_historial WHERE accion = $5 AND metodo IS NOT DISTINCT FROM $6 AND ruta IS NOT DISTINCT FROM $7 AND ip IS NOT DISTINCT FROM $1 AND objetivo IS NOT DISTINCT FROM $2 AND detalle->>'fallido' = 'true' AND detalle->>'ultimoIntento' IS NOT NULL AND detalle->>'usuario' IS NOT DISTINCT FROM $8 AND en > now() - make_interval(mins => $3) ORDER BY id DESC LIMIT 1)`,
+        [e.ip ?? null, e.objetivo ?? null, ventanaMin, ultimo, e.accion, e.metodo ?? null, e.ruta ?? null, e.detalle?.usuario ?? null],
+      )
+      if (!r.rowCount) await cli.query('INSERT INTO app_historial (user_id, nombre, rol, componente_id, objetivo, objetivo_componente_id, modulo, accion, detalle, metodo, ruta, ip) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', [nuevo.userId, nuevo.nombre ?? '', nuevo.rol, nuevo.componenteId, nuevo.objetivo, nuevo.objetivoComponenteId, nuevo.modulo, nuevo.accion, JSON.stringify(nuevo.detalle), nuevo.metodo, nuevo.ruta, nuevo.ip])
+      await cli.query('COMMIT')
+      return r.rowCount ? 'sumado' : 'nuevo'
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  const desde = Date.now() - ventanaMin * 60000
+  const previa = [...(d.historial ?? [])].reverse().find((x) => x.accion === e.accion && (x.metodo ?? null) === (e.metodo ?? null) && (x.ruta ?? null) === (e.ruta ?? null) && (x.detalle?.usuario ?? null) === (e.detalle?.usuario ?? null) && (x.ip ?? null) === (e.ip ?? null) && (x.objetivo ?? null) === (e.objetivo ?? null) && x.detalle?.fallido === true && x.detalle?.ultimoIntento && Date.parse(x.en) > desde)
+  if (previa) {
+    previa.detalle = { ...previa.detalle, intentos: (Number(previa.detalle.intentos) || 1) + 1, ultimoIntento: ultimo }
+    escribir(d)
+    return 'sumado'
+  }
+  await agregarHistorial(nuevo)
+  return 'nuevo'
 }
 
 /**
@@ -920,13 +1140,42 @@ export async function recuperarActa(id) {
   return true
 }
 
-/** Saca una foto de la papelera. */
-export async function recuperarEvidencia(id) {
+/**
+ * Saca una foto de la papelera. NOVEDAD:seguridad-ronda-1 — con `max`, la foto solo vuelve si el acta no pasa de ese tope de fotos visibles (con el MISMO bloqueo del acta que usan las cargas);
+ * si no cabe se queda en la papelera. → true | false (no estaba en la papelera) | 'llena'
+ */
+export async function recuperarEvidencia(id, { max = null } = {}) {
   const db = await pg()
+  if (db && max) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const e = (await cli.query('SELECT acta_id FROM app_evidencias WHERE id = $1 AND eliminado IS NOT NULL AND eliminado_lote IS NULL', [id])).rows[0]
+      if (!e) {
+        await cli.query('ROLLBACK')
+        return false
+      }
+      await cli.query('SELECT id FROM app_actas WHERE id = $1 FOR UPDATE', [e.acta_id])
+      const n = Number((await cli.query('SELECT count(*)::int AS n FROM app_evidencias WHERE acta_id = $1 AND eliminado IS NULL', [e.acta_id])).rows[0].n)
+      if (n >= max) {
+        await cli.query('ROLLBACK')
+        return 'llena'
+      }
+      const r = await cli.query('UPDATE app_evidencias SET eliminado = NULL, eliminado_por = NULL WHERE id = $1 AND eliminado IS NOT NULL AND eliminado_lote IS NULL', [id])
+      await cli.query('COMMIT')
+      return r.rowCount > 0
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
   if (db) return (await db.query('UPDATE app_evidencias SET eliminado = NULL, eliminado_por = NULL WHERE id = $1 AND eliminado IS NOT NULL AND eliminado_lote IS NULL', [id])).rowCount > 0
   const d = leer()
   const e = (d.evidencias ?? []).find((x) => x.id === id && x.eliminado && !x.eliminado_lote)
   if (!e) return false
+  if (max && (d.evidencias ?? []).filter((x) => x.acta_id === e.acta_id && !x.eliminado).length >= max) return 'llena'
   Object.assign(e, { eliminado: null, eliminado_por: null })
   escribir(d)
   return true
@@ -965,8 +1214,35 @@ const evidencia = (r) =>
     creado: new Date(r.creado).toISOString(),
   }
 
-export async function crearEvidencia(e) {
+/**
+ * NOVEDAD:seguridad-ronda-1 — con `max`, el tope de fotos por acta es ATÓMICO: en Postgres se bloquea la fila del acta dentro de una transacción, se cuentan las fotos vivas y se inserta
+ * solo si caben (dos cargas a la vez no pasan del tope); con archivo todo ocurre en una sola escritura. Devuelve null si el acta ya está llena. Nunca borra nada.
+ */
+export async function crearEvidencia(e, { max = null } = {}) {
   const db = await pg()
+  if (db && max) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const acta = (await cli.query('SELECT id FROM app_actas WHERE id = $1 FOR UPDATE', [e.actaId])).rows[0]
+      const n = acta ? Number((await cli.query('SELECT count(*)::int AS n FROM app_evidencias WHERE acta_id = $1 AND eliminado IS NULL', [e.actaId])).rows[0].n) : max
+      if (!acta || n >= max) {
+        await cli.query('ROLLBACK')
+        return null
+      }
+      const { rows } = await cli.query(
+        'INSERT INTO app_evidencias (acta_id, user_id, lat, lng, precision, municipio, tomada, mime, datos) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, acta_id, user_id, lat, lng, precision, municipio, tomada, creado',
+        [e.actaId, e.userId, e.lat, e.lng, e.precision, e.municipio, e.tomada, e.mime, e.datos],
+      )
+      await cli.query('COMMIT')
+      return evidencia(rows[0])
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
   if (db) {
     const { rows } = await db.query(
       'INSERT INTO app_evidencias (acta_id, user_id, lat, lng, precision, municipio, tomada, mime, datos) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, acta_id, user_id, lat, lng, precision, municipio, tomada, creado',
@@ -975,6 +1251,7 @@ export async function crearEvidencia(e) {
     return evidencia(rows[0])
   }
   const d = leer()
+  if (max && (d.evidencias ?? []).filter((x) => x.acta_id === e.actaId && !x.eliminado).length >= max) return null
   d.seq.evidencias = (d.seq.evidencias ?? 0) + 1
   const r = { id: d.seq.evidencias, acta_id: e.actaId, user_id: e.userId, lat: e.lat, lng: e.lng, precision: e.precision, municipio: e.municipio, tomada: e.tomada, mime: e.mime, datos: e.datos.toString('base64'), creado: new Date().toISOString() }
   d.evidencias = [...(d.evidencias ?? []), r]
@@ -1169,7 +1446,8 @@ const actaInicio = (r) =>
     cargadoPor: r.cargado_por,
     creado: new Date(r.creado).toISOString(),
   }
-const pagoContrato = (r) => ({ id: r.id, contratoId: r.contrato_id, item: r.item, fecha: r.fecha || '', desde: r.desde || '', hasta: r.hasta || '', valor: Number(r.valor), descripcion: r.descripcion || '', origen: r.origen || 'acta', reparto: Array.isArray(r.reparto) ? r.reparto : [] })
+// NOVEDAD:contratos-pagos-marcados: pagadoEn / pagadoPor / fechaPagoReal solo existen si el pago está marcado (sin marcar, el pago es idéntico al de siempre)
+const pagoContrato = (r) => ({ id: r.id, contratoId: r.contrato_id, item: r.item, fecha: r.fecha || '', desde: r.desde || '', hasta: r.hasta || '', valor: Number(r.valor), descripcion: r.descripcion || '', origen: r.origen || 'acta', reparto: Array.isArray(r.reparto) ? r.reparto : [], ...(r.pagado_en ? { pagadoEn: new Date(r.pagado_en).toISOString(), pagadoPor: r.pagado_por ?? null, fechaPagoReal: r.fecha_pago_real || '' } : {}) })
 const supervisorContrato = (r) => ({ id: r.id, contratoId: r.contrato_id, nombre: r.nombre, identificacion: r.identificacion || '', desde: r.desde || '', hasta: r.hasta ?? null, actual: r.actual === true })
 
 export async function actaDeContrato(contratoId) {
@@ -1181,6 +1459,73 @@ export async function pagosDeContrato(contratoId) {
   const rows = db ? (await db.query(`SELECT * FROM app_contrato_pagos WHERE contrato_id = $1 AND ${V()} ORDER BY item, id`, [contratoId])).rows : (leer().contrato_pagos ?? []).filter((p) => p.contrato_id === contratoId && vivo(p)).sort((a, b) => a.item - b.item || a.id - b.id)
   return rows.map(pagoContrato)
 }
+/**
+ * NOVEDAD:contratos-pagos-marcados — marca (pagado = true) o quita la marca (pagado = false) del pago `item` del cronograma TAL COMO SE LEE. El pago se RECONSTRUYE aquí, con el contrato ya bloqueado (la misma
+ * lectura que ve la persona: unirPagosAdiciones con saldos), y se compara su referencia (`ref`: huella de sus filas, periodo, valor y reparto) con la que la persona vio al confirmar: si cambió (otra adición
+ * o corrección en el medio) no se marca nada y devuelve 'cambio'. Antes de marcar, `revisar({ pagos, adiciones, pago, pagado })` (de la ruta) valida los topes de los RP afectados y puede devolver { motivo }.
+ * Un pago que se lee unido (el mes donde cambia el RP) son varias filas guardadas: se marcan todas. Solo escribe pagado_en / pagado_por / fecha_pago_real: nunca el valor, el reparto ni nada de lo demás.
+ * Idempotente: lo que ya está en ese estado no se toca. En Postgres el contrato se bloquea (FOR UPDATE) y todo queda o no queda; el archivo es síncrono.
+ * → { estado: 'cambiado' | 'sin-cambio' | 'sin-pago' | 'sin-contrato' | 'cambio' | 'tope', cambiados: n, motivo? }
+ */
+export async function marcarPagosDeContrato({ contratoId, item, ref, pagado, fechaPago = '', userId, rpActa = '', revisar }) {
+  const decidir = (filasPagos, filasAdics) => {
+    const pagos = filasPagos.map(pagoContrato)
+    const lista = unirPagosAdiciones(pagos, { rpActa, saldos: true })
+    const pago = lista.find((x) => x.item === item)
+    if (!pago || !pago.ids?.length) return { estado: 'sin-pago', cambiados: 0 }
+    if (referenciaDePago(pago) !== ref) return { estado: 'cambio', cambiados: 0 }
+    const v = revisar?.({ pagos: lista, adiciones: filasAdics.map(adicionContrato), pago, pagado })
+    if (v?.motivo) return { estado: 'tope', cambiados: 0, motivo: v.motivo }
+    return { estado: 'ok', ids: pago.ids }
+  }
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const c = (await cli.query(`SELECT id FROM app_contratos WHERE id = $1 AND ${V()} FOR UPDATE`, [contratoId])).rows[0]
+      if (!c) {
+        await cli.query('ROLLBACK')
+        return { estado: 'sin-contrato', cambiados: 0 }
+      }
+      const filasPagos = (await cli.query(`SELECT * FROM app_contrato_pagos WHERE contrato_id = $1 AND ${V()} ORDER BY item, id`, [contratoId])).rows
+      const filasAdics = (await cli.query('SELECT * FROM app_contrato_adiciones WHERE contrato_id = $1 ORDER BY numero_adicion', [contratoId])).rows
+      const d = decidir(filasPagos, filasAdics)
+      if (d.estado !== 'ok') {
+        await cli.query('ROLLBACK')
+        return d
+      }
+      const filas = filasPagos.filter((f) => d.ids.includes(f.id))
+      const cambia = filas.filter((f) => Boolean(f.pagado_en) !== pagado).map((f) => f.id)
+      if (cambia.length) {
+        if (pagado) await cli.query('UPDATE app_contrato_pagos SET pagado_en = now(), pagado_por = $2, fecha_pago_real = $3 WHERE id = ANY($1::int[])', [cambia, userId, fechaPago || null])
+        else await cli.query('UPDATE app_contrato_pagos SET pagado_en = NULL, pagado_por = NULL, fecha_pago_real = NULL WHERE id = ANY($1::int[])', [cambia])
+      }
+      await cli.query('COMMIT')
+      return { estado: cambia.length ? 'cambiado' : 'sin-cambio', cambiados: cambia.length }
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  const c = (d.contratos ?? []).find((x) => x.id === contratoId && vivo(x))
+  if (!c) return { estado: 'sin-contrato', cambiados: 0 }
+  const filasPagos = (d.contrato_pagos ?? []).filter((p) => p.contrato_id === contratoId && vivo(p)).sort((x, y) => x.item - y.item || x.id - y.id)
+  const filasAdics = (d.contrato_adiciones ?? []).filter((x) => x.contrato_id === contratoId).sort((x, y) => x.numero_adicion - y.numero_adicion)
+  const dec = decidir(filasPagos, filasAdics)
+  if (dec.estado !== 'ok') return dec
+  const cambia = filasPagos.filter((f) => dec.ids.includes(f.id) && Boolean(f.pagado_en) !== pagado)
+  for (const f of cambia) {
+    if (pagado) Object.assign(f, { pagado_en: new Date().toISOString(), pagado_por: userId, fecha_pago_real: fechaPago || null })
+    else Object.assign(f, { pagado_en: null, pagado_por: null, fecha_pago_real: null })
+  }
+  if (cambia.length) escribir(d)
+  return { estado: cambia.length ? 'cambiado' : 'sin-cambio', cambiados: cambia.length }
+}
+
 export async function supervisoresDeContrato(contratoId) {
   const db = await pg()
   const rows = db ? (await db.query(`SELECT * FROM app_supervisores WHERE contrato_id = $1 AND ${V()} ORDER BY actual DESC, id`, [contratoId])).rows : (leer().supervisores ?? []).filter((s) => s.contrato_id === contratoId && vivo(s)).sort((a, b) => Number(b.actual) - Number(a.actual) || a.id - b.id)
@@ -1291,13 +1636,14 @@ export async function adicionesDeContrato(contratoId) {
 const normNombre = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
 /** Lo que se decide con la cuenta al llegar una adición: 'reactivar' | 'preguntar' | null. */
-function decidirCuenta(u, finCuenta, hoy) {
+function decidirCuenta(u, finCuenta, hoy, ronda = false) {
+  if (ronda && u && borradaCruda(u)) return null // NOVEDAD:seguridad-ronda-1: a una cuenta con los datos borrados una adición nunca la reactiva
   if (!u || u.acceso !== 'activa' || u.activo !== false || !finCuenta || !hoy || finCuenta < hoy) return null
   return u.desactivada_por_vencimiento ? 'reactivar' : 'preguntar'
 }
 
 // el RP del tramo anterior y el día lógico del fin SIEMPRE se sacan de las adiciones previas leídas DENTRO de la transacción (con el contrato bloqueado): determinista aunque lleguen dos a la vez
-function planAdicion({ finActual, finOriginal, previas, rpActa, a, mensualidad }) {
+function planAdicion({ finActual, finOriginal, previas, rpActa, a, mensualidad, reglas = null, pagos = [] }) {
   const numeros = previas.map((x) => x.numero_adicion)
   const ultima = [...previas].sort((x, y) => x.numero_adicion - y.numero_adicion).at(-1)
   const rp1 = String(ultima ? (ultima.rp2?.numero ?? '') : (rpActa ?? ''))
@@ -1308,6 +1654,14 @@ function planAdicion({ finActual, finOriginal, previas, rpActa, a, mensualidad }
   if (n < max) return { estado: 'conflicto', motivo: `El contrato ya tiene cargada la adición ${max}: carga las adiciones en orden.` }
   const calc = calcularAdicion({ finOriginal: finActual, meses: a.plazoMeses, dias: a.plazoDias, valorAdicion: a.valorAdicion, mensualidad, rp1, rp2: a.rp2?.numero ?? '', numeroAdicion: n, diaFin })
   if (!calc.ok || calc.suma !== a.valorAdicion) return { estado: 'conflicto', motivo: 'Los pagos nuevos no suman el valor de la adición: corrige el plazo o el valor.' }
+  // NOVEDAD:contratos-cronograma-saldos — reglas que se revisan AQUÍ, con el contrato bloqueado: la adición exige su RP 2 con número y valor, y un pago no puede tener dos adiciones
+  if (reglas?.rp2Exigido && (!a.rp2?.numero || !(Number(a.rp2?.valor) > 0))) return { estado: 'conflicto', motivo: 'Escribe el número y el valor del RP 2: cada adición lleva su RP 2 con número y valor.' }
+  if (reglas?.unaPorPago) {
+    const ultimo = unirPagosAdiciones(pagos, { rpActa, saldos: true }).at(-1) ?? null
+    const unido = calcularAdicionUnida({ finOriginal: finActual, meses: a.plazoMeses, dias: a.plazoDias, valorAdicion: a.valorAdicion, mensualidad, rp1, rp2: a.rp2?.numero ?? '', numeroAdicion: n, diaFin }, ultimo)
+    const mezcla = pagoMezclaDosAdiciones(ultimo, unido.filas)
+    if (mezcla) return { estado: 'conflicto', motivo: MENSAJE_DOS_ADICIONES(mezcla.item) }
+  }
   return { calc }
 }
 
@@ -1316,7 +1670,8 @@ function planAdicion({ finActual, finOriginal, previas, rpActa, a, mensualidad }
  * Idempotente: la misma adición (mismo número) del mismo contrato devuelve { estado: 'ya-existia' } sin tocar nada. Los envíos a la vez del mismo contrato se serializan
  * (FOR UPDATE en Postgres) y UNIQUE (contrato_id, numero_adicion) cubre cualquier carrera. → { estado: 'creado' | 'ya-existia' | 'sin-contrato' | 'sin-acta' | 'conflicto', ... }
  */
-export async function guardarAdicionDeContrato({ contratoId, adicion: a, mensualidad = null, rpActa = '', cargadoPor, hoy = '' }) {
+export async function guardarAdicionDeContrato({ contratoId, adicion: a, mensualidad = null, rpActa = '', cargadoPor, hoy = '', ronda = false, reglas = null }) {
+  // reglas (NOVEDAD:contratos-cronograma-saldos, solo con ella): { rp2Exigido, unaPorPago, revisar({ contrato, pagos, adiciones, calc }) → { error } | { datos } } — todo se revisa con el contrato bloqueado
   const datos = { ...a }
   const filaAdicion = (calc, finAnterior) => ({ numero_adicion: Number(a.numeroAdicion), datos, plazo_meses: a.plazoMeses, plazo_dias: a.plazoDias, valor: a.valorAdicion, fin_anterior: finAnterior, fin_nuevo: calc.finNuevo, rp2: { numero: a.rp2?.numero ?? '', valor: a.rp2?.valor ?? a.valorAdicion }, cdp: a.cdp ?? {} })
   const db = await pg()
@@ -1335,11 +1690,18 @@ export async function guardarAdicionDeContrato({ contratoId, adicion: a, mensual
         await cli.query('ROLLBACK')
         return { estado: 'ya-existia', adicion: adicionContrato(ya) }
       }
-      const plan = planAdicion({ finActual: c.fecha_fin, finOriginal: c.fecha_fin_original, previas, rpActa, a, mensualidad })
+      const pagosRows = reglas ? (await cli.query(`SELECT * FROM app_contrato_pagos WHERE contrato_id = $1 AND ${V()} ORDER BY item, id`, [contratoId])).rows : []
+      const plan = planAdicion({ finActual: c.fecha_fin, finOriginal: c.fecha_fin_original, previas, rpActa, a, mensualidad, reglas, pagos: pagosRows.map(pagoContrato) })
       if (!plan.calc) {
         await cli.query('ROLLBACK')
         return plan
       }
+      const rev = reglas?.revisar?.({ contrato: contrato(c), pagos: pagosRows.map(pagoContrato), adiciones: previas.map(adicionContrato), calc: plan.calc })
+      if (rev?.error) {
+        await cli.query('ROLLBACK')
+        return { estado: 'conflicto', motivo: rev.error }
+      }
+      if (rev?.datos) Object.assign(datos, rev.datos)
       const f = filaAdicion(plan.calc, c.fecha_fin)
       const ins = (await cli.query('INSERT INTO app_contrato_adiciones (contrato_id, numero_adicion, datos, plazo_meses, plazo_dias, valor, fin_anterior, fin_nuevo, rp2, cdp, cargado_por) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *', [contratoId, f.numero_adicion, JSON.stringify(f.datos), f.plazo_meses, f.plazo_dias, f.valor, f.fin_anterior, f.fin_nuevo, JSON.stringify(f.rp2), JSON.stringify(f.cdp), cargadoPor])).rows[0]
       const con = (await cli.query('UPDATE app_contratos SET fecha_fin = $2, fecha_fin_original = COALESCE(fecha_fin_original, $3), valor_adiciones = valor_adiciones + $4, actualizado = now() WHERE id = $1 RETURNING *', [contratoId, plan.calc.finNuevo, c.fecha_fin, a.valorAdicion])).rows[0]
@@ -1354,8 +1716,8 @@ export async function guardarAdicionDeContrato({ contratoId, adicion: a, mensual
       }
       const u = (await cli.query('SELECT * FROM app_users WHERE id = $1', [c.user_id])).rows[0]
       const finCuenta = (await cli.query(`SELECT max(fecha_fin) AS f FROM app_contratos WHERE user_id = $1 AND ${V()}`, [c.user_id])).rows[0]?.f
-      const que = decidirCuenta(u, finCuenta, hoy)
-      if (que === 'reactivar') await cli.query('UPDATE app_users SET activo = true, desactivada_por_vencimiento = NULL, actualizado = now() WHERE id = $1', [u.id])
+      const que = decidirCuenta(u, finCuenta, hoy, ronda)
+      if (que === 'reactivar') await cli.query(`UPDATE app_users SET activo = true, desactivada_por_vencimiento = NULL, actualizado = now() WHERE id = $1${ronda ? " AND COALESCE(borrado->>'hecho', '') = '' AND COALESCE(acceso, '') <> 'borrada'" : ''}`, [u.id])
       await cli.query('COMMIT')
       return { estado: 'creado', adicion: adicionContrato(ins), contrato: contrato(con), calculo: plan.calc, reactivada: que === 'reactivar', preguntarActivar: que === 'preguntar' }
     } catch (err) {
@@ -1377,8 +1739,12 @@ export async function guardarAdicionDeContrato({ contratoId, adicion: a, mensual
   const previas = d.contrato_adiciones.filter((x) => x.contrato_id === contratoId)
   const ya = previas.find((x) => x.numero_adicion === Number(a.numeroAdicion))
   if (ya) return { estado: 'ya-existia', adicion: adicionContrato(ya) }
-  const plan = planAdicion({ finActual: c.fecha_fin, finOriginal: c.fecha_fin_original, previas, rpActa, a, mensualidad })
+  const pagosRows = reglas ? (d.contrato_pagos ?? []).filter((p) => p.contrato_id === contratoId && vivo(p)).sort((x, y) => x.item - y.item || x.id - y.id) : []
+  const plan = planAdicion({ finActual: c.fecha_fin, finOriginal: c.fecha_fin_original, previas, rpActa, a, mensualidad, reglas, pagos: pagosRows.map(pagoContrato) })
   if (!plan.calc) return plan
+  const rev = reglas?.revisar?.({ contrato: contrato(c), pagos: pagosRows.map(pagoContrato), adiciones: previas.map(adicionContrato), calc: plan.calc })
+  if (rev?.error) return { estado: 'conflicto', motivo: rev.error }
+  if (rev?.datos) Object.assign(datos, rev.datos)
   const f = filaAdicion(plan.calc, c.fecha_fin)
   const ahora = new Date().toISOString()
   d.seq.adiciones = (d.seq.adiciones ?? 0) + 1
@@ -1401,7 +1767,7 @@ export async function guardarAdicionDeContrato({ contratoId, adicion: a, mensual
   }
   const u = d.users.find((x) => x.id === c.user_id)
   const finCuenta = (d.contratos ?? []).filter((x) => x.user_id === c.user_id && vivo(x)).map((x) => x.fecha_fin).filter(Boolean).sort().at(-1)
-  const que = decidirCuenta(u ? { ...u, activo: u.activo !== false } : null, finCuenta, hoy)
+  const que = decidirCuenta(u ? { ...u, activo: u.activo !== false } : null, finCuenta, hoy, ronda)
   if (que === 'reactivar') Object.assign(u, { activo: true, desactivada_por_vencimiento: null })
   escribir(d)
   return { estado: 'creado', adicion: adicionContrato(fila), contrato: contrato(c), calculo: plan.calc, reactivada: que === 'reactivar', preguntarActivar: que === 'preguntar' }
@@ -1412,14 +1778,18 @@ export async function guardarAdicionDeContrato({ contratoId, adicion: a, mensual
  * inactiva y activada alguna vez ('activa') y la fecha de fin de su contrato debe ser de hoy en adelante. Idempotente: si ya está activa devuelve 'ya-activa'.
  * → { estado: 'activada' | 'ya-activa' | 'sin-contrato' | 'no-aplica' | 'fin-pasado', fin }
  */
-export async function activarCuentaDeContrato({ contratoId, hoy }) {
+export async function activarCuentaDeContrato({ contratoId, hoy, ronda = false }) {
   const c = await contratoPorId(contratoId)
   if (!c) return { estado: 'sin-contrato' }
   const u = await usuarioPorId(c.userId)
-  if (!u || u.acceso !== 'activa') return { estado: 'no-aplica' }
+  if (!u || u.acceso !== 'activa' || (ronda && borradaCruda(u))) return { estado: 'no-aplica' } // NOVEDAD:seguridad-ronda-1: una cuenta con los datos borrados no se activa desde aquí
   const { fin } = await vigenciaDeCuenta(u.id)
   if (u.activo) return { estado: 'ya-activa', fin }
   if (!fin || !hoy || fin < hoy) return { estado: 'fin-pasado', fin }
+  if (ronda) {
+    if (!(await actualizarUsuario(u.id, { activo: true, desactivada_por_vencimiento: null }, { sinBorradas: true }))) return { estado: 'no-aplica' }
+    return { estado: 'activada', fin }
+  }
   await actualizarUsuario(u.id, { activo: true, desactivada_por_vencimiento: null })
   return { estado: 'activada', fin }
 }
@@ -1450,6 +1820,22 @@ export async function vigenciaDeCuenta(userId) {
   return { inicio: cs.map((c) => c.fecha_inicio).filter(Boolean).sort()[0] ?? null, fin: cs.map((c) => c.fecha_fin).filter(Boolean).sort().at(-1) ?? null }
 }
 
+/** NOVEDAD:seguridad-ronda-1 — al borrar los datos de una persona, sus enlaces de primer ingreso todavía vigentes dejan de servir (pasan a «reemplazado»). Devuelve cuántos. */
+export async function revocarActivacionesDeUsuario(userId) {
+  const db = await pg()
+  if (db) {
+    await db.query('UPDATE app_users SET activacion_rev = activacion_rev + 1 WHERE id = $1', [userId])
+    return (await db.query("UPDATE app_activaciones SET estado = 'reemplazado' WHERE user_id = $1 AND estado = 'vigente'", [userId])).rowCount
+  }
+  const d = leer()
+  const vigentes = (d.activaciones ?? []).filter((a) => a.user_id === userId && a.estado === 'vigente')
+  for (const a of vigentes) a.estado = 'reemplazado'
+  const dueno = d.users.find((x) => x.id === userId)
+  if (dueno) dueno.activacion_rev = (dueno.activacion_rev ?? 0) + 1
+  if (vigentes.length || dueno) escribir(d)
+  return vigentes.length
+}
+
 /** El último enlace mandado a esa persona (el más reciente), sea cual sea su estado. */
 export async function ultimaActivacionDeUsuario(userId) {
   const db = await pg()
@@ -1465,12 +1851,20 @@ export async function consultarActivacion(tokenHash) {
   return { activacion: a, usuario: await usuarioPorId(a.userId) }
 }
 
+const cambioObservado = (o, c, u) =>
+  Boolean(o) &&
+  // el correo de la ficha se compara SIEMPRE (con o sin soloFicha); soloFicha solo decide si luego se escribe; y la revisión de enlaces dice si hubo una revocación desde que se empezó
+  ((o.correo !== undefined && String(c.ficha?.correo ?? '').trim().toLowerCase() !== String(o.correo ?? '').trim().toLowerCase()) || (o.hash !== undefined && (u.hash !== o.hash || (u.activo !== false) !== (o.activo !== false))) || (o.rev !== undefined && (u.activacion_rev ?? 0) !== o.rev))
+
 /**
  * Guarda un enlace nuevo para el contrato (todo junto: o queda todo o nada): los enlaces vigentes de esa persona pasan a «reemplazado», la cuenta pasa a
  * 'invitada' y el correo queda en la ficha del contrato. Solo si la cuenta está 'completa' (tiene contrato y acta) o 'invitada' (reenvío).
- * → { estado: 'creado', activacion, usuario } | { estado: 'sin-contrato' } | { estado: 'no-aplica', acceso }
+ * NOVEDAD:seguridad-ronda-1 — `observado` ({ soloFicha, correo, hash, activo }, opcional) es lo que el envío VIO al empezar: bajo el bloqueo del contrato y de la persona se compara con lo vigente; si el correo de la
+ * ficha, la clave o el «activo» de la cuenta cambiaron mientras tanto → { estado: 'cambio' } y no se escribe nada (con soloFicha, además, nunca se reescribe el correo de la ficha).
+ * Queda sin cubrir (documentado): un cambio que vuelve al valor anterior entre lectura y escritura (A→B→A) no se distingue.
+ * → { estado: 'creado', activacion, usuario } | { estado: 'sin-contrato' } | { estado: 'no-aplica', acceso } | { estado: 'cambio' }
  */
-export async function crearActivacion({ contratoId, tokenHash, correo, vence, creadoPor }) {
+export async function crearActivacion({ contratoId, tokenHash, correo, vence, creadoPor, observado = null }) {
   const db = await pg()
   if (db) {
     const cli = await db.connect()
@@ -1486,10 +1880,14 @@ export async function crearActivacion({ contratoId, tokenHash, correo, vence, cr
         await cli.query('ROLLBACK')
         return { estado: 'no-aplica', acceso: u?.acceso ?? null }
       }
+      if (cambioObservado(observado, c, u)) {
+        await cli.query('ROLLBACK')
+        return { estado: 'cambio' }
+      }
       await cli.query("UPDATE app_activaciones SET estado = 'reemplazado' WHERE user_id = $1 AND estado = 'vigente'", [u.id])
       const ins = (await cli.query('INSERT INTO app_activaciones (user_id, contrato_id, token_hash, correo, vence, creado_por) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *', [u.id, contratoId, tokenHash, correo, new Date(vence).toISOString(), creadoPor])).rows[0]
       const nuevo = (await cli.query("UPDATE app_users SET acceso = 'invitada', actualizado = now() WHERE id = $1 RETURNING *", [u.id])).rows[0]
-      await cli.query('UPDATE app_contratos SET ficha = $2, actualizado = now() WHERE id = $1', [contratoId, JSON.stringify({ ...(c.ficha && typeof c.ficha === 'object' ? c.ficha : {}), correo })])
+      if (!observado?.soloFicha) await cli.query('UPDATE app_contratos SET ficha = $2, actualizado = now() WHERE id = $1', [contratoId, JSON.stringify({ ...(c.ficha && typeof c.ficha === 'object' ? c.ficha : {}), correo })])
       await cli.query('COMMIT')
       return { estado: 'creado', activacion: activacion(ins), usuario: fila(nuevo) }
     } catch (err) {
@@ -1504,6 +1902,7 @@ export async function crearActivacion({ contratoId, tokenHash, correo, vence, cr
   if (!c) return { estado: 'sin-contrato' }
   const u = d.users.find((x) => x.id === c.user_id && vivo(x))
   if (!u || !['completa', 'invitada'].includes(u.acceso)) return { estado: 'no-aplica', acceso: u?.acceso ?? null }
+  if (cambioObservado(observado, c, u)) return { estado: 'cambio' }
   d.activaciones = d.activaciones ?? []
   for (const a of d.activaciones) if (a.user_id === u.id && a.estado === 'vigente') a.estado = 'reemplazado'
   d.seq.activaciones = (d.seq.activaciones ?? 0) + 1
@@ -1511,8 +1910,10 @@ export async function crearActivacion({ contratoId, tokenHash, correo, vence, cr
   const a = { id: d.seq.activaciones, user_id: u.id, contrato_id: contratoId, token_hash: tokenHash, correo, estado: 'vigente', vence: new Date(vence).toISOString(), creado_por: creadoPor ?? null, creado: ahora, usado: null }
   d.activaciones.push(a)
   u.acceso = 'invitada'
-  c.ficha = { ...(c.ficha ?? {}), correo }
-  c.actualizado = ahora
+  if (!observado?.soloFicha) {
+    c.ficha = { ...(c.ficha ?? {}), correo }
+    c.actualizado = ahora
+  }
   escribir(d)
   return { estado: 'creado', activacion: activacion(a), usuario: fila(u) }
 }
@@ -1523,7 +1924,9 @@ export async function crearActivacion({ contratoId, tokenHash, correo, vence, cr
  * después del fin NO se gasta el enlace y no se cambia nada. `identidad`/`identidadInfo` (opcionales) se aplican a la persona en el mismo paso.
  * → { estado: 'ok', usuario } | { estado: 'invalido' } | { estado: 'antes', inicio } | { estado: 'despues', fin }
  */
-export async function activarCuenta({ tokenHash, hash, correo, hoy, identidad, identidadInfo }) {
+export async function activarCuenta({ tokenHash, hash, correo, hoy, identidad, identidadInfo, rechazarBorrados = false }) {
+  // NOVEDAD:seguridad-ronda-1 — con `rechazarBorrados`, una persona a la que ya se le borraron los datos personales nunca se activa (ni por la rama de Postgres ni por la del archivo)
+  const borrada = (u) => rechazarBorrados && Boolean(u?.borrado && typeof u.borrado === 'object' && u.borrado.hecho)
   const fuera = (v) => (v.inicio && hoy < v.inicio ? { estado: 'antes', inicio: v.inicio } : v.fin && hoy > v.fin ? { estado: 'despues', fin: v.fin } : null)
   const db = await pg()
   if (db) {
@@ -1537,7 +1940,7 @@ export async function activarCuenta({ tokenHash, hash, correo, hoy, identidad, i
       }
       const u = (await cli.query(`SELECT * FROM app_users WHERE id = $1 AND ${V()} FOR UPDATE`, [previa.user_id])).rows[0]
       const a = (await cli.query('SELECT * FROM app_activaciones WHERE token_hash = $1 FOR UPDATE', [tokenHash])).rows[0]
-      if (!u || !a || a.estado !== 'vigente' || new Date(a.vence).getTime() <= Date.now() || u.acceso !== 'invitada') {
+      if (!u || !a || a.estado !== 'vigente' || new Date(a.vence).getTime() <= Date.now() || u.acceso !== 'invitada' || borrada(u)) {
         await cli.query('ROLLBACK')
         return { estado: 'invalido' }
       }
@@ -1571,7 +1974,7 @@ export async function activarCuenta({ tokenHash, hash, correo, hoy, identidad, i
   const d = leer()
   const a = (d.activaciones ?? []).find((x) => x.token_hash === tokenHash && vivo(x))
   const u = a && d.users.find((x) => x.id === a.user_id && vivo(x))
-  if (!a || !u || a.estado !== 'vigente' || new Date(a.vence).getTime() <= Date.now() || u.acceso !== 'invitada') return { estado: 'invalido' }
+  if (!a || !u || a.estado !== 'vigente' || new Date(a.vence).getTime() <= Date.now() || u.acceso !== 'invitada' || borrada(u)) return { estado: 'invalido' }
   const cs = (d.contratos ?? []).filter((c) => c.user_id === u.id && vivo(c))
   const no = fuera({ inicio: cs.map((c) => c.fecha_inicio).filter(Boolean).sort()[0] ?? null, fin: cs.map((c) => c.fecha_fin).filter(Boolean).sort().at(-1) ?? null })
   if (no) return no

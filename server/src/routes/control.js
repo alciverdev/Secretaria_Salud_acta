@@ -3,6 +3,7 @@ import { catalog, mergeFlags, offState } from '../devFlags.js'
 import { aplicarBase, aplicarNovedades, aplicarPermisos, estadoNovedades } from '../novedades.js'
 import { applyLimits, applyService, limitsState, pauseOf, statusOf } from '../service.js'
 import { hasDevKey, rateLimit } from '../security.js'
+import { rondaAprobada } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 import { readContent, readState, writeContent } from '../store.js'
 import { cifrarTexto } from '../archivos.js'
 import { configCorreo, enviarCorreo } from '../correo.js'
@@ -11,8 +12,18 @@ import { HttpError } from '../security.js'
 // Control del desarrollador: lo usa el Centro de control de proyectos para encender o apagar módulos y opciones de ESTA app, aprobar
 // novedades, pausar el servicio y poner topes. Solo responde con la clave del desarrollador (DEV_KEY); nada queda en lo que ve el usuario.
 const router = Router()
+const cupoPorIp = rateLimit({ name: 'devkey', max: 60, windowSec: 900 })
 router.use(
-  rateLimit({ name: 'devkey', max: 60, windowSec: 900 }),
+  // NOVEDAD:seguridad-ronda-1 — la clave se evalúa PRIMERO: el cupo de 60 por IP es solo para quien no trae una clave válida (las peticiones con la clave buena pasan sin tocar el contador,
+  // así quien adivina la clave no puede dejar sin servicio al desarrollador desde la misma IP). Sin la novedad (y sin clave válida) el contador corre antes, como hoy.
+  async (req, res, next) => {
+    try {
+      if (hasDevKey(req) && (await rondaAprobada())) return next() // solo con la novedad APROBADA: desaprobada, la clave válida pasa por el contador como en HEAD
+      cupoPorIp(req, res, next)
+    } catch (err) {
+      next(err)
+    }
+  },
   (req, res, next) => (hasDevKey(req) ? next() : res.status(403).json({ error: 'Solo el desarrollador del sistema puede ver o cambiar esto.', code: 'DEV_ONLY' })),
 )
 

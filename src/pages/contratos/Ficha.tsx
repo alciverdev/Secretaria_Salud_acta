@@ -3,13 +3,19 @@ import { api, ApiError } from '../../lib/api.ts'
 import { CUENTA, pesos } from '../../lib/contratos/formato.ts'
 import BotonEliminar from '../../components/Eliminar.tsx' // NOVEDAD:eliminar-logico
 import { navegar } from '../../lib/ruta.ts'
+import type { SaldosContrato } from '../../../shared/contratos/index.js'
 
 // NOVEDAD:contratos-carga — ficha del contrato, solo lectura.
 type Ficha = Record<string, string | number | null | string[]>
 // NOVEDAD:contratos-actas-inicio — con la novedad la respuesta trae además fechas, supervisor, cronograma y garantías; sin ella la ficha queda idéntica
-interface Pago { item: number; fecha: string; descripcion: string; desde: string; hasta: string; valor: number | null; origen?: string; reparto?: { rp: string; valor: number | null; dias: number; adicion?: boolean }[] }
+interface Pago { item: number; fecha: string; descripcion: string; desde: string; hasta: string; valor: number | null; origen?: string; rp?: string; reparto?: { rp: string; valor: number | null; dias: number; adicion?: boolean }[]; unido?: boolean; pagado?: boolean; pagadoEn?: string | null; fechaPagoReal?: string; pagadoPor?: string | null; pagadoParcial?: boolean; ref?: string; ventana?: VentanaPago } // NOVEDAD:contratos-cronograma-saldos: unido · NOVEDAD:contratos-pagos-marcados: pagado, pagadoEn, fechaPagoReal, pagadoPor, pagadoParcial
+// NOVEDAD:contratos-pagos-marcados: `ref` (huella del pago que se ve; el servidor la compara antes de marcar) y `ventana` (días 1 a 10 del mes siguiente; `puede` incluye al administrador general)
+interface VentanaPago { abierta: boolean; puede: boolean; mensaje: string; fechaSugerida: string }
+// NOVEDAD:contratos-cronograma-saldos — el valor del CONTRATO antes y después de cada adición (el valor de cada RP va aparte) y con qué CDP se respalda su RP
+interface ValorContratoFicha { inicial: number; adicionesPrevias: number; antes: number; adicion: number | null; despues: number | null }
+interface RepartoCdpFicha { numero: string; parte: number | null; nuevo: boolean; fecha?: string }
 // NOVEDAD:contratos-adiciones — con la novedad la ficha trae las adiciones, el fin original y, si la cuenta quedó inactiva a mano con el contrato vigente, la opción de activarla
-interface AdicionFicha { numeroAdicion: number; plazoMeses: number; plazoDias: number; valor: number | null; finAnterior: string; finNuevo: string; rp2: { numero?: string; valor?: number | null }; cdp: { numero?: string }; fechaSuscripcion: string }
+interface AdicionFicha { numeroAdicion: number; plazoMeses: number; plazoDias: number; valor: number | null; finAnterior: string; finNuevo: string; rp2: { numero?: string; valor?: number | null }; cdp: { numero?: string }; fechaSuscripcion: string; valorContrato?: ValorContratoFicha | null; repartoCdp?: RepartoCdpFicha[] }
 interface ActivarCuentaInfo { puede: boolean; nuevoFin: string; desactivadaPor: 'vencimiento' | 'persona' }
 interface Garantia { aseguradora: string; numeroPoliza: string; amparo: string; valorAsegurado: number | null; vigenciaDesde: string; vigenciaHasta: string }
 // NOVEDAD:contratos-ficha-unica — con la novedad la respuesta trae `vigente`: cada dato del contrato y del acta una sola vez, con su origen (el acta manda) y las diferencias; sin ella la ficha queda idéntica
@@ -17,7 +23,7 @@ interface Dato { valor: string | number; origen: 'acta' | 'contrato' | 'adicion'
 // NOVEDAD:contratos-elegir-dato — con la novedad cada diferencia trae `eleccion` (null = automático: vale el del acta) y `puedeElegir` dice si esta persona puede elegir
 interface Diferencia { campo: string; etiqueta: string; contrato: string | number; acta: string | number; eleccion?: 'contrato' | 'acta' | null; elegible?: boolean }
 interface Vigente { origen: 'acta' | 'contrato'; campos: Record<string, Dato>; diferencias: Diferencia[]; puedeElegir?: boolean }
-interface Detalle { vigente?: Vigente; id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; activacion?: Activacion; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null; finOriginal?: string }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; garantias?: Garantia[]; adiciones?: AdicionFicha[]; activarCuenta?: ActivarCuentaInfo }
+interface Detalle { vigente?: Vigente; id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; activacion?: Activacion; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null; finOriginal?: string }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; pagoUnico?: boolean; saldosNovedad?: boolean; puedePagos?: boolean; saldos?: SaldosContrato; valorContrato?: ValorContratoFicha | null; garantias?: Garantia[]; adiciones?: AdicionFicha[]; activarCuenta?: ActivarCuentaInfo }
 // NOVEDAD:primer-ingreso-cedula — con la novedad, quien puede mandar el enlace de primer ingreso recibe esto; los demás no
 interface Activacion { puede: boolean; correo: string; enviado: string | null; vence: string | null; estado: string | null }
 const diaHora = (iso: string | null | undefined) => (iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleDateString('es-CO') : '—')
@@ -202,20 +208,102 @@ function ActivarCuenta({ id, cuenta, act, alCambiar }: { id: number; cuenta: str
 }
 
 /** NOVEDAD:contratos-adiciones — la sección «Adiciones»: número, plazo, valor (solo con montos), nuevo fin y RP 2. */
-function SeccionAdiciones({ lista }: { lista: AdicionFicha[] }) {
+function SeccionAdiciones({ lista, total }: { lista: AdicionFicha[]; total?: ValorContratoFicha | null }) {
   const plazoDe = (m: number, d: number) => [m ? `${m} mes${m === 1 ? '' : 'es'}` : '', d ? `${d} día${d === 1 ? '' : 's'}` : ''].filter(Boolean).join(' y ') || '—'
   return (
     <section data-guia="ficha-adiciones" className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
       <h3 className="font-bold">Adiciones</h3>
+      {/* NOVEDAD:contratos-cronograma-saldos: lo que cambia con las adiciones es el valor del contrato (el valor de cada RP va aparte); solo para quien ve montos */}
+      {total ? <p className="break-words text-sm text-slate-800">Valor del contrato: inicial <strong>{pesos(total.inicial)}</strong> + adiciones <strong>{pesos(total.adicionesPrevias)}</strong> = valor actualizado <strong>{pesos(total.antes)}</strong></p> : null}
       <ul className="space-y-2">
         {lista.map((a) => (
           <li key={a.numeroAdicion} className="rounded-xl border border-slate-200 p-3 text-sm">
             <p className="font-semibold">Adición {a.numeroAdicion}{typeof a.valor === 'number' ? ` · ${pesos(a.valor)}` : ''}</p>
+            {a.valorContrato ? <p className="break-words text-slate-800">Valor del contrato: antes <strong>{pesos(a.valorContrato.antes)}</strong> → después <strong>{typeof a.valorContrato.despues === 'number' ? pesos(a.valorContrato.despues) : '—'}</strong></p> : null}
             <p className="text-slate-600">Plazo adicional {plazoDe(a.plazoMeses, a.plazoDias)} · el contrato pasó de terminar el {fecha(a.finAnterior)} a terminar el {fecha(a.finNuevo)}</p>
-            <p className="text-slate-600">RP 2: {a.rp2?.numero || 'sin número'}{typeof a.rp2?.valor === 'number' ? ` · ${pesos(a.rp2.valor)}` : ''}{a.cdp?.numero ? ` · CDP ${a.cdp.numero}` : ''}{a.fechaSuscripcion ? ` · suscrita el ${fecha(a.fechaSuscripcion)}` : ''}</p>
+            <p className="text-slate-600">RP 2: {a.rp2?.numero || 'sin número'}{typeof a.rp2?.valor === 'number' ? ` · ${pesos(a.rp2.valor)} (aparte del valor del contrato)` : ''}{a.cdp?.numero ? ` · CDP ${a.cdp.numero}` : ''}{a.fechaSuscripcion ? ` · suscrita el ${fecha(a.fechaSuscripcion)}` : ''}</p>
+            {a.repartoCdp && a.repartoCdp.length > 1 ? <p className="break-words text-slate-600">El RP 2 se respalda con dos CDP (los pagos salen primero del existente): {a.repartoCdp.map((r) => `CDP ${r.numero}${typeof r.parte === 'number' ? ` ${pesos(r.parte)}` : ''}${r.nuevo ? ' (nuevo)' : ''}`).join(' + ')}</p> : null}
           </li>
         ))}
       </ul>
+    </section>
+  )
+}
+
+/** NOVEDAD:contratos-pagos-marcados — «Marcar como pagado» / «Quitar marca de pagado» de un pago del cronograma (permiso «contratos.pagos»). Marcar el pago ES el registro del pago: va consumiendo el RP y el CDP. La fecha de pago real es opcional. */
+function MarcaPago({ id, p, alCambiar }: { id: number; p: Pago; alCambiar: () => void }) {
+  // la fecha de pago real (opcional) se propone como el día 10 del mes siguiente (o hoy, si todavía no llega); se puede cambiar o borrar
+  const [fechaPago, setFechaPago] = useState(p.ventana?.fechaSugerida ?? '')
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState('')
+  const bloqueado = p.ventana ? !p.ventana.puede : false
+  const enviar = async (pagado: boolean) => {
+    if (ocupado || bloqueado) return
+    setOcupado(true)
+    setError('')
+    try {
+      await api(`/contratos/${id}/pagos`, { method: 'PUT', body: { item: p.item, pagado, ref: p.ref, ...(pagado && fechaPago ? { fechaPago } : {}) } })
+      alCambiar()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo guardar la marca. Inténtalo de nuevo.')
+      if (err instanceof ApiError && err.status === 409) alCambiar() // el pago cambió: se vuelve a leer la ficha para ver lo vigente
+    } finally {
+      setOcupado(false)
+    }
+  }
+  return (
+    <div className="mt-2 space-y-2 border-t border-slate-100 pt-2">
+      {!p.pagado ? (
+        <label className="block space-y-1">
+          <span className="text-sm text-slate-700">Fecha de pago real (opcional)</span>
+          <input type="date" disabled={bloqueado} value={fechaPago} onChange={(e) => setFechaPago(e.target.value)} className="min-h-[44px] w-full max-w-xs rounded-lg border border-slate-300 bg-white px-3 disabled:opacity-60" />
+        </label>
+      ) : null}
+      <button type="button" data-guia="ficha-pagar" disabled={ocupado || bloqueado} aria-pressed={Boolean(p.pagado)} aria-describedby={p.ventana ? `ventana-${p.item}` : undefined} onClick={() => void enviar(!p.pagado)} className={`min-h-[44px] min-w-[44px] rounded-xl px-4 font-semibold disabled:opacity-60 ${p.pagado ? 'border border-slate-400 bg-white text-slate-900' : 'bg-sky-700 text-white'}`}>
+        {ocupado ? 'Guardando…' : p.pagado ? 'Quitar marca de pagado' : 'Marcar como pagado'}
+      </button>
+      {p.ventana ? <p id={`ventana-${p.item}`} className={`text-sm ${bloqueado ? 'text-amber-900' : 'text-slate-600'}`}>{p.ventana.mensaje}{!p.ventana.abierta && p.ventana.puede ? ' Como administrador general, puedes hacerlo igual.' : ''}</p> : null}
+      <div aria-live="polite">{error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900">{error}</p> : null}</div>
+    </div>
+  )
+}
+
+/** NOVEDAD:contratos-cronograma-saldos — saldos por RP y por CDP «según los RP cargados» en este contrato (solo para quien ve montos). */
+function SeccionSaldos({ s }: { s: SaldosContrato }) {
+  const sv = (n: number | null | undefined) => (typeof n === 'number' ? pesos(n) : 'sin valor')
+  return (
+    <section data-guia="ficha-saldos" className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+      <h3 className="font-bold">Saldos por RP y por CDP</h3>
+      <p className="text-sm text-slate-600">Salen del cronograma de pagos y de los RP cargados en este contrato. Es lo identificado aquí: la disponibilidad real del CDP también depende de los otros compromisos de la entidad.</p>
+      <ul className="space-y-2">
+        {s.rps.map((r) => (
+          <li key={r.clave} className="rounded-xl border border-slate-200 p-3 text-sm">
+            <p className="font-semibold">{r.clave}{r.numero ? ` (${r.numero})` : ' (sin número)'}{r.estado === 'revisar' ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-normal text-amber-900">Revisar</span> : null}</p>
+            <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+              <div><dt className="text-slate-500">Valor del RP</dt><dd>{sv(r.valor)}</dd></div>
+              <div><dt className="text-slate-500">Asignado al cronograma</dt><dd>{pesos(r.asignado)}</dd></div>
+              <div><dt className="text-slate-500">Pagado</dt><dd>{pesos(r.pagado)}</dd></div>
+              <div><dt className="text-slate-500">Pendiente por pagar</dt><dd>{pesos(r.pendientePorPagar)}</dd></div>
+              <div><dt className="text-slate-500">Saldo sin asignar</dt><dd>{sv(r.sinAsignar)}</dd></div>
+            </dl>
+          </li>
+        ))}
+      </ul>
+      <ul className="space-y-2">
+        {s.cdps.map((c) => (
+          <li key={c.numero || 'sin'} className="rounded-xl border border-slate-200 p-3 text-sm">
+            <p className="font-semibold">CDP {c.numero || 'sin número'} <span className="text-xs font-normal text-slate-600">(identificado según los RP cargados: {c.rps.join(' + ')})</span></p>
+            <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+              <div><dt className="text-slate-500">Valor del CDP</dt><dd>{sv(c.valor)}</dd></div>
+              <div><dt className="text-slate-500">Comprometido por los RP</dt><dd>{c.completo ? pesos(c.comprometido) : `${pesos(c.comprometido)} (falta el valor de algún RP)`}</dd></div>
+              <div><dt className="text-slate-500">Pagado</dt><dd>{pesos(c.pagado)}</dd></div>
+              <div><dt className="text-slate-500">Por pagar</dt><dd>{pesos(c.porPagar)}</dd></div>
+              <div><dt className="text-slate-500">Disponible</dt><dd>{sv(c.disponible)}</dd></div>
+            </dl>
+          </li>
+        ))}
+      </ul>
+      {s.avisos.length ? <ul className="space-y-1 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{s.avisos.map((a, i) => <li key={i} className="break-words"><strong>Revisar:</strong> {a.mensaje}</li>)}</ul> : null}
     </section>
   )
 }
@@ -278,7 +366,7 @@ export default function FichaContrato({ id }: { id: number }) {
             {d.fechas ? <div><dt className="text-slate-500">Supervisor actual</dt><dd className="break-words">{d.supervisor?.nombre ?? 'Sin supervisor registrado'}</dd></div> : null}
           </dl>
           {d.activarCuenta?.puede ? <ActivarCuentaInactiva id={d.id} info={d.activarCuenta} alCambiar={() => void cargar()} /> : null}
-          {d.adiciones?.length ? <SeccionAdiciones lista={d.adiciones} /> : null}
+          {d.adiciones?.length ? <SeccionAdiciones lista={d.adiciones} total={d.valorContrato} /> : null}
           {d.activacion ? <ActivarCuenta id={d.id} cuenta={d.cuenta} act={d.activacion} alCambiar={() => void cargar()} /> : null}
           {vig?.diferencias.length ? <AvisoDiferencias lista={vig.diferencias} id={d.id} elegir={vig.puedeElegir !== undefined} puede={Boolean(vig.puedeElegir)} alCambiar={() => void cargar()} /> : null}
           {vig ? <SeccionCdp v={vig} /> : null}
@@ -296,8 +384,9 @@ export default function FichaContrato({ id }: { id: number }) {
             <h3 className="font-bold">Obligaciones</h3>
             {obligaciones.length ? <ol className="list-decimal space-y-1 pl-5 text-sm">{obligaciones.map((o, i) => <li key={i} className="break-words">{o}</li>)}</ol> : <p className="text-sm text-slate-600">Sin obligaciones registradas.</p>}
           </section>
+          {d.saldos ? <SeccionSaldos s={d.saldos} /> : null}
           {d.cronograma ? (
-            <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+            <section data-guia="ficha-cronograma" data-vacio={!d.cronograma.length ? "" : undefined} className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
               <h3 className="font-bold">Cronograma de pagos</h3>
               {d.cronograma.length ? (
                 <ul className="space-y-2">
@@ -306,9 +395,20 @@ export default function FichaContrato({ id }: { id: number }) {
                       <p className="font-semibold">Pago {p.item}{typeof p.valor === 'number' ? ` · ${pesos(p.valor)}` : ''}{p.origen === 'calculado' ? <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-normal">calculado</span> : null}</p>
                       <p className="text-slate-600">Periodo {fecha(p.desde)} al {fecha(p.hasta)} · fecha de pago {fecha(p.fecha)}</p>
                       {p.descripcion ? <p className="break-words text-slate-600">{p.descripcion}</p> : null}
-                      {p.reparto?.length && (p.reparto.length > 1 || p.reparto.some((r) => !r.adicion)) ? (
+                      {d.pagoUnico && p.rp ? <p className="text-slate-600">Sale del {p.rp}</p> : null}{/* NOVEDAD:contratos-adiciones-pago-unico */}
+                      {d.pagoUnico && p.reparto && p.reparto.length > 1 ? (
+                        <>
+                          {/* NOVEDAD:contratos-cronograma-saldos: «Se paga todo junto» solo si el pago de verdad se unió; las partes sin número de RP 2 se llaman «RP 2 (sin número)» */}
+                          <p className="mt-1 text-slate-600">{!d.saldosNovedad || p.unido ? 'Se paga todo junto; el reparto solo dice de qué RP sale cada parte:' : 'Reparto por RP:'}</p>
+                          <ul className="list-disc pl-5 text-slate-600">{p.reparto.map((r, i) => <li key={i}>{r.adicion ? 'RP 2' : 'RP 1'}{r.rp ? ` (${r.rp})` : d.saldosNovedad && r.adicion ? ' (sin número)' : ''}: {r.dias} días{typeof r.valor === 'number' ? ` · ${pesos(r.valor)}` : ''}</li>)}</ul>
+                        </>
+                      ) : d.pagoUnico ? null : p.reparto?.length && (p.reparto.length > 1 || p.reparto.some((r) => !r.adicion)) ? (
                         <ul className="mt-1 list-disc pl-5 text-slate-600">{p.reparto.map((r, i) => <li key={i}>{r.adicion ? 'RP 2' : 'RP 1'}{r.rp ? ` (${r.rp})` : ''}: {r.dias} días{typeof r.valor === 'number' ? ` · ${pesos(r.valor)}` : ''}{r.adicion ? '' : ' (ya está en el pago anterior)'}</li>)}</ul>
                       ) : null}
+                      {/* NOVEDAD:contratos-pagos-marcados: quien tiene «contratos.pagos» marca o desmarca el pago; los demás solo ven si está pagado */}
+                      {p.pagadoParcial ? <p role="note" className="mt-1 text-amber-900"><strong>Revisar:</strong> una parte de este pago ya estaba pagada y la otra no. Marca el pago para completarlo.</p> : null}
+                      {p.pagado ? <p className="mt-1 font-semibold text-emerald-900">Pagado{p.fechaPagoReal ? ` · fecha de pago real ${fecha(p.fechaPagoReal)}` : ''}{p.pagadoPor ? ` · lo marcó ${p.pagadoPor}` : ''}</p> : null}
+                      {d.puedePagos ? <MarcaPago id={d.id} p={p} alCambiar={() => void cargar()} /> : null}
                     </li>
                   ))}
                 </ul>

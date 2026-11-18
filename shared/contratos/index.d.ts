@@ -118,14 +118,24 @@ export interface CamposAdicion {
   valorInicial: number | null; valorAdicion: number | null; valorTotal: number | null; mensualidad: number | null
   plazoInicialMeses: number; plazoInicialDias: number; plazoMeses: number; plazoDias: number; plazoTotalMeses: number; plazoTotalDias: number
   cdp: { numero: string; valor: number | null; fecha: string }; rp2: { numero: string; valor: number | null }; rubro: string; fechaSuscripcion: string; supervisor: string
+  cdpModo?: 'cubre-todo' | 'dividir'; cdpExistente?: { numero: string; parte: number | null } // NOVEDAD:contratos-cronograma-saldos: solo si vienen
 }
 export interface ResultadoAdicion { ok: boolean; ilegible?: boolean; fragmentado?: boolean; motivo?: string; campos: CamposAdicion; advertencias: Advertencia[] }
-export interface RepartoRp { rp: string; valor: number; dias: number; adicion?: boolean }
-export interface PagoAdicion { item: number; fecha: string; desde: string; hasta: string; dias: number; valor: number; descripcion: string; reparto: RepartoRp[]; origen: string }
+export interface RepartoRp { rp: string; valor: number; dias: number; adicion?: boolean; pagado?: boolean; tramo?: number }
+export interface PagoAdicion { item: number; fecha: string; desde: string; hasta: string; dias: number; valor: number; descripcion: string; reparto: RepartoRp[]; origen: string; rp?: string; pago?: { item: number; desde: string; hasta: string; fecha: string; descripcion: string; valor: number } } // NOVEDAD:contratos-adiciones-pago-unico: rp y pago solo con pagoUnico
 export interface CalculoAdicion { ok: boolean; finNuevo: string; totalDias: number; filas: PagoAdicion[]; suma: number; diferencia: number; formula: number | null }
-export function analizarAdicion(texto: unknown): ResultadoAdicion
-export function verificarAdicion(ad: CamposAdicion, contrato: Record<string, unknown> | null, calc: CalculoAdicion | null, opc?: { yaCargada?: boolean; hoy?: string }): Advertencia[]
-export function calcularAdicion(o: { finOriginal: string; meses: number; dias: number; valorAdicion: number; mensualidad?: number | null; rp1?: string; rp2?: string; numeroAdicion?: string | number; diaFin?: number }): CalculoAdicion
+export function analizarAdicion(texto: unknown, opciones?: { fechasNumericas?: boolean; rp2Valor?: boolean }): ResultadoAdicion // NOVEDAD:contratos-adiciones-fechas, contratos-adiciones-rp2-valor
+export function verificarAdicion(ad: CamposAdicion, contrato: Record<string, unknown> | null, calc: CalculoAdicion | null, opc?: { yaCargada?: boolean; hoy?: string; rp2Exigido?: boolean }): Advertencia[]
+export function calcularAdicion(o: { finOriginal: string; meses: number; dias: number; valorAdicion: number; mensualidad?: number | null; rp1?: string; rp2?: string; numeroAdicion?: string | number; diaFin?: number; pagoUnico?: boolean; saldos?: boolean; ultimoPago?: { item: number; desde: string; hasta: string; fecha?: string; descripcion?: string; valor: number } | null }): CalculoAdicion
+export interface PagoCronograma { item: number; fecha: string; desde: string; hasta: string; valor: number | null; descripcion: string; origen?: string; reparto?: RepartoRp[]; rp?: string; id?: number; pagadoEn?: string; pagadoPor?: number | null; fechaPagoReal?: string; ids?: number[]; pagado?: boolean; unido?: boolean; pagadoParcial?: boolean } // NOVEDAD:contratos-cronograma-saldos: id, pagadoEn (de lo guardado) e ids, pagado, unido, pagadoParcial (solo con saldos)
+export function unirPagosAdiciones<T extends PagoCronograma>(pagos: T[], opc?: { rpActa?: string; saldos?: boolean }): (T & { rp: string })[] // NOVEDAD:contratos-adiciones-pago-unico
+export function pagoMezclaDosAdiciones(ultimoPago: { item: number; reparto?: RepartoRp[] } | null | undefined, filas: PagoAdicion[] | undefined): { item: number } | null // NOVEDAD:contratos-cronograma-saldos
+export const MENSAJE_DOS_ADICIONES: (item: number) => string
+export function rpTexto(reparto: RepartoRp[] | undefined, opc?: { sinNumero?: boolean }): string
+export function proponerValorRp2(campos: CamposAdicion): CamposAdicion // NOVEDAD:contratos-adiciones-rp2-valor
+export function avisoRp2Valor(o: { rp2On?: boolean; valorAdicion: number | null; valorRp2: number | null }): Advertencia | null
+export function acompanaRp2(item: { rp2Auto?: boolean; tocados?: string[] }, campo: string): boolean
+export function avisosServidorVigentes(adv: Advertencia[], o?: { tocados?: string[]; rp2On?: boolean }): Advertencia[]
 export function camposAdicionVacios(): CamposAdicion
 export function legibilidadAdicion(texto: unknown): 'ilegible' | 'fragmentado' | null
 export function sumarPlazo30(finOriginal: string, meses: number, dias: number, diaLogico?: number): string
@@ -136,3 +146,23 @@ export const MENSAJE_NO_ES_ADICION: string
 export const MAX_FILAS_ADICIONES: number
 export const MAX_PAGOS_ADICION: number
 export function aplicarAdiciones(vigente: { campos: Record<string, { valor: string | number; origen: string }> }, o: { adiciones: Array<{ plazoMeses?: number; plazoDias?: number; valor?: number }>; plazo?: { meses: number; dias: number }; valorOriginal?: number | null; finVigente?: string | null; finOriginal?: string | null; montos?: boolean }): unknown
+// NOVEDAD:contratos-cronograma-saldos — saldos por RP y por CDP a partir del cronograma; «¿el CDP alcanza?» para la vista previa de una adición
+export interface SaldoRp { clave: string; numero: string; valor: number | null; cdp: string; partes?: { numero: string; parte: number | null }[]; asignado: number; pagado: number; pendientePorPagar: number; sinAsignar: number | null; estado: 'ok' | 'revisar' | 'sin-valor' }
+export interface SaldoCdp { numero: string; valor: number | null; rps: string[]; comprometido: number; completo: boolean; asignado: number; pagado: number; porPagar: number; disponible: number | null; identificado: true }
+export interface SaldosContrato { rps: SaldoRp[]; cdps: SaldoCdp[]; periodos: { item: number; suma: number; valor: number | null; cuadra: boolean }[]; avisos: Advertencia[]; verificacionRp1: { diasPorValor: number; diasPorFecha: number; valorEsperado: number; cuadra: boolean } | null; cdpVigente: string }
+export interface RepartoCdp { numero: string; parte: number; nuevo: boolean; valorCdp?: number; fecha?: string }
+export function calcularSaldos(e: { pagos: PagoCronograma[]; rp1?: { numero?: string; valor?: number | null }; cdp?: { numero?: string; valor?: number | null }; adiciones?: { numeroAdicion: number; finAnterior: string; rp2?: { numero?: string; valor?: number | null }; cdp?: { numero?: string; valor?: number | null }; repartoCdp?: RepartoCdp[] }[]; mensualidad?: number | null; plazoOriginalDias?: number }): SaldosContrato
+export function saldosDeContrato(e: { ficha: Record<string, unknown>; datosActa: Record<string, unknown>; lista: PagoCronograma[]; adiciones: { numeroAdicion: number; finAnterior: string; rp2?: { numero?: string; valor?: number | null }; cdp?: { numero?: string; valor?: number | null }; datos?: { repartoCdp?: RepartoCdp[] } }[] }): SaldosContrato
+export function cdpInicial(ficha: Record<string, unknown> | undefined, datosActa: Record<string, unknown> | undefined): { numero: string; valor: number | null; aviso: string | null }
+export function mensualidadDeFicha(ficha: Record<string, unknown> | undefined): number | null
+export function valorDelContrato(e: { valorOriginal?: number | null; valoresPrevios?: number[]; valorAdicion?: number | null }): { inicial: number; adicionesPrevias: number; antes: number; adicion: number | null; despues: number | null } | null
+export const TOLERANCIA_PESOS_RP1: number
+export function evaluarCdpAdicion(e: { cdps: SaldoCdp[]; cdp: { numero?: string; valor?: number | null }; valorAdicion: number | null }): (Advertencia & { alcanza: boolean | null }) | null
+export interface ResolucionCdp { pregunta: boolean; ok: boolean; errores: { campo: string; mensaje: string }[]; avisos: Advertencia[]; reparto: RepartoCdp[] | null; modo: '' | 'cubre-todo' | 'dividir'; existente: { numero: string; disponible: number | null } | null; restoSugerido: number | null; mensaje: string }
+export function resolverCdpAdicion(e: { cdps: SaldoCdp[]; cdpVigente?: string; cdp?: { numero?: string; valor?: number | null; fecha?: string }; valorRp: number | null; modo?: string; existente?: { numero?: string; parte?: number | string | null } }): ResolucionCdp
+// NOVEDAD:contratos-pagos-marcados — la ventana de marcado de un pago (días 1 a 10 del mes siguiente, hora de Colombia)
+export const VENTANA_MARCADO: { desde: number; hasta: number }
+export const ZONA_VENTANA: string
+export function hoyEnBogota(ahora?: Date): string
+export function ventanaDePago(e: { hasta: string; hoy: string }): { abierta: boolean; abre: string; cierra: string; fechaSugerida: string; mensaje: string }
+export function plazoOriginalDias(meses: number, dias: number): number

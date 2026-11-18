@@ -162,7 +162,15 @@ function adaptadorPg(cli) {
       for (const t of TABLAS) out.push({ t, n: (await q(`SELECT COUNT(*)::int AS n FROM ${t} WHERE eliminado_lote = $1`, [lote])).rows[0].n })
       return out
     },
-    async restaurarLote(lote) {
+    async restaurarLote(lote, { invalidarEnlaces = false, maxFotos = null } = {}) {
+      // NOVEDAD:seguridad-ronda-1: con `maxFotos`, las fotos del lote que vuelven a un acta VIVA no la pasan del tope (se bloquea el acta como lo hacen las cargas); si pasa, 409 y no se restaura nada
+      if (maxFotos) {
+        await q('SELECT id FROM app_actas WHERE id IN (SELECT acta_id FROM app_evidencias WHERE eliminado_lote = $1) ORDER BY id FOR UPDATE', [lote])
+        const r = await q('SELECT e.acta_id FROM app_evidencias e JOIN app_actas a ON a.id = e.acta_id AND (a.eliminado IS NULL OR a.eliminado_lote = $1) WHERE e.eliminado_lote = $1 GROUP BY e.acta_id HAVING count(*) + (SELECT count(*) FROM app_evidencias v WHERE v.acta_id = e.acta_id AND v.eliminado IS NULL) > $2 LIMIT 1', [lote, maxFotos])
+        if (r.rowCount) throw new HttpError(409, `Restaurar esas fotos pasaría de ${maxFotos} fotos en un acta. Quita alguna foto del acta y vuelve a intentar.`, { code: 'EVIDENCIAS_TOPE' })
+      }
+      // NOVEDAD:seguridad-ronda-1: los enlaces de primer ingreso que estaban vigentes al eliminar NO reviven al restaurar (pasan a «reemplazado»); quien corresponda manda uno nuevo
+      if (invalidarEnlaces) await q("UPDATE app_activaciones SET estado = 'reemplazado' WHERE eliminado_lote = $1 AND estado = 'vigente'", [lote])
       await q('UPDATE app_supervisores s SET actual = true WHERE s.eliminado_lote = $1 AND s.id = (SELECT min(x.id) FROM app_supervisores x WHERE x.contrato_id = s.contrato_id AND x.eliminado_lote = $1) AND NOT EXISTS (SELECT 1 FROM app_supervisores y WHERE y.contrato_id = s.contrato_id AND y.actual AND y.eliminado IS NULL)', [lote])
       const out = []
       for (const t of TABLAS) out.push({ t, n: (await q(`UPDATE ${t} SET eliminado = NULL, eliminado_por = NULL, eliminado_motivo = NULL, eliminado_lote = NULL WHERE eliminado_lote = $1`, [lote])).rowCount })
@@ -236,7 +244,15 @@ function adaptadorJson(d) {
     async lote(lote) {
       return TABLAS.map((t) => ({ t, n: filas(t).filter((x) => real(x).eliminado_lote === lote).length }))
     },
-    async restaurarLote(lote) {
+    async restaurarLote(lote, { invalidarEnlaces = false, maxFotos = null } = {}) {
+      if (maxFotos) {
+        // el acta queda viva tras restaurar si ya lo está O si vuelve en este mismo lote
+        const vivas = (a) => filas('app_actas').some((x) => x.id === a && (!x.eliminado || x.eliminado_lote === lote))
+        const porActa = new Map()
+        for (const e of filas('app_evidencias').filter((x) => real(x).eliminado_lote === lote)) porActa.set(e.acta_id, (porActa.get(e.acta_id) ?? 0) + 1)
+        for (const [a, n] of porActa) if (vivas(a) && n + filas('app_evidencias').filter((x) => x.acta_id === a && !x.eliminado).length > maxFotos) throw new HttpError(409, `Restaurar esas fotos pasaría de ${maxFotos} fotos en un acta. Quita alguna foto del acta y vuelve a intentar.`, { code: 'EVIDENCIAS_TOPE' })
+      }
+      if (invalidarEnlaces) for (const x of filas('app_activaciones').filter((y) => real(y).eliminado_lote === lote && y.estado === 'vigente')) x.estado = 'reemplazado' // NOVEDAD:seguridad-ronda-1
       const sups = filas('app_supervisores').filter((x) => x.eliminado_lote === lote)
       for (const x of sups) if (x.id === Math.min(...sups.filter((y) => y.contrato_id === x.contrato_id).map((y) => y.id)) && !filas('app_supervisores').some((y) => y.contrato_id === x.contrato_id && y.actual && !y.eliminado)) x.actual = true
       return TABLAS.map((t) => {
@@ -348,7 +364,7 @@ export async function eliminar({ tipo, id, por, confirmacion, razon, confirmarCu
 }
 
 /** Restaura exactamente lo que cayó en el lote de ese registro. Si ya estaba restaurado responde ya: true. */
-export async function restaurar({ tipo, id }) {
+export async function restaurar({ tipo, id, invalidarEnlaces = false, maxFotos = null }) {
   tipo = tipoValido(tipo)
   id = idValido(id)
   try {
@@ -362,7 +378,7 @@ export async function restaurar({ tipo, id }) {
       if (!raiz || raiz.tipo !== tipo || raiz.id !== id) throw new HttpError(409, `Eso se eliminó junto con ${NOMBRE_TIPO[raiz?.tipo] ?? 'otro registro'} número ${raiz?.id ?? '?'}: restaura ese registro y vuelve con él.`, { code: 'EN_LOTE' })
       const choque = await A.choques(tipo, id, lote)
       if (choque) throw new HttpError(409, choque, { code: 'CHOQUE' })
-      return { ok: true, ya: false, resumen: etiquetar(await A.restaurarLote(lote)) }
+      return { ok: true, ya: false, resumen: etiquetar(await A.restaurarLote(lote, { invalidarEnlaces, maxFotos })) }
     })
   } catch (err) {
     if (err?.code === '23505') throw new HttpError(409, MSG_CHOQUE, { code: 'CHOQUE' })

@@ -63,6 +63,107 @@ export function problemaDeDatos(datos) {
   return problema
 }
 
+/**
+ * NOVEDAD:seguridad-ronda-1 — textos que ya estaban guardados y se conservan sin cambios (los de más de 1 500 caracteres y las imágenes): no se vuelven a medir al guardar o finalizar
+ * (política de compatibilidad: un borrador anterior con un texto largo o una firma grande se sigue pudiendo corregir y finalizar; solo se valida lo nuevo o reemplazado).
+ */
+export function valoresHeredados(previo, prof = 0, set = new Set(), ruta = '') {
+  if (prof > MAX_PROFUNDIDAD) return set
+  if (typeof previo === 'string') {
+    if (previo.length > 1500 || /^data:image[/]/i.test(previo)) set.add(`${ruta}${previo}`) // la excepción es POR UBICACIÓN (campo, fila y celda), no por contenido: copiar un texto antiguo a otro sitio sí se mide
+  } else if (Array.isArray(previo)) previo.forEach((x, i) => valoresHeredados(x, prof + 1, set, `${ruta}/${i}`))
+  else if (esObjeto(previo)) for (const k of Object.keys(previo)) if (!PROHIBIDAS.has(k)) valoresHeredados(previo[k], prof + 1, set, `${ruta}/${k}`)
+  return set
+}
+
+/** Los campos que declara el formato: id → tipo («tabla», «casillas», texto…). */
+const camposDe = (def) => tiposDeclarados(def)
+
+/**
+ * NOVEDAD:seguridad-ronda-1 — tope de longitud de cada texto libre del acta (también sin «actas-datos-validados»): un texto larguísimo sin espacios hace que el PDF haga cuentas
+ * desmesuradas. Devuelve el aviso (en español) o null; nunca modifica nada. Las firmas (imágenes) las cuida analizarFirmas.
+ * Con la definición del formulario (`def`) cada valor se mide según el FORMATO REAL: solo las columnas de un campo de tabla del formato tienen el máximo de celda (2 000); la imagen de
+ * firma solo se exceptúa en el campo «firma» de quien firma (datos.firmas); todo lo demás es texto (5 000), una imagen en un campo de texto incluida. Sin `def`, por la forma del JSON como antes.
+ * `heredadas`: valores que ya estaban guardados y se conservan sin cambios (ver valoresHeredados).
+ */
+export function problemaDeTextoLargo(datos, { texto = 5000, celda = 2000, def = null, heredadas = null } = {}) {
+  let problema = null
+  const marcar = (donde, tope) => {
+    problema ??= `«${donde}» es demasiado largo (máximo ${tope} caracteres).`
+  }
+  const medir = (v, donde, tope, ruta) => {
+    if (typeof v === 'string' && v.length > tope && !heredadas?.has(`${ruta}${v}`)) marcar(donde, tope)
+  }
+  const caminar = (v, donde, tope, prof, ruta) => {
+    if (problema || prof > MAX_PROFUNDIDAD) return
+    if (typeof v === 'string') medir(v, donde, tope, ruta)
+    else if (Array.isArray(v)) v.forEach((x, i) => caminar(x, donde, tope, prof + 1, `${ruta}/${i}`))
+    else if (esObjeto(v)) for (const k of Object.keys(v)) if (!PROHIBIDAS.has(k)) caminar(v[k], donde, tope, prof + 1, `${ruta}/${k}`)
+  }
+  if (!def) {
+    // sin la definición: por la forma del JSON (como antes)
+    const ver = (v, donde, prof, enCelda, ruta) => {
+      if (problema || prof > MAX_PROFUNDIDAD) return
+      if (typeof v === 'string') {
+        if (!/^data:image[/]/i.test(v)) medir(v, donde, enCelda ? celda : texto, ruta)
+      } else if (Array.isArray(v)) v.forEach((x, i) => ver(x, donde, prof + 1, enCelda || esObjeto(x), `${ruta}/${i}`))
+      else if (esObjeto(v)) for (const k of Object.keys(v)) if (!PROHIBIDAS.has(k)) ver(v[k], prof > 0 ? donde : k, prof + 1, enCelda, `${ruta}/${k}`)
+    }
+    ver(datos, 'datos', 0, false, '')
+    return problema
+  }
+  const tipos = camposDe(def)
+  if (!esObjeto(datos)) return null
+  for (const k of Object.keys(datos)) {
+    if (problema) break
+    if (PROHIBIDAS.has(k)) continue
+    const v = datos[k]
+    if (k === 'firmas' && esObjeto(v)) {
+      for (const g of Object.keys(v)) (Array.isArray(v[g]) ? v[g] : []).forEach((persona, i) => {
+        const r = `/${k}/${g}/${i}`
+        if (!esObjeto(persona)) caminar(persona, 'firmas', texto, 1, r)
+        else for (const c of Object.keys(persona)) if (c !== 'firma' && !PROHIBIDAS.has(c)) caminar(persona[c], 'firmas', texto, 2, `${r}/${c}`) // «firma» es la imagen: la mide analizarFirmas
+      })
+    } else if (tipos.get(k) === 'tabla' && Array.isArray(v)) {
+      v.forEach((fila, i) => {
+        if (esObjeto(fila)) for (const c of Object.keys(fila)) if (!PROHIBIDAS.has(c)) caminar(fila[c], k, celda, 2, `/${k}/${i}/${c}`)
+        else caminar(fila, k, celda, 1, `/${k}/${i}`)
+      })
+    } else caminar(v, k, texto, 1, `/${k}`)
+  }
+  return problema
+}
+
+/**
+ * NOVEDAD:seguridad-ronda-1 — copia SOLO PARA EL PDF: las palabras larguísimas sin espacios se parten (con un espacio) para que el PDF no se trabe. Nunca se guarda.
+ * Con la definición del formulario (`def`), la única cadena que no se corta es la imagen de la firma de quien firma (datos.firmas[grupo][i].firma); todo lo demás es texto y se corta, igual
+ * que se mide al guardarlo. Sin `def`, como antes (no se cortan las cadenas «data:»).
+ */
+export function conPalabrasCortas(valor, cortar, def = null, prof = 0, enFirma = false) {
+  if (typeof valor === 'string') return enFirma || (!def && /^data:/i.test(valor)) ? valor : cortar(valor)
+  if (prof > MAX_PROFUNDIDAD || valor === null || typeof valor !== 'object') return valor
+  if (Array.isArray(valor)) return valor.map((x) => conPalabrasCortas(x, cortar, def, prof + 1, enFirma))
+  const r = {}
+  for (const k of Object.keys(valor)) {
+    if (PROHIBIDAS.has(k)) continue
+    // dentro de datos.firmas: datos.firmas → grupo → lista → persona → «firma» es la imagen (la única que se conserva tal cual)
+    const hijoFirmas = def && prof === 0 && k === 'firmas'
+    r[k] = hijoFirmas ? cortarFirmas(valor[k], cortar, def) : conPalabrasCortas(valor[k], cortar, def, prof + 1, false)
+  }
+  return r
+}
+function cortarFirmas(firmas, cortar, def) {
+  if (!esObjeto(firmas)) return conPalabrasCortas(firmas, cortar, def, 1)
+  const r = {}
+  for (const g of Object.keys(firmas)) {
+    if (PROHIBIDAS.has(g)) continue
+    r[g] = Array.isArray(firmas[g])
+      ? firmas[g].map((p) => (esObjeto(p) ? Object.fromEntries(Object.keys(p).filter((c) => !PROHIBIDAS.has(c)).map((c) => [c, conPalabrasCortas(p[c], cortar, def, 3, c === 'firma')])) : conPalabrasCortas(p, cortar, def, 2)))
+      : conPalabrasCortas(firmas[g], cortar, def, 2)
+  }
+  return r
+}
+
 /** Para ABRIR: exactamente lo guardado, salvo que se quitan las firmas con dirección web (el navegador la pediría). */
 export function sinFirmasExternas(valor, prof = 0) {
   if (prof > MAX_PROFUNDIDAD || valor === null || typeof valor !== 'object') return valor

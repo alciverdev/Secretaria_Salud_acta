@@ -3,6 +3,7 @@ import { tiene } from '../../../shared/visitas.js'
 import { requireAuth, requireIdentidad } from '../auth.js'
 import { eliminar, idValido, listarEliminadosPorTipo, previaEliminar, restaurar, tipoValido } from '../datosEliminar.js'
 import { requireNovedad } from '../guardNovedad.js'
+import { rondaActiva } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 
 // NOVEDAD:eliminar-logico — «Eliminar y restaurar cualquier registro»: borrado lógico (nunca físico) SOLO para el administrador general (rol admin).
 // No se delega: ni el administrador de componente ni un permiso individual lo abren. Sin la novedad aprobada, todo responde 403 NOVELTY_PENDING.
@@ -26,7 +27,7 @@ router.post('/eliminar', h(async (req, res) => {
 
 router.post('/restaurar', h(async (req, res) => {
   const b = req.body && typeof req.body === 'object' ? req.body : {}
-  res.json(await restaurar({ tipo: tipoValido(b.tipo), id: idValido(b.id) }))
+  res.json(await restaurar({ tipo: tipoValido(b.tipo), id: idValido(b.id), ...((await rondaActiva(req)) ? { invalidarEnlaces: true, maxFotos: 20 } : {}) })) // NOVEDAD:seguridad-ronda-1: al restaurar, los enlaces de primer ingreso vigentes no reviven
 }))
 
 /** Lo eliminado de un tipo, paginado y con buscador (por defecto, las personas). */

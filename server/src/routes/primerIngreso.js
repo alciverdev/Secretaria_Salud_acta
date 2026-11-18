@@ -9,6 +9,7 @@ import { sumarIntento, borrarIntento } from '../intentos.js'
 import { readContent } from '../store.js'
 import { clientIp, HttpError, rateLimit } from '../security.js'
 import { mandarEnlace } from './identidad.js'
+import { rondaActiva } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 
 // NOVEDAD:primer-ingreso-cedula — página pública del enlace de primer ingreso (no pide sesión). El enlace es de UN SOLO USO: solo se guarda su hash.
 // Lo que se responde es idéntico para un enlace inválido, vencido, usado o reemplazado (no se filtra nada), todas las respuestas tardan lo mismo
@@ -44,9 +45,11 @@ async function contar(token) {
 }
 
 /** El enlace vigente y la persona de la cuenta invitada, o null (inválido, usado, reemplazado o vencido: todo igual). */
-async function resolver(token) {
+async function resolver(token, req) {
   if (!tokenConForma(token)) return null
   const r = await consultarActivacion(sha(token))
+  // NOVEDAD:seguridad-ronda-1: una persona a la que ya se le borraron los datos no se reactiva con un enlace que había quedado vigente
+  if (r?.usuario?.borrado?.hecho && (await rondaActiva(req))) return null
   if (!r || r.activacion.estado !== 'vigente' || Date.parse(r.activacion.vence) <= Date.now() || !r.usuario || r.usuario.acceso !== 'invitada') return null
   return r
 }
@@ -55,7 +58,7 @@ async function resolver(token) {
 router.post('/validar', h(async (req) => {
   const token = req.body?.token
   await contar(token)
-  const r = await resolver(token)
+  const r = await resolver(token, req)
   if (!r) throw invalido()
   const { inicio, fin } = await vigenciaDeCuenta(r.usuario.id)
   const hoy = hoyColombia()
@@ -67,7 +70,7 @@ router.post('/validar', h(async (req) => {
 router.post('/completar', h(async (req) => {
   const b = req.body ?? {}
   await contar(b.token)
-  const r = await resolver(b.token)
+  const r = await resolver(b.token, req)
   if (!r) throw invalido()
   const u = r.usuario
   const clave = typeof b.clave === 'string' ? b.clave : ''
@@ -90,6 +93,7 @@ router.post('/completar', h(async (req) => {
     hoy: hoyColombia(),
     ...(conIdentidad ? { identidad: cambio ? 'correo' : 'cedula' } : {}),
     identidadInfo: { autorizacion: ahora, ...(conIdentidad && !cambio ? { correoVerificado: ahora } : {}) },
+    rechazarBorrados: await rondaActiva(req), // NOVEDAD:seguridad-ronda-1
   })
   if (res.estado === 'invalido') throw invalido()
   if (res.estado === 'antes') throw new HttpError(403, MENSAJE_ANTES(res.inicio), { code: 'CONTRATO_NO_EMPIEZA' })

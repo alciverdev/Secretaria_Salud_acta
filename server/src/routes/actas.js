@@ -16,8 +16,9 @@ import { pdfActa as pdfV1 } from '../pdf/v1.js'
 import { HttpError, hasDevKey, rateLimit } from '../security.js'
 import { readContent } from '../store.js'
 import { datosDe, faltaPerfil, firmaDe, perfilCompletoActivo } from './perfil.js'
-import { imagenesDeDatosSanas } from '../imagenes.js'
-import { datosValidados, esErrorDeForma, problemaDeDatos, sinFirmasExternas, textoSeguro, vistaSegura } from '../datosActa.js'
+import { analizarFirmas, imagenesDeDatosSanas, presupuestoPdf } from '../imagenes.js'
+import { FIRMA_LADO_MAX, FIRMAS_MAX_POR_ACTA, FIRMAS_PIXELES_MAX, TEXTO_MAX, CELDA_MAX, cortarPalabras, rondaEfectiva as rondaActiva, siRondaEfectiva as siRonda } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
+import { conPalabrasCortas, datosValidados, esErrorDeForma, problemaDeDatos, problemaDeTextoLargo, sinFirmasExternas, textoSeguro, valoresHeredados, vistaSegura } from '../datosActa.js'
 import { sumarIntento, verIntento } from '../intentos.js'
 import { alcance, equipoActivo, subsDe, veActa } from '../acceso.js'
 import { formatosDeSub, formatosDelComponente } from '../../../shared/subcomponentes.js'
@@ -89,8 +90,8 @@ function destinatariosDe(body, respaldo) {
 }
 
 // NOVEDAD:acta-correo-varios — un correo por destinatario con el mismo PDF (cada uno con su enlace de baja y sin ver a los demás)
-async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy) {
-  const lista = destinatariosDe(req.body, a.datos.correo)
+async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy, original = a) {
+  const lista = destinatariosDe(req.body, original.datos.correo) // NOVEDAD:seguridad-ronda-1: los destinatarios salen del dato ORIGINAL (la copia con palabras partidas es solo para el PDF y el cuerpo)
   const pideAceptacion = hasDevKey(req) || novedadAprobada(c, 'correo-acepta-baja')
   if (pideAceptacion && req.body?.acepta !== true) throw new HttpError(400, 'Confirma que quien atiende la visita aceptó recibir el acta por correo.', { code: 'SIN_ACEPTACION' })
   // sin repetir envíos: quien ya consta como enviado hoy en esta acta (p. ej. tras un envío parcial) se devuelve como «ya enviado»
@@ -104,7 +105,17 @@ async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy) {
   if (porEnviar > quedan) throw new HttpError(429, `Hoy solo te quedan ${quedan} correos de los ${ENVIOS_POR_DIA} que cada persona puede enviar, y este envío es a ${porEnviar} destinatarios. Quita ${porEnviar - quedan} o sigue mañana; si es urgente, entrega el acta impresa.`, { code: 'TOPE_ENVIOS' })
   const v = await version(req)
   const def = formatoDe(v, a)
-  const pdf = await v.pdf(a)
+  // NOVEDAD:seguridad-ronda-1: el PDF se genera UNA vez y solo si algún destinatario lo necesita (si todos ya constan como enviados o pidieron la baja no se genera), con el mismo presupuesto de 60 por hora que la descarga
+  const ronda = await rondaActiva(req)
+  let pdf = null
+  const pdfListo = async () => {
+    if (!pdf) {
+      if (ronda) await cobrarPdf(req, res)
+      pdf = await v.pdf(a)
+    }
+    return pdf
+  }
+  if (!ronda) await pdfListo()
   const { asunto, texto: base, pie } = cuerpoCorreo(req, v, def, a, c)
   const resultados = []
   const enviados = []
@@ -125,8 +136,9 @@ async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy) {
       texto += `\n\nSi no desea recibir más correos de la Secretaría en esta dirección, use este enlace (un clic): ${pie.web}/#/baja?t=${t}`
       encabezados = { 'List-Unsubscribe': `<${pie.web}/api/legal/baja?t=${t}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
     }
+    const adjunto = await pdfListo()
     try {
-      await enviarCorreo({ para, copia: copiaDada ? undefined : req.user.email || undefined, asunto, texto, encabezados, adjuntos: [{ filename: `${a.numero}.pdf`, content: pdf, contentType: 'application/pdf' }] })
+      await enviarCorreo({ para, copia: copiaDada ? undefined : req.user.email || undefined, asunto, texto, encabezados, adjuntos: [{ filename: `${a.numero}.pdf`, content: adjunto, contentType: 'application/pdf' }] })
       copiaDada = true
       await sumarIntento(claveEnvios, 2 * 86400)
       enviados.push({ para, en: new Date().toISOString() })
@@ -161,11 +173,21 @@ async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy) {
  *   ajustes «Ajustes a las actas»: hallazgos obligatorios cuando no es Aceptable y rayas en el PDF final
  *   evid    «Evidencias de las visitas»: la visita del acta, las fotos y el aviso de evidencias pendientes
  */
+/** NOVEDAD:seguridad-ronda-1 — presupuesto de emisión del PDF (firmas: cantidad y píxeles, solo cabeceras). Lanza 422 FIRMAS_PDF_EXCEDEN o devuelve { datos } (copia sin las imágenes no medibles). */
+function exigirPresupuestoPdf(a) {
+  const { problema, datos } = presupuestoPdf(a?.datos)
+  if (problema) throw new HttpError(422, `El acta ${a.numero ?? `borrador #${a.id}`} ${problema}: no se puede generar el PDF. Corrige las firmas (vuelve a firmar con imágenes más pequeñas o quita las que sobran) e inténtalo de nuevo.`, { code: 'FIRMAS_PDF_EXCEDEN' })
+  return { datos }
+}
 async function version(req) {
   const c = await readContent()
   const dev = hasDevKey(req)
   const nueva = dev || novedadAprobada(c, 'actas-formatos-completos')
-  if (!nueva) return { nueva, ajustes: false, evid: false, F: V1, pdf: pdfV1 }
+  // NOVEDAD:seguridad-ronda-1 — el renderizador común (descarga y correo) revisa el presupuesto de firmas (cantidad y píxeles, leyendo solo las cabeceras) ANTES de entregar ninguna imagen a pdfkit:
+  // cubre las firmas de perfil antiguas y las actas ya guardadas. Si se supera, error de dominio que nombra el acta y pide corregir las firmas.
+  const ronda = await rondaActiva(req)
+  const conPresupuesto = (generar) => (ronda ? async (a, ...resto) => generar({ ...a, datos: exigirPresupuestoPdf(a).datos }, ...resto) : generar) // el renderizador recibe la copia ya analizada (sin las imágenes que no se pueden medir)
+  if (!nueva) return { nueva, ajustes: false, evid: false, F: V1, pdf: conPresupuesto(pdfV1) }
   const ajustes = dev || novedadAprobada(c, 'actas-ajustes')
   const evid = dev || novedadAprobada(c, 'evidencias')
   // «La visita del acta es obligatoria»: no se crea un acta sin su visita
@@ -178,7 +200,7 @@ async function version(req) {
   const ambiental = dev || novedadAprobada(c, 'actas-salud-ambiental')
   // «Toma de muestras de alimentos»: el acta del Laboratorio de Salud Pública se ofrece (Alimentos)
   const muestras = dev || novedadAprobada(c, 'acta-toma-muestras-alimentos')
-  return { nueva, ajustes, evid, visitaObligatoria, ambiental, muestras, F: V2, pdf: (a) => pdfV2(a, { ajustes, continuo, acompanadas }) }
+  return { nueva, ajustes, evid, visitaObligatoria, ambiental, muestras, F: V2, pdf: conPresupuesto((a) => pdfV2(a, { ajustes, continuo, acompanadas })) }
 }
 
 // la visita que se crea con el acta: qué se hizo y en qué tipo de establecimiento (para el mapa de visitas)
@@ -230,9 +252,15 @@ async function actaPermitida(req, { lectura = false, cruda = false } = {}) {
   return a
 }
 /** NOVEDAD:actas-datos-validados — para el PDF y el correo: una copia que tolera datos mal formados (nunca se guarda ni se devuelve a la pantalla). */
-async function paraLeer(a) {
-  if (!a.datos || !(await datosValidados())) return a
-  return { ...a, datos: vistaSegura(V2.formulario(a.tipo) ?? V1.formulario(a.tipo), a.datos) }
+async function paraLeer(a, req, cortar = true) {
+  if (!a.datos) return a
+  let datos = a.datos
+  const def = V2.formulario(a.tipo) ?? V1.formulario(a.tipo)
+  if (await datosValidados()) datos = vistaSegura(def, datos)
+  // NOVEDAD:seguridad-ronda-1: para el PDF y el correo, las palabras larguísimas sin espacios se parten (lo guardado no cambia); la firma de quien firma es lo único que no se corta.
+  // `cortar: false` entrega el dato original (de él salen los destinatarios del correo).
+  if (cortar && req && (await rondaActiva(req))) datos = conPalabrasCortas(datos, cortarPalabras, def)
+  return datos === a.datos ? a : { ...a, datos }
 }
 /** …y su formato debe existir en la versión aprobada */
 const formatoDe = (v, a) => {
@@ -364,24 +392,51 @@ router.put('/:id', h(async (req, res) => {
   const a = await actaPermitida(req)
   if (a.userId !== req.user.id) throw new HttpError(403, 'Solo quien hace el acta puede cambiarla.')
   if (a.estado !== 'borrador') throw new HttpError(409, 'El acta ya está finalizada: no se puede cambiar.')
-  formatoDe(await version(req), a)
+  const def = formatoDe(await version(req), a)
   const datos = req.body?.datos
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) throw new HttpError(400, 'Datos del acta no válidos.')
-  res.json({ acta: await guardarDatosActa(a.id, revisarDatos(datos, await datosValidados())) })
+  res.json({ acta: await guardarDatosActa(a.id, revisarDatos(datos, await datosValidados(), await rondaActiva(req), { def, previo: a.datos })) })
 }))
 
 /** Tamaño de los datos y cada imagen que traen (las firmas) sana: se revisa al guardar el borrador y al finalizar. */
-function revisarDatos(datos, validar = false) {
+function revisarDatos(datos, validar = false, ronda = false, { def = null, previo = null, imagenes = true } = {}) {
   if (JSON.stringify(datos).length > 2.5 * 1048576) throw new HttpError(413, 'El acta es demasiado grande (revisa el tamaño de las firmas).')
   // NOVEDAD:actas-datos-validados — se rechaza solo lo peligroso o desmesurado; lo demás se guarda tal cual
   if (validar) {
     const problema = problemaDeDatos(datos)
     if (problema) throw new HttpError(400, `El acta trae datos que no se pueden guardar: ${problema}`, { code: 'DATOS_INVALIDOS' })
   }
-  if (!imagenesDeDatosSanas(datos)) throw new HttpError(400, 'Una de las firmas del acta está dañada o no es una imagen PNG o JPG. Vuelve a firmar.', { code: 'FIRMA_DANADA' })
+  if (!ronda) {
+    if (!imagenesDeDatosSanas(datos)) throw new HttpError(400, 'Una de las firmas del acta está dañada o no es una imagen PNG o JPG. Vuelve a firmar.', { code: 'FIRMA_DANADA' })
+    return datos
+  }
+  // NOVEDAD:seguridad-ronda-1 — topes pensados para el PDF: largo de cada texto libre según el FORMATO REAL (2 000 solo en las columnas de una tabla, 5 000 en los demás textos) y tamaño, cantidad
+  // y peso de las firmas (solo al guardar o finalizar). Política de compatibilidad: lo que ya estaba guardado y viaja SIN cambios (un texto largo, una firma grande de un borrador anterior)
+  // se conserva y no se vuelve a medir; solo se valida lo nuevo o reemplazado. Las firmas se analizan UNA vez: cabecera (formato y medidas) antes de abrir ningún cuerpo.
+  const largo = problemaDeTextoLargo(datos, { texto: TEXTO_MAX, celda: CELDA_MAX, def, heredadas: previo ? valoresHeredados(previo) : null })
+  if (largo) throw new HttpError(400, `El acta trae datos que no se pueden guardar: ${largo}`, { code: 'DATOS_INVALIDOS' })
+  if (imagenes) revisarFirmas(datos, previo)
   return datos
 }
+/** NOVEDAD:seguridad-ronda-1 — firmas: lado, cantidad y píxeles acumulados leyendo cabeceras, y luego cada cuerpo nuevo una sola vez (ver analizarFirmas). */
+function revisarFirmas(datos, previo = null) {
+  const f = analizarFirmas(datos, { lado: FIRMA_LADO_MAX, max: FIRMAS_MAX_POR_ACTA, pixeles: FIRMAS_PIXELES_MAX, previo })
+  if (f) throw new HttpError(400, f.mensaje, { code: f.codigo })
+}
 
+/** NOVEDAD:seguridad-ronda-1 — al finalizar: si lo que excede es la firma guardada en «Mi firma» (sola ya pasa del tope), el mensaje lo dice y pide subirla de nuevo; si no, el aviso de siempre. */
+async function revisarFirmasFinal(req, datos, previo) {
+  try {
+    revisarFirmas(datos, previo)
+  } catch (err) {
+    if (err?.code === 'FIRMA_DEMASIADO_GRANDE') {
+      const perfil = await firmaDe(req.user.id)
+      const sola = perfil ? analizarFirmas({ firmas: { funcionarios: [{ firma: perfil }] } }, { lado: FIRMA_LADO_MAX, max: FIRMAS_MAX_POR_ACTA, pixeles: FIRMAS_PIXELES_MAX }) : null
+      if (sola?.codigo === 'FIRMA_DEMASIADO_GRANDE') throw new HttpError(400, 'Tu firma guardada en Ajustes → Mi firma es demasiado grande: súbela de nuevo.', { code: 'FIRMA_DEMASIADO_GRANDE' })
+    }
+    throw err
+  }
+}
 /**
  * Seguridad: quien finaliza va siempre como primer funcionario con sus datos reales (nombre; documento, cargo e institución de «Mi firma»,
  * los mismos de GET /perfil) y su firma guardada. Si un dato no está en «Mi firma», vale el que escribió en el acta; si no tiene firma
@@ -405,26 +460,52 @@ router.post('/:id/finalizar', h(async (req, res) => {
   const v = await version(req)
   const def = formatoDe(v, a)
   let datos = req.body?.datos && typeof req.body.datos === 'object' && !Array.isArray(req.body.datos) ? req.body.datos : a.datos
-  revisarDatos(datos, await datosValidados())
+  const ronda = await rondaActiva(req) // NOVEDAD:seguridad-ronda-1
+  // con la novedad: lo ya guardado (a.datos) y viajando sin cambios se conserva; las firmas se miden UNA vez sobre el conjunto EFECTIVO (ya con la firma de perfil puesta en lugar de la enviada)
+  revisarDatos(datos, await datosValidados(), ronda, { def, previo: a.datos, imagenes: false })
   // quien hace el documento (si el formato lleva firmas de funcionarios): sus datos reales y su firma
   let falta
   try {
     if (gruposDe(v, def).some((g) => g.grupo === 'funcionarios')) datos = await yoComoFuncionario(req, datos)
-    falta = v.F.faltantes(def, datos, { hallazgosObligatorios: v.ajustes })
+    let paraPdf = datos
+    if (ronda) {
+      await revisarFirmasFinal(req, datos, a.datos) // NOVEDAD:seguridad-ronda-1: el conjunto EFECTIVO (con la firma de «Mi firma» ya puesta), una sola vez
+      // y el presupuesto de EMISIÓN antes de finalizar (después ya no se puede cambiar): un borrador heredado cuyo PDF quedaría bloqueado no se finaliza; se corrige mientras es editable.
+      // Lo obligatorio se comprueba sobre la COPIA que recibirá el PDF (sin las imágenes que no se pueden medir): una firma que el PDF eliminaría no cuenta como puesta
+      paraPdf = exigirPresupuestoPdf({ ...a, datos }).datos
+    }
+    falta = v.F.faltantes(def, paraPdf, { hallazgosObligatorios: v.ajustes })
   } catch (err) {
     // NOVEDAD:actas-datos-validados: un dato mal formado (error de tipo o de forma) da un aviso claro; cualquier otro error (base de datos, red, HttpError) sigue su camino
     if (!esErrorDeForma(err) || !(await datosValidados())) throw err
     throw new HttpError(400, 'El acta tiene un dato con formato no válido (un campo que no es texto, lista o tabla como pide el formato). Revisa los campos y vuelve a llenarlos.', { code: 'DATOS_INVALIDOS' })
   }
   if (falta.length) throw new HttpError(400, `Falta: ${falta.join(', ')}.`, { code: 'INCOMPLETA', faltan: falta })
-  const final = await finalizarActa(a.id, { anio: anioCO(), numerar: V2.numeroActa, datos })
+  const final = await finalizarActa(a.id, { anio: anioCO(), numerar: V2.numeroActa, datos, estricto: ronda }) // NOVEDAD:seguridad-ronda-1: estricto = acta eliminada o ya cambiada → 409 (y el consecutivo no se gasta)
   // «Evidencias de las visitas»: queda pendiente cargar las fotos (aviso en la campana)
   if (v.evid) await crearAviso(req.user.id, { titulo: `Carga las evidencias del acta ${final.numero}`, texto: 'Toma o carga las fotos de la visita: llevan solas la marca de agua con la georreferencia.', ruta: `/actas/${a.id}` })
   res.json({ acta: final })
 }))
 
-router.get('/:id/pdf', h(async (req, res) => {
-  const a = await paraLeer(await actaPermitida(req, { lectura: true })) // NOVEDAD:actas-datos-validados: tolera datos mal formados
+// NOVEDAD:seguridad-ronda-1 — con ella, cada persona puede pedir hasta 60 PDF por hora (generarlos cuesta); sin ella, sin límite como hoy
+// El MISMO presupuesto lo usan las tres veces que se genera un PDF: la descarga, el envío a un correo y el envío a varios.
+async function cobrarPdf(req, res) {
+  const hh = await sumarIntento(`acta-pdf|${req.user.id}`, 3600)
+  if (hh.cuenta <= 60) return
+  res.set('Retry-After', String(Math.max(1, Math.ceil((hh.reinicio - Date.now()) / 1000))))
+  throw new HttpError(429, 'Pediste demasiados PDF en poco tiempo. Espera unos minutos e inténtalo de nuevo.', { code: 'DEMASIADOS_PDF' })
+}
+const limitePdf = siRonda(async (req, res, next) => {
+  try {
+    await cobrarPdf(req, res)
+    next()
+  } catch (err) {
+    next(err)
+  }
+})
+
+router.get('/:id/pdf', limitePdf, h(async (req, res) => {
+  const a = await paraLeer(await actaPermitida(req, { lectura: true }), req) // NOVEDAD:actas-datos-validados: tolera datos mal formados
   const v = await version(req)
   formatoDe(v, a)
   const pdf = await v.pdf(a)
@@ -434,7 +515,11 @@ router.get('/:id/pdf', h(async (req, res) => {
 
 // { para? } — enviar el PDF al correo del establecimiento (por defecto el que quedó en el acta), con copia a quien la hizo
 router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3600 }), h(async (req, res) => {
-  const a = await paraLeer(await actaPermitida(req)) // NOVEDAD:actas-datos-validados: tolera datos mal formados
+  const cruda = await actaPermitida(req)
+  const a = await paraLeer(cruda, req) // NOVEDAD:actas-datos-validados: tolera datos mal formados
+  // NOVEDAD:seguridad-ronda-1: el destinatario sale del dato ORIGINAL (sin palabras partidas); el corte es solo para el PDF y el texto del cuerpo
+  const ronda = await rondaActiva(req)
+  const original = ronda ? await paraLeer(cruda, req, false) : a
   if (a.estado !== 'finalizada') throw new HttpError(409, 'Primero finaliza el acta.')
   // seguridad: tope de correos por persona y por día (hora de Colombia), guardado en la base
   const claveEnvios = `envios|${req.user.id}|${diaCO()}`
@@ -442,8 +527,8 @@ router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3
   if (llevaHoy >= ENVIOS_POR_DIA) throw new HttpError(429, `Ya enviaste ${ENVIOS_POR_DIA} actas por correo hoy, que es el máximo por persona. Mañana puedes seguir; si es urgente, entrega el acta impresa o habla con el administrador.`, { code: 'TOPE_ENVIOS' })
   const c = await readContent()
   // NOVEDAD:acta-correo-varios — varios destinatarios: un correo por cada uno
-  if (hasDevKey(req) || novedadAprobada(c, 'acta-correo-varios')) return enviarAVarios(req, res, a, c, claveEnvios, llevaHoy)
-  const para = String(req.body?.para || a.datos.correo || '').trim().toLowerCase()
+  if (hasDevKey(req) || novedadAprobada(c, 'acta-correo-varios')) return enviarAVarios(req, res, a, c, claveEnvios, llevaHoy, original)
+  const para = String(req.body?.para || original.datos.correo || '').trim().toLowerCase()
   if (!CORREO_OK.test(para)) throw new HttpError(400, 'Escribe un correo válido para el establecimiento.')
   // «Correo del acta: aceptación y baja»: solo si quien atiende aceptó recibirla por correo, y nunca a un correo dado de baja
   const conAceptacion = hasDevKey(req) || novedadAprobada(c, 'correo-acepta-baja')
@@ -451,6 +536,7 @@ router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3
   if (conAceptacion && (await estaDeBaja(para))) throw new HttpError(409, 'Ese correo pidió no recibir más correos de la Secretaría. Entrega el acta impresa.', { code: 'CORREO_DE_BAJA' })
   const v = await version(req)
   const def = formatoDe(v, a)
+  if (ronda) await cobrarPdf(req, res) // NOVEDAD:seguridad-ronda-1: el PDF del correo cuenta contra los 60 por hora, igual que la descarga
   const pdf = await v.pdf(a)
   const { asunto, texto: base, pie } = cuerpoCorreo(req, v, def, a, c)
   let texto = base

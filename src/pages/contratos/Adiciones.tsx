@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { FolderOpen, FileArchive, FileText } from 'lucide-react'
-import { MAX_PDF_BYTES, MAX_PDF_TANDA, MAX_FILAS_ADICIONES, MENSAJE_ILEGIBLE, MENSAJE_FRAGMENTADO, MENSAJE_NO_ES_ADICION, calcularAdicion, legibilidadAdicion, particionar, puedeQuitar, quitar, reiniciar, revisarTanda, validarAdicion, type Advertencia, type CamposAdicion, type CalculoAdicion, type ResultadoAdicion } from '../../../shared/contratos/index.js'
+import { MAX_PDF_BYTES, MAX_PDF_TANDA, MAX_FILAS_ADICIONES, MENSAJE_ILEGIBLE, MENSAJE_FRAGMENTADO, MENSAJE_NO_ES_ADICION, acompanaRp2, avisoRp2Valor, avisosServidorVigentes, calcularAdicion, MENSAJE_DOS_ADICIONES, legibilidadAdicion, pagoMezclaDosAdiciones, resolverCdpAdicion, particionar, puedeQuitar, quitar, reiniciar, revisarTanda, validarAdicion, type Advertencia, type CamposAdicion, type CalculoAdicion, type RepartoRp, type ResolucionCdp, type ResultadoAdicion, type SaldoCdp } from '../../../shared/contratos/index.js'
 import { api, ApiError } from '../../lib/api.ts'
 import { entradasDe, textoDePdf, type Entrada } from '../../lib/contratos/extraer.ts'
 import { ConfirmarGuardar } from './Cargar.tsx'
@@ -11,10 +11,13 @@ import { pesos } from '../../lib/contratos/formato.ts'
 // Nada de lo leído se escribe en la consola ni se guarda en el navegador; el PDF nunca sale del equipo (solo su texto).
 interface ContratoRef { id: number; numeroContrato: string; componenteId: number | null; componente: string | null; nombreContratista: string; tieneActa: boolean; finActual: string | null; adiciones: number }
 interface Comun { campo: string; etiqueta: string; estado: 'coincide' | 'difiere' | 'sin-dato'; contrato: string; adicion: string; monto?: boolean }
-interface Calculo extends CalculoAdicion { finAnterior: string; mensualidad: number | null; rp1: string }
-type Analisis = ResultadoAdicion & { contrato: ContratoRef | null; yaCargada: boolean; comunes?: Comun[]; calculo: Calculo | null }
+// NOVEDAD:contratos-adiciones-pago-unico: con ella el servidor manda `pagoUnico` y el último pago del cronograma (ya unido) para unir el mes donde cambia el RP; NOVEDAD:contratos-adiciones-rp2-valor: `rp2ValorAuto`
+interface Calculo extends CalculoAdicion { finAnterior: string; mensualidad: number | null; rp1: string; pagoUnico?: boolean; saldos?: boolean; ultimoPago?: { item: number; desde: string; hasta: string; fecha?: string; descripcion?: string; valor: number; partes?: number } | null }
+type Analisis = ResultadoAdicion & { contrato: ContratoRef | null; yaCargada: boolean; comunes?: Comun[]; calculo: Calculo | null; rp2ValorAuto?: boolean; rp2ValorNovedad?: boolean; saldos?: { cdps: SaldoCdp[]; cdpVigente?: string }; saldosNovedad?: boolean; valorContrato?: ValorPrevio | null } // NOVEDAD:contratos-cronograma-saldos: los saldos de los CDP del contrato («según los RP cargados») y si la novedad está aprobada
+// NOVEDAD:contratos-cronograma-saldos — el valor del contrato antes de esta adición (inicial + adiciones anteriores); el «después» se calcula con el valor que se esté escribiendo
+interface ValorPrevio { inicial: number; adicionesPrevias: number; antes: number }
 interface Pregunta { contratoId: number; numeroContrato: string; nuevoFin: string }
-interface Resultado { indice: number; numeroContrato: string; estado: 'creado' | 'ya-existia' | 'error'; motivo?: string; errores?: { campo: string; mensaje: string }[]; contratoId?: number; nuevoFin?: string; reactivada?: boolean; preguntarActivar?: Pregunta; mensaje?: string }
+interface Resultado { indice: number; numeroContrato: string; estado: 'creado' | 'ya-existia' | 'error'; motivo?: string; errores?: { campo: string; mensaje: string }[]; contratoId?: number; nuevoFin?: string; reactivada?: boolean; aviso?: string; preguntarActivar?: Pregunta; mensaje?: string }
 type Ed = Record<string, string>
 interface Item {
   id: number
@@ -28,6 +31,12 @@ interface Item {
   comunes?: Comun[]
   calculo: Calculo | null
   yaCargada: boolean
+  rp2Auto?: boolean // NOVEDAD:contratos-adiciones-rp2-valor: el valor del RP 2 se llenó solo (no lo trajo el anexo)
+  rp2On?: boolean // NOVEDAD:contratos-adiciones-rp2-valor: la novedad está aprobada
+  saldosCdp?: SaldoCdp[] // NOVEDAD:contratos-cronograma-saldos: los CDP del contrato con lo comprometido y lo disponible (solo para quien ve montos)
+  saldosOn?: boolean // NOVEDAD:contratos-cronograma-saldos: la novedad está aprobada
+  cdpVigente?: string // NOVEDAD:contratos-cronograma-saldos: el CDP del RP más reciente: el «CDP existente» al dividir los gastos
+  valorPrevio?: ValorPrevio | null // NOVEDAD:contratos-cronograma-saldos: valor del contrato antes de esta adición (solo para quien ve montos)
   incluir: boolean
   tocados: string[]
   res?: Resultado
@@ -64,6 +73,8 @@ function editableDe(c: CamposAdicion): Ed {
   const e: Ed = {}
   for (const k of [...FIJOS, 'numeroAdicion', 'fechaSuscripcion', 'plazoMeses', 'plazoDias', 'valorAdicion']) e[k] = txt((c as unknown as Record<string, unknown>)[k])
   for (const g of ['cdp', 'rp2'] as const) for (const k of ['numero', 'valor', 'fecha']) if (g === 'cdp' || k !== 'fecha') e[`${g}.${k}`] = txt((c[g] as unknown as Record<string, unknown>)[k])
+  e.cdpModo = '' // NOVEDAD:contratos-cronograma-saldos: '' | 'cubre-todo' | 'dividir'
+  e['cdpExistente.parte'] = ''
   return e
 }
 
@@ -73,6 +84,9 @@ function aFila(ed: Ed, contrato: ContratoRef | null): Record<string, unknown> {
   for (const k of [...FIJOS, 'numeroAdicion', 'fechaSuscripcion', 'plazoMeses', 'plazoDias', 'valorAdicion']) f[k] = NUMERICOS.has(k) ? aNum(ed[k] ?? '') : ed[k] ?? ''
   f.cdp = { numero: ed['cdp.numero'] ?? '', valor: aNum(ed['cdp.valor'] ?? ''), fecha: ed['cdp.fecha'] ?? '' }
   f.rp2 = { numero: ed['rp2.numero'] ?? '', valor: aNum(ed['rp2.valor'] ?? '') }
+  // NOVEDAD:contratos-cronograma-saldos: solo si la persona eligió cómo se respalda el RP nuevo (el servidor decide si hace falta y arma el reparto por CDP)
+  if (ed.cdpModo) f.cdpModo = ed.cdpModo
+  if (ed.cdpModo === 'dividir' && (ed['cdpExistente.parte'] ?? '') !== '') f.cdpExistente = { parte: aNum(ed['cdpExistente.parte'] ?? '') }
   if (contrato && (ed.numeroContrato ?? '').replace(/\D+/g, '') === contrato.numeroContrato) f.contratoId = contrato.id
   return f
 }
@@ -83,8 +97,18 @@ function calculoDe(it: Item): CalculoAdicion | null {
   if (!k) return null
   const v = aFila(it.ed, it.contrato) as { plazoMeses: number | string | null; plazoDias: number | string | null; valorAdicion: number | string | null; numeroAdicion: number | string | null }
   const n = (x: unknown) => (typeof x === 'number' ? x : 0)
-  const r = calcularAdicion({ finOriginal: k.finAnterior, meses: n(v.plazoMeses), dias: n(v.plazoDias), valorAdicion: n(v.valorAdicion), mensualidad: k.mensualidad, rp1: k.rp1, rp2: it.ed['rp2.numero'] ?? '', numeroAdicion: txt(v.numeroAdicion) })
+  const r = calcularAdicion({ finOriginal: k.finAnterior, meses: n(v.plazoMeses), dias: n(v.plazoDias), valorAdicion: n(v.valorAdicion), mensualidad: k.mensualidad, rp1: k.rp1, rp2: it.ed['rp2.numero'] ?? '', numeroAdicion: txt(v.numeroAdicion), ...(k.pagoUnico ? { pagoUnico: true, ultimoPago: k.ultimoPago ?? null, ...(k.saldos ? { saldos: true } : {}) } : {}) }) // NOVEDAD:contratos-adiciones-pago-unico; NOVEDAD:contratos-cronograma-saldos
   return r.ok ? r : null
+}
+
+/** NOVEDAD:contratos-cronograma-saldos — con qué CDP se respalda el RP nuevo, con lo que hay en pantalla (el CDP existente es el del RP más reciente). null si no hay saldos. */
+function resolucionDe(it: Item): ResolucionCdp | null {
+  if (!it.saldosOn || !it.saldosCdp?.length) return null
+  const vc = aNum(it.ed['cdp.valor'] ?? '')
+  const vr = aNum(it.ed['rp2.valor'] ?? '')
+  const va = aNum(it.ed.valorAdicion ?? '')
+  const parte = aNum(it.ed['cdpExistente.parte'] ?? '')
+  return resolverCdpAdicion({ cdps: it.saldosCdp, cdpVigente: it.cdpVigente, cdp: { numero: it.ed['cdp.numero'] ?? '', valor: typeof vc === 'number' ? vc : null, fecha: it.ed['cdp.fecha'] ?? '' }, valorRp: typeof vr === 'number' ? vr : typeof va === 'number' ? va : null, modo: it.ed.cdpModo ?? '', existente: { numero: it.cdpVigente, parte: typeof parte === 'number' ? parte : null } })
 }
 
 /** Los avisos: errores de la revisión (siempre) y lo que dijo el servidor mientras la persona no haya tocado ese dato. */
@@ -92,9 +116,27 @@ function avisosDe(it: Item, calc: CalculoAdicion | null): Advertencia[] {
   const propios: Advertencia[] = validarAdicion(aFila(it.ed, it.contrato)).errores.map((e) => ({ campo: e.campo, nivel: 'error', mensaje: e.mensaje }))
   const v = aFila(it.ed, it.contrato) as { valorAdicion: number | string | null }
   if (calc && typeof v.valorAdicion === 'number' && calc.suma !== v.valorAdicion) propios.push({ campo: 'cronograma', nivel: 'error', mensaje: `La suma de los pagos nuevos (${pesos(calc.suma)}) no es el valor de la adición (${pesos(v.valorAdicion)}). Corrige el plazo o el valor.` })
-  const tocado = (c: string) => it.tocados.includes(c) || it.tocados.includes(cabeza(c))
+  // NOVEDAD:contratos-adiciones-rp2-valor: si el valor del RP 2 queda distinto del de la adición, sale «Revisar» (también al editarlo)
+  const r2 = aNum(it.ed['rp2.valor'] ?? '')
+  const avisoR2 = avisoRp2Valor({ rp2On: it.rp2On, valorAdicion: typeof v.valorAdicion === 'number' ? v.valorAdicion : null, valorRp2: typeof r2 === 'number' ? r2 : null })
+  if (avisoR2) propios.push(avisoR2)
+  // NOVEDAD:contratos-cronograma-saldos: (1) la adición exige su RP 2 con número y valor; (2) un pago no puede tener dos adiciones; (3) el RP nuevo se respalda con un CDP que alcanza: si no cabe en el disponible del
+  // existente se pregunta si el CDP nuevo cubre todo o se dividen los gastos, y sin completarlo no se guarda. Todo se recalcula al editar.
+  if (it.saldosOn) {
+    if (!(it.ed['rp2.numero'] ?? '').trim()) propios.push({ campo: 'rp2.numero', nivel: 'error', mensaje: 'Escribe el número del RP 2: cada adición lleva su RP 2 con número y valor, y el anexo no lo trae.' })
+    if (typeof r2 !== 'number' || r2 < 1) propios.push({ campo: 'rp2.valor', nivel: 'error', mensaje: 'Escribe el valor del RP 2: cada adición lleva su RP 2 con número y valor.' })
+    const partes = it.calculo?.ultimoPago?.partes ?? 0
+    const mezcla = calc && it.calculo?.ultimoPago ? pagoMezclaDosAdiciones({ item: it.calculo.ultimoPago.item, reparto: Array.from({ length: partes }, () => ({}) as RepartoRp) }, calc.filas) : null
+    if (mezcla) propios.push({ campo: 'cronograma', nivel: 'error', mensaje: MENSAJE_DOS_ADICIONES(mezcla.item) })
+    const res = resolucionDe(it)
+    if (res) {
+      for (const e of res.errores) propios.push({ campo: e.campo, nivel: 'error', mensaje: e.mensaje })
+      for (const x of res.avisos) propios.push({ campo: x.campo, nivel: x.nivel, mensaje: x.mensaje })
+      if (res.mensaje) propios.push({ campo: 'cdp', nivel: 'info', mensaje: res.mensaje })
+    }
+  }
   // lo que el servidor dijo del cálculo ya no vale en cuanto se edita el plazo o el valor
-  const delServidor = it.adv.filter((a) => !tocado(a.campo) && !(a.campo === 'cronograma' && (tocado('plazoMeses') || tocado('plazoDias') || tocado('valorAdicion'))))
+  const delServidor = avisosServidorVigentes(it.adv, { tocados: it.tocados, rp2On: it.rp2On })
   return [...propios, ...delServidor.filter((a) => !propios.some((p) => p.campo === a.campo && p.mensaje === a.mensaje))]
 }
 
@@ -130,16 +172,88 @@ function LineasComunes({ lista }: { lista: Comun[] }) {
   )
 }
 
+/** NOVEDAD:contratos-adiciones-pago-unico — un pago del cronograma: sale de un RP; si el RP cambia a mitad de mes es UN solo pago (se paga todo junto) y el reparto solo dice de qué RP sale cada parte. */
+function PagoUnico({ p, saldos }: { p: CalculoAdicion['filas'][number]; saldos: boolean }) {
+  const u = p.pago
+  return (
+    <li className="rounded-lg bg-white p-2 ring-1 ring-black/5">
+      <p className="font-semibold">Pago {p.item} · {pesos(u ? u.valor : p.valor)} <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-normal">{u ? 'un solo pago' : 'calculado'}</span></p>
+      <p className="text-slate-700">Periodo {fecha(u ? u.desde : p.desde)} al {fecha(p.hasta)}{u ? ` · fecha de pago ${fecha(u.fecha)}` : ` · ${p.dias} días`}</p>
+      {u?.descripcion ? <p className="break-words text-slate-700">{u.descripcion}</p> : null}
+      <p className="text-slate-700">Sale del {p.rp}</p>
+      {p.reparto.length > 1 ? (
+        <>
+          {/* NOVEDAD:contratos-cronograma-saldos: «Se paga todo junto» solo si de verdad se unió; sin número de RP 2 sale «RP 2 (sin número)» */}
+          <p className="mt-1 text-slate-700">{!saldos || u ? 'Se paga todo junto; el reparto solo dice de qué RP sale cada parte:' : 'Reparto por RP:'}</p>
+          <ul className="list-disc pl-5 text-slate-700">{p.reparto.map((r, i) => <li key={i}>{r.adicion ? 'RP 2' : 'RP 1'}{r.rp ? ` (${r.rp})` : saldos && r.adicion ? ' (sin número)' : ''}: {r.dias} días · {pesos(r.valor)}</li>)}</ul>
+        </>
+      ) : null}
+    </li>
+  )
+}
+
+/** NOVEDAD:contratos-cronograma-saldos — lo que ya tiene el contrato en cada CDP, «según los RP cargados» (no es la disponibilidad verificada de la entidad). */
+function SaldoCdpPrevio({ cdps }: { cdps: SaldoCdp[] }) {
+  const sv = (n: number | null) => (typeof n === 'number' ? pesos(n) : 'sin valor')
+  return (
+    <section aria-label="Saldo del CDP del contrato" className="space-y-1 rounded-lg bg-slate-50 p-3 text-sm">
+      <h4 className="font-bold text-slate-700">Saldo del CDP del contrato (según los RP cargados)</h4>
+      {cdps.map((c) => <p key={c.numero || 'sin'} className="break-words text-slate-700">CDP {c.numero || 'sin número'}: valor {sv(c.valor)} · comprometido {pesos(c.comprometido)} ({c.rps.join(' + ')}) · disponible {sv(c.disponible)}</p>)}
+    </section>
+  )
+}
+
+/** NOVEDAD:contratos-cronograma-saldos — el valor del RP va aparte; lo que cambia con la adición es el valor del CONTRATO: antes → después. */
+function ValorContrato({ v, valorAdicion, valorRp }: { v: ValorPrevio; valorAdicion: number | null; valorRp: number | null }) {
+  const despues = valorAdicion === null ? null : v.antes + valorAdicion
+  return (
+    <section data-guia="adiciones-valor-contrato" data-vacio={valorAdicion === null ? '' : undefined} aria-label="Valor del contrato" className="space-y-1 rounded-lg bg-slate-50 p-3 text-sm">
+      <h4 className="font-bold text-slate-700">Valor del contrato</h4>
+      <p className="break-words text-slate-800">Antes: <strong>{pesos(v.antes)}</strong> → Después: <strong>{despues === null ? 'escribe el valor de la adición' : pesos(despues)}</strong></p>
+      <p className="break-words text-slate-600">Valor inicial {pesos(v.inicial)}{v.adicionesPrevias ? ` + adiciones anteriores ${pesos(v.adicionesPrevias)}` : ''}{valorAdicion === null ? '' : ` + esta adición ${pesos(valorAdicion)}`}. El valor del RP 2{valorRp === null ? '' : ` (${pesos(valorRp)})`} va aparte: no cambia el valor del contrato.</p>
+    </section>
+  )
+}
+
+/** NOVEDAD:contratos-cronograma-saldos — ¿alcanza el CDP? Si el RP nuevo no cabe en lo disponible del CDP existente, se pregunta si el CDP nuevo cubrirá todo el RP o se dividen los gastos. */
+function PreguntaCdp({ it, res, avisos, cambiar, bloqueada }: { it: Item; res: ResolucionCdp | null; avisos: Advertencia[]; cambiar: (k: string, v: string) => void; bloqueada: boolean }) {
+  const modo = it.ed.cdpModo ?? ''
+  const pregunta = Boolean(res?.pregunta)
+  const radio = 'flex min-h-[44px] items-center gap-3 text-sm'
+  const delModo = avisos.filter((a) => a.campo === 'cdpModo')
+  return (
+    <div data-guia="adiciones-cdp-alcanza" data-vacio={pregunta ? undefined : ''} className="space-y-3">
+      {it.saldosCdp?.length ? <SaldoCdpPrevio cdps={it.saldosCdp} /> : null}
+      {res?.mensaje ? <p className="break-words rounded-lg bg-slate-50 p-3 text-sm text-slate-800">{res.mensaje}</p> : null}
+      {pregunta ? (
+        <fieldset disabled={bloqueada} className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">
+          <legend className="text-sm font-bold">¿El CDP nuevo cubrirá todo el RP o se dividen los gastos?</legend>
+          <p className="text-sm">El RP nuevo no cabe en lo disponible del CDP {res?.existente?.numero || 'existente'}. Escribe arriba, en «CDP de la adición», el número, la fecha y el valor del CDP nuevo.</p>
+          <label className={radio}><input type="radio" name={`cdp-modo-${it.id}`} className="size-6 shrink-0" checked={modo === 'cubre-todo'} onChange={() => cambiar('cdpModo', 'cubre-todo')} />El CDP nuevo cubre todo el RP (el existente no se toca)</label>
+          <label className={radio}><input type="radio" name={`cdp-modo-${it.id}`} className="size-6 shrink-0" checked={modo === 'dividir'} onChange={() => cambiar('cdpModo', 'dividir')} />Se dividen los gastos: una parte del CDP existente y el resto del CDP nuevo</label>
+          {modo === 'dividir' ? (
+            <div className="space-y-1">
+              <Dato id={`d${it.id}-cdpExistente-parte`} rotulo={`Parte que sale del CDP ${res?.existente?.numero || 'existente'} (pesos; por defecto todo lo disponible)`} tipo="num" valor={it.ed['cdpExistente.parte'] ?? ''} avisos={avisos.filter((a) => a.campo === 'cdpExistente.parte')} onChange={(v) => cambiar('cdpExistente.parte', v)} />
+              {typeof res?.restoSugerido === 'number' ? <p className="text-sm">El resto, <strong>{pesos(res.restoSugerido)}</strong>, sale del CDP nuevo.</p> : null}
+            </div>
+          ) : null}
+          {delModo.map((a, i) => <Aviso key={i} a={a} />)}
+        </fieldset>
+      ) : null}
+    </div>
+  )
+}
+
 /** El nuevo fin y los pagos nuevos con su reparto por RP (se recalcula al editar). */
 function Calculo({ calc, k, rp2 }: { calc: CalculoAdicion | null; k: Calculo | null; rp2: string }) {
   if (!k) return <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">No se pudo calcular el nuevo fin: el contrato necesita su acta de inicio.</p>
   if (!calc) return <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Con esos datos no se puede calcular el nuevo fin ni los pagos. Revisa el plazo y el valor.</p>
   return (
-    <section aria-label="Cálculo de la adición" className="space-y-2 rounded-lg bg-sky-50 p-3 text-sm text-sky-950">
+    <section data-guia="adiciones-pagos" aria-label="Cálculo de la adición" className="space-y-2 rounded-lg bg-sky-50 p-3 text-sm text-sky-950">
       <h4 className="font-bold">Nuevo fin y pagos nuevos</h4>
       <p>Fin original: <strong>{fecha(k.finAnterior)}</strong> · Nuevo fin: <strong>{fecha(calc.finNuevo)}</strong> · {calc.totalDias} días de adición.</p>
       <ul className="space-y-2">
-        {calc.filas.map((p) => (
+        {calc.filas.map((p) => k.pagoUnico ? <PagoUnico key={p.item} p={p} saldos={k.saldos === true} /> : (
           <li key={p.item} className="rounded-lg bg-white p-2 ring-1 ring-black/5">
             <p className="font-semibold">Pago nuevo {p.item} · {pesos(p.valor)} <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-normal">calculado</span></p>
             <p className="text-slate-700">Periodo {fecha(p.desde)} al {fecha(p.hasta)} · {p.dias} días</p>
@@ -187,6 +301,7 @@ function Tarjeta({ it, bloqueada, cambiar, incluir, quitarEste, preguntar }: { i
               {it.res.estado === 'error' ? it.res.motivo : it.res.mensaje}
               {it.res.estado === 'creado' && it.res.nuevoFin ? ` El contrato llega hasta el ${fecha(it.res.nuevoFin)}.` : ''}
               {it.res.estado === 'creado' && it.res.reactivada ? ' La cuenta estaba desactivada por vencimiento y se reactivó.' : ''}
+              {it.res.estado === 'creado' && it.res.aviso ? ` ${it.res.aviso}` : ''}{/* NOVEDAD:contratos-cronograma-saldos */}
               {it.res.contratoId ? <> <a href={`#/contratos/${it.res.contratoId}`} className="font-semibold underline">Ver la ficha</a></> : null}
             </div>
           ) : null}
@@ -215,14 +330,22 @@ function Tarjeta({ it, bloqueada, cambiar, incluir, quitarEste, preguntar }: { i
           ) : null}
           {sueltos.map((a, i) => <Aviso key={i} a={a} />)}
           {it.comunes?.length ? <LineasComunes lista={it.comunes} /> : null}
-          {GRUPOS.map((g) => (
-            <fieldset key={g.titulo} disabled={bloqueada} className="space-y-3">
-              <legend className="mb-1 text-sm font-bold text-slate-700">{g.titulo}</legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {g.campos.map(([k, rotulo, tipo]) => <Dato key={k} id={`d${it.id}-${k}`} rotulo={rotulo} tipo={tipo} valor={it.ed[k] ?? ''} avisos={de(k)} onChange={(v) => cambiar(k, v)} />)}
-              </div>
-            </fieldset>
-          ))}
+          {GRUPOS.map((g) => {
+            const grupo = (
+              <fieldset key={g.titulo} disabled={bloqueada} className="space-y-3">
+                <legend className="mb-1 text-sm font-bold text-slate-700">{g.titulo}</legend>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {g.campos.map(([k, rotulo, tipo]) => <Dato key={k} id={`d${it.id}-${k}`} rotulo={rotulo} tipo={tipo} valor={it.ed[k] ?? ''} avisos={de(k)} onChange={(v) => cambiar(k, v)} />)}
+                </div>
+              </fieldset>
+            )
+            // NOVEDAD:contratos-adiciones-fechas: la guía señala el bloque «CDP de la adición» (con su ejemplo si todavía no trae número)
+            // NOVEDAD:contratos-adiciones-rp2-valor: la guía señala el bloque «RP 2 de la adición» (con su ejemplo si todavía no trae número)
+            if (g.titulo === 'RP 2 de la adición') return <div key={g.titulo} data-guia="adiciones-rp2" data-vacio={!it.ed['rp2.numero'] ? '' : undefined}>{grupo}</div>
+            return g.titulo === 'CDP de la adición' ? <div key={g.titulo} data-guia="adiciones-cdp" data-vacio={!it.ed['cdp.numero'] ? '' : undefined}>{grupo}</div> : grupo
+          })}
+          {it.saldosOn && it.valorPrevio ? <ValorContrato v={it.valorPrevio} valorAdicion={typeof aNum(it.ed.valorAdicion ?? '') === 'number' ? (aNum(it.ed.valorAdicion ?? '') as number) : null} valorRp={typeof aNum(it.ed['rp2.valor'] ?? '') === 'number' ? (aNum(it.ed['rp2.valor'] ?? '') as number) : null} /> : null}
+          {it.saldosOn && it.saldosCdp?.length ? <PreguntaCdp it={it} res={resolucionDe(it)} avisos={avisos} cambiar={cambiar} bloqueada={bloqueada} /> : null}
           <Calculo calc={calc} k={it.calculo} rp2={it.ed['rp2.numero'] ?? ''} />
           {de('cronograma').filter((a) => a.nivel !== 'error').map((a, i) => <Aviso key={`c${i}`} a={a} />)}
         </div>
@@ -310,7 +433,7 @@ export default function Adiciones() {
         }
         const adv = [...a.advertencias]
         if (a.yaCargada) adv.unshift({ campo: 'numeroAdicion', nivel: 'info', mensaje: 'Esta adición ya está cargada: si la incluyes, no se cambia nada.' })
-        poner(n.id, { estado: 'listo', ed: editableDe(a.campos), adv, comunes: a.comunes, calculo: a.calculo, contrato: a.contrato, yaCargada: a.yaCargada, incluir: !a.yaCargada })
+        poner(n.id, { estado: 'listo', ed: editableDe(a.campos), adv, comunes: a.comunes, calculo: a.calculo, contrato: a.contrato, yaCargada: a.yaCargada, saldosCdp: a.saldos?.cdps, cdpVigente: a.saldos?.cdpVigente, valorPrevio: a.valorContrato ?? null, saldosOn: a.saldosNovedad === true, rp2Auto: a.rp2ValorAuto === true, rp2On: a.rp2ValorNovedad === true, incluir: !a.yaCargada })
       } catch (err) {
         poner(n.id, { estado: 'rechazado', mensaje: err instanceof ApiError || err instanceof Error ? err.message : 'No se pudo leer este PDF.' })
         if (err instanceof ApiError && (err.status === 403 || err.status === 429)) break
@@ -406,7 +529,7 @@ export default function Adiciones() {
         {items.map((it) =>
           it.estado === 'listo' ? (
             <Tarjeta key={it.id} it={it} bloqueada={ocupado || it.res?.estado === 'creado' || it.res?.estado === 'ya-existia'}
-              cambiar={(k, v) => poner(it.id, (x) => ({ ed: { ...x.ed, [k]: v }, tocados: tocar(x, k), ...editar(x) }))}
+              cambiar={(k, v) => poner(it.id, (x) => ({ ed: { ...x.ed, [k]: v, ...(acompanaRp2(x, k) ? { 'rp2.valor': v } : {}) }, tocados: tocar(x, k), ...editar(x) }))} /* NOVEDAD:contratos-adiciones-rp2-valor: mientras no se toque, el valor del RP 2 acompaña al de la adición */
               incluir={(v) => poner(it.id, { incluir: v })} quitarEste={() => setItems((l) => quitar(l, it.id))} preguntar={(si) => void preguntar(it, si)} />
           ) : (
             <div key={it.id} className={`rounded-2xl p-4 text-sm ring-1 ${it.estado === 'rechazado' ? 'bg-red-50 text-red-900 ring-red-200' : 'bg-white text-slate-700 ring-black/5'}`}>

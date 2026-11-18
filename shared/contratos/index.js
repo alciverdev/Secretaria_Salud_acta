@@ -10,6 +10,10 @@ export { validarActa, MAX_FILAS_ACTAS } from './validarActa.js'
 // NOVEDAD:contratos-ficha-unica — el dato vigente del contrato y del acta, una sola vez y con su origen
 export { contieneFrase, mezclarContratoActa, separarActa, reconstruirActa, compararComunes, rellenarActa, COMUNES } from './vigente.js'
 // NOVEDAD:contratos-adiciones — lector del anexo de adición, su cálculo (nuevo fin y pagos) y su validación en el servidor
-export { analizarAdicion, verificarAdicion, calcularAdicion, camposAdicionVacios, finLogico360, legibilidadAdicion, sumarPlazo30, dias360, MENSAJE_NO_ES_ADICION, MAX_FILAS_ADICIONES, MAX_PAGOS_ADICION } from './adiciones.js'
+export { analizarAdicion, verificarAdicion, calcularAdicion, unirPagosAdiciones, pagoMezclaDosAdiciones, MENSAJE_DOS_ADICIONES, rpTexto, proponerValorRp2, avisoRp2Valor, acompanaRp2, avisosServidorVigentes, camposAdicionVacios, finLogico360, legibilidadAdicion, sumarPlazo30, dias360, MENSAJE_NO_ES_ADICION, MAX_FILAS_ADICIONES, MAX_PAGOS_ADICION } from './adiciones.js'
 export { validarAdicion } from './validarAdicion.js'
 export { aplicarAdiciones } from './vigente.js'
+// NOVEDAD:contratos-cronograma-saldos — saldos por RP y por CDP a partir del cronograma, y ¿el CDP alcanza para una adición?
+export { calcularSaldos, evaluarCdpAdicion, resolverCdpAdicion, saldosDeContrato, cdpInicial, mensualidadDeFicha, valorDelContrato, plazoOriginalDias, TOLERANCIA_PESOS_RP1 } from './saldos.js'
+// NOVEDAD:contratos-pagos-marcados — la ventana de marcado (del día 1 al 10 del mes siguiente, hora de Colombia); los días se cambian en un solo sitio (ventana.js)
+export { VENTANA_MARCADO, ZONA_VENTANA, hoyEnBogota, ventanaDePago } from './ventana.js'

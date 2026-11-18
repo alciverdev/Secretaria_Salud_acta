@@ -1,10 +1,12 @@
 import { Router } from 'express'
 import { cifrar, descifrar } from '../archivos.js'
 import { requireAuth } from '../auth.js'
-import { actualizarUsuario, borrarArchivo, guardarArchivo, leerArchivo } from '../datos.js'
+import { borrarArchivo, leerArchivo } from '../datos.js'
+import { actualizarPropio, guardarPropio } from '../escrituraPropia.js' // NOVEDAD:seguridad-ronda-1
 import { requireNovedad, sinArchivo } from '../guardNovedad.js'
 import { HttpError, hasDevKey } from '../security.js'
-import { imagenSana } from '../imagenes.js'
+import { cabeceraDe, imagenSana } from '../imagenes.js'
+import { FIRMA_LADO_MAX, rondaActiva } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 import { novedadAprobada } from '../../../shared/control.js'
 import { readContent } from '../store.js'
 
@@ -46,7 +48,7 @@ router.put('/', h(async (req, res) => {
     const vacios = [['documento', 'el documento de identidad'], ['cargo', 'el cargo'], ['institucion', 'la institución']].filter(([k]) => !perfil[k]).map(([, t]) => t)
     if (vacios.length) throw new HttpError(400, `Escribe ${vacios.join(', ')}: son obligatorios para firmar las actas.`)
   }
-  await actualizarUsuario(req.user.id, { perfil })
+  await actualizarPropio(req, req.user.id, { perfil })
   res.json({ perfil })
 }))
 
@@ -62,8 +64,14 @@ router.put('/firma', h(async (req, res) => {
   if (!m) throw new HttpError(400, 'La firma debe ser una imagen PNG o JPG.')
   const buf = Buffer.from(m[2], 'base64')
   if (buf.length > 400 * 1024) throw new HttpError(413, 'La imagen de la firma pesa más de 400 KB.')
+  // NOVEDAD:seguridad-ronda-1: la firma guardada va a todas las actas y al PDF; la app ya la deja en 1200 px de lado como máximo. Se lee la CABECERA (formato y medidas, sin inflar) antes de abrir el cuerpo.
+  if (await rondaActiva(req)) {
+    const dim = cabeceraDe(buf)
+    if (!dim) throw new HttpError(400, 'La imagen de la firma está dañada. Dibújala de nuevo o carga otra.')
+    if (dim.ancho > FIRMA_LADO_MAX || dim.alto > FIRMA_LADO_MAX) throw new HttpError(400, `La imagen de la firma es demasiado grande (máximo ${FIRMA_LADO_MAX} px por lado). Dibújala de nuevo o carga otra más pequeña.`, { code: 'FIRMA_DEMASIADO_GRANDE' })
+  }
   if (!imagenSana(buf)) throw new HttpError(400, 'La imagen de la firma está dañada. Dibújala de nuevo o carga otra.')
-  await guardarArchivo(req.user.id, 'firma', `image/${m[1]}`, cifrar(buf))
+  await guardarPropio(req, req.user.id, 'firma', `image/${m[1]}`, cifrar(buf))
   res.json({ ok: true })
 }))
 
@@ -87,7 +95,7 @@ router.put('/foto', h(async (req, res) => {
   const buf = Buffer.from(m[2], 'base64')
   if (buf.length > 400 * 1024) throw new HttpError(413, 'La foto pesa más de 400 KB.')
   if (!imagenSana(buf)) throw new HttpError(400, 'La foto está dañada. Elige otra.')
-  await guardarArchivo(req.user.id, 'avatar', `image/${m[1]}`, cifrar(buf))
+  await guardarPropio(req, req.user.id, 'avatar', `image/${m[1]}`, cifrar(buf))
   res.json({ ok: true })
 }))
 

@@ -78,6 +78,17 @@ export const elegirDatoActivo = async (req) => hasDevKey(req) || novedadAprobada
 export const primerIngresoActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'primer-ingreso-cedula')
 // NOVEDAD:contratos-adiciones
 export const contratosAdicionesActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-adiciones')
+// NOVEDAD:contratos-adiciones-fechas — el lector de adiciones entiende el CDP y la fecha de suscripción también en formato numérico dd/mm/aaaa
+export const adicionesFechasActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-adiciones-fechas')
+// NOVEDAD:contratos-adiciones-pago-unico — el mes donde cambia el RP es un solo pago (se une al leer; lo guardado no cambia) y cada pago dice de qué RP sale
+export const adicionesPagoUnicoActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-adiciones-pago-unico')
+// NOVEDAD:contratos-adiciones-rp2-valor — el valor del RP 2 que el anexo no trae se llena con el de la adición
+export const adicionesRp2ValorActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-adiciones-rp2-valor')
+
+// NOVEDAD:contratos-cronograma-saldos — saldos por RP y por CDP, CDP que alcanza o no para una adición, «RP 2 (sin número)» y «Se paga todo junto» solo si se unió
+export const cronogramaSaldosActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-cronograma-saldos')
+// NOVEDAD:contratos-pagos-marcados — marcar cada pago del cronograma como pagado (permiso «contratos.pagos»)
+export const pagosMarcadosActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-pagos-marcados')
 
 /** Hasta dónde ejerce esa persona un permiso de contratos: { todo, comps } o null si no lo tiene. */
 export function alcanceContratos(user, perm) {
@@ -98,6 +109,8 @@ export async function exigirPermisosContratos(req, nuevos, actuales = []) {
   if (pedidos.includes('contratos.activar') && !(await primerIngresoActivo(req))) throw new HttpError(400, 'Permiso "contratos.activar" no existe o no está disponible.')
   // NOVEDAD:contratos-adiciones: «contratos.adiciones» solo se puede dar con su propia novedad
   if (pedidos.includes('contratos.adiciones') && !(await contratosAdicionesActivo(req))) throw new HttpError(400, 'Permiso "contratos.adiciones" no existe o no está disponible.')
+  // NOVEDAD:contratos-pagos-marcados: «contratos.pagos» solo se puede dar con su propia novedad
+  if (pedidos.includes('contratos.pagos') && !(await pagosMarcadosActivo(req))) throw new HttpError(400, 'Permiso "contratos.pagos" no existe o no está disponible.')
   if (req.gestion?.todo || tiene(req.user, 'usuarios.admin')) return
   for (const p of pedidos) if (!tiene(req.user, p)) throw new HttpError(403, 'No puedes dar ese permiso: solo puedes dar los que tú mismo tienes.', { code: 'PERMISO_NO_DELEGABLE' })
 }

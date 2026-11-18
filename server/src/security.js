@@ -55,6 +55,24 @@ export function clientIp(req) {
   return req.ip || req.socket?.remoteAddress || 'desconocida'
 }
 
+/**
+ * NOVEDAD:seguridad-ronda-1 — la «red» de una dirección para contar intentos: IPv4 (y IPv4 escrita como ::ffff:a.b.c.d) por dirección; IPv6 por su red /64 en forma canónica
+ * (los primeros 64 bits, en minúsculas y sin ceros de sobra), porque cada conexión IPv6 recibe una dirección distinta dentro de su /64.
+ */
+export function redDe(ip) {
+  let s = String(ip ?? '').split('%')[0].toLowerCase()
+  const mapeada = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s)
+  if (mapeada) s = mapeada[1]
+  if (net.isIPv4(s) || !net.isIPv6(s)) return s
+  const v4 = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s)
+  if (v4) s = s.slice(0, v4.index) + ((Number(v4[1]) << 8) | Number(v4[2])).toString(16) + ':' + ((Number(v4[3]) << 8) | Number(v4[4])).toString(16)
+  const [a, b] = s.split('::')
+  const cabeza = a ? a.split(':') : []
+  const cola = b ? b.split(':') : []
+  const grupos = s.includes('::') ? [...cabeza, ...Array(Math.max(0, 8 - cabeza.length - cola.length)).fill('0'), ...cola] : cabeza
+  return `${grupos.slice(0, 4).map((g) => parseInt(g || '0', 16).toString(16)).join(':')}::/64`
+}
+
 // La web (cuando este mismo servidor la sirve, fuera de Vercel): solo lo propio, más las imágenes del mapa (https) y la ubicación.
 // la validación de identidad usa WebAssembly y procesos en segundo plano (lectura del PDF, rostros, fondo): 'wasm-unsafe-eval' y blob:
 const WEB_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
@@ -99,9 +117,11 @@ export const corsOptions = {
 
 // Límite de intentos por IP. Los contadores se guardan (Postgres o archivo, ver intentos.js): no se pierden al reiniciarse el servidor
 // ni se cuentan aparte en cada instancia.
-export function rateLimit({ name, max, windowSec }) {
+// `origen` (opcional): función (req) → texto o promesa con lo que identifica a quien llama (por defecto, su IP). NOVEDAD:seguridad-ronda-1: el ingreso lo usa para agrupar IPv6 por /64.
+export function rateLimit({ name, max, windowSec, origen }) {
   return (req, res, next) => {
-    sumarIntento(`${name}|${clientIp(req)}`, windowSec)
+    Promise.resolve(origen ? origen(req) : clientIp(req))
+      .then((quien) => sumarIntento(`${name}|${quien}`, windowSec))
       .then((h) => {
         if (h.cuenta > max) {
           res.set('Retry-After', String(Math.max(1, Math.ceil((h.reinicio - Date.now()) / 1000))))

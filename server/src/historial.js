@@ -1,6 +1,7 @@
 import { novedadAprobada } from '../../shared/control.js'
 import { readContent, versionContenido } from './store.js'
-import { agregarHistorial, actaCualquiera, usuarioPorId, usuarioPorNombre } from './datos.js'
+import { agregarFalloAgrupado, agregarHistorial, actaCualquiera, usuarioPorId, usuarioPorNombre } from './datos.js'
+import { rondaActiva } from './rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 import { NOVEDAD_DETALLE, capturarAntes, construirDetalle, referenciaDeRuta, registrableFallido } from './historialDetalle.js'
 
 // NOVEDAD:historial-detalle-completo: ¿está aprobada? Se recuerda 5 segundos (y se vuelve a mirar apenas se guarda algo en el Centro), así que
@@ -182,7 +183,7 @@ export async function registrarMovimientos(req, res, next) {
         if (Date.now() - t < 600000) return
         ultimoGuardado.set(k, Date.now())
       }
-      void guardar(req, p, d, body, ok, ctx).catch((err) => console.error('historial', err?.message))
+      void guardar(req, p, d, body, ok, ctx, res.statusCode).catch((err) => console.error('historial', err?.message))
     } catch (err) {
       console.error('historial', err?.message)
     }
@@ -190,7 +191,7 @@ export async function registrarMovimientos(req, res, next) {
   next()
 }
 
-async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null) {
+async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null, status = 200) {
   // «Historial: quién lo hizo y a quién»: con la novedad, la ruta capturada al inicio (para saber sobre quién fue); sin ella, como antes
   const contenido = await readContent()
   const ruta = novedadAprobada(contenido, 'historial-quien-a-quien') ? rutaCapturada : req.path
@@ -212,6 +213,10 @@ async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null
   let usuarioConocido = null // NOVEDAD:historial-campos-seguros: solo si ese usuario existe se guarda lo escrito (si no, pudo ser una contraseña)
   // NOVEDAD:historial-campos-seguros: sin «quién y a quién» la ruta de aquí ya no es '/session', así que con la novedad se mira la capturada al inicio
   const sesionFallida = !ok && (seguro ? rutaCapturada : ruta) === '/session'
+  // NOVEDAD:seguridad-ronda-1: con ella un intento de entrada rechazado por exceso de peticiones (429) NO se registra como intento fallido, y los fallidos se agrupan (una fila por IP y persona cada 10 min, con contador)
+  const falloDeEntrada = !ok && req.method === 'POST' && rutaCapturada === '/session'
+  const ronda = falloDeEntrada && (await rondaActiva(req))
+  if (ronda && status === 429) return
   if (sesionFallida) {
     const escrito = seguro ? (typeof body.usuario === 'string' ? body.usuario : '') : body.usuario ? String(body.usuario) : ''
     const o = escrito ? await usuarioPorNombre(escrito.trim().toLowerCase()) : null
@@ -236,7 +241,8 @@ async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null
       console.error('historial detalle', err?.message)
     }
   }
-  await agregarHistorial({
+  const registrar = ronda ? agregarFalloAgrupado : agregarHistorial
+  await registrar({
     userId: quien?.id ?? null,
     nombre: quien?.nombre ?? 'Sin sesión',
     rol: quien?.rol ?? null,

@@ -5,6 +5,7 @@ import { listarEliminados, listarUsuarios, recuperarActa, recuperarEvidencia } f
 import { requireGestion } from '../gestion.js'
 import { requireNovedad } from '../guardNovedad.js'
 import { HttpError } from '../security.js'
+import { rondaActiva } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 import { datosValidados } from '../datosActa.js'
 
 // Papelera (novedad «papelera»): lo que se borró (borradores de actas y fotos de evidencias) queda guardado con el borrado lógico;
@@ -42,7 +43,8 @@ router.post('/evidencias/:id/recuperar', h(async (req, res) => {
   const { evidencias } = await listarEliminados()
   const e = evidencias.find((x) => x.id === Number(req.params.id))
   if (!e || !delAlcance(req.gestion, e.componenteId)) throw new HttpError(404, 'Eso no está en la papelera.')
-  await recuperarEvidencia(e.id)
+  const r = await recuperarEvidencia(e.id, (await rondaActiva(req)) ? { max: 20 } : {}) // NOVEDAD:seguridad-ronda-1: el tope de 20 fotos por acta también al recuperar (mismo bloqueo que las cargas); si no cabe, se queda en la papelera
+  if (r === 'llena') throw new HttpError(409, 'Esa acta ya tiene 20 fotos: no cabe una más. La foto sigue en la papelera.', { code: 'EVIDENCIAS_TOPE' })
   res.json({ ok: true })
 }))
 
