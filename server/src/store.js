@@ -19,7 +19,7 @@ export async function pg() {
   if (!process.env.DATABASE_URL) return null
   if (!pool) {
     const { default: pgLib } = await import('pg')
-    pool = new pgLib.Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: true } })
+    pool = new pgLib.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === 'off' ? false : { rejectUnauthorized: true } }) // DATABASE_SSL=off solo para la base de las pruebas en CI (sin TLS); en producción no se define
   }
   return pool
 }
@@ -31,7 +31,10 @@ export function ensureStoreReady() {
     if (!db) return
     await db.query('CREATE TABLE IF NOT EXISTS app_settings (id int PRIMARY KEY, name text NOT NULL, content jsonb NOT NULL DEFAULT \'{}\', updated_at timestamptz NOT NULL DEFAULT now())')
     await db.query('INSERT INTO app_settings (id, name, content) VALUES (1, $1, $2) ON CONFLICT (id) DO NOTHING', [DEFAULT.name, JSON.stringify(DEFAULT.content)])
-  })()
+  })().catch((err) => {
+    ready = null // NOVEDAD:arranque-recuperable: un fallo del arranque NO se queda guardado; la siguiente petición lo intenta de nuevo
+    throw err
+  })
   return ready
 }
 

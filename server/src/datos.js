@@ -140,7 +140,10 @@ export function ensureDatosReady() {
     // NOVEDAD:eliminar-logico — el arranque SOLO agrega columnas (aditivo, una sentencia por tabla): cuándo, quién, un motivo corto y el lote de lo eliminado.
     // No toca ninguna llave ni índice: el cambio de llaves únicas a parciales es perezoso y solo con la novedad aprobada (ver asegurarLlavesParciales).
     for (const t of TABLAS_ELIMINABLES) await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado timestamptz, ADD COLUMN IF NOT EXISTS eliminado_por int, ADD COLUMN IF NOT EXISTS eliminado_motivo text, ADD COLUMN IF NOT EXISTS eliminado_lote text`)
-  })()
+  })().catch((err) => {
+    ready = null // NOVEDAD:arranque-recuperable: un fallo del arranque NO se queda guardado; la siguiente petición lo intenta de nuevo
+    throw err
+  })
   return ready
 }
 

@@ -100,14 +100,19 @@ app.use((err, req, res, _next) => {
 
 // Antes de atender: tablas listas y el administrador de las variables creado (solo la primera vez).
 let listo = null
+// NOVEDAD:arranque-recuperable: tras un fallo del arranque (p. ej. la base no contestó) se reintenta en la siguiente petición, pero no antes de ARRANQUE_ESPERA_MS (1,5 s) para no martillar la base: mientras tanto se responde con el mismo error.
+let fallo = null
 export function ensureReady() {
+  if (!listo && fallo && Date.now() - fallo.en < Number(process.env.ARRANQUE_ESPERA_MS ?? 1500)) return Promise.reject(fallo.err)
   listo ??= (async () => {
     await ensureStoreReady()
     await ensureDatosReady()
     await contenidoCorto() // NOVEDAD:eliminar-logico: deja al día los filtros de «eliminado» desde la primera petición (falla abierto, nunca lanza)
     await asegurarAdmin()
+    fallo = null
   })().catch((err) => {
     listo = null
+    fallo = { err, en: Date.now() }
     throw err
   })
   return listo

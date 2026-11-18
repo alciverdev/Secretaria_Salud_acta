@@ -68,7 +68,7 @@ test('la novedad está registrada: nueva, antes de «primera-apertura», con su 
   assert.ok(n && !n.interna && !n.retro)
   assert.ok(n.corto.split(' ').length <= 8)
   assert.deepEqual(n.requiere, ['actas-digitales'])
-  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 1].id, 'primera-apertura')
+  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 1].id, 'arranque-recuperable')
   assert.equal(NOVEDADES[NOVEDADES.indexOf(n) - 1].id, 'contratos-pagos-marcados')
   assert.equal(novedadAprobada({}, 'autoguardado-reintento'), false)
   assert.equal(n.pasos.length, 1)

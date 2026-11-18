@@ -1,0 +1,64 @@
+# Pruebas en cada push y pull request: pruebas locales (modo archivo), tipos y lint; y un job aparte contra PostgreSQL real.
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Pruebas (modo archivo, sin DATABASE_URL)
+        run: npm test
+        env:
+          DATABASE_URL: ''
+      - name: Tipos
+        run: npx tsc -b
+      - name: Lint
+        run: npx oxlint
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: prueba
+          POSTGRES_PASSWORD: prueba
+          POSTGRES_DB: actas_prueba
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U prueba -d actas_prueba"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Base efímera del servicio de CI (nunca la de producción); sin TLS porque el servicio no lo trae.
+      DATABASE_URL: postgres://prueba:prueba@localhost:5432/actas_prueba
+      DATABASE_SSL: 'off'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Pruebas contra PostgreSQL real
+        run: node --test --test-timeout=180000 test/postgres-real.test.js

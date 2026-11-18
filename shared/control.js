@@ -1131,6 +1131,14 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'arranque-recuperable',
+    modulo: 'Proveedor',
+    titulo: 'Arranque del servidor que se recupera solo si la base falla un momento',
+    corto: 'Arranque recuperable',
+    desc: 'Interna del proveedor, sin pantalla ni guía. Si la base de datos no contesta justo cuando una instancia del servidor arranca (por ejemplo en Vercel), el fallo ya no se queda guardado: la siguiente petición vuelve a intentar el arranque, con una espera de 1,5 segundos entre intentos para no martillar la base. Antes, esa instancia quedaba rota hasta que la plataforma la reciclaba. Esta corrección actúa ANTES de poder leer lo aprobado (el arranque es lo que abre la base), así que NO se puede apagar desde el Centro: con la base sana no cambia nada. Las sentencias de esquema siguen corriendo en cada arranque en frío (son solo aditivas; saltarlas exigiría guardar una huella del esquema en la base y queda pendiente de decidir).',
+    interna: true,
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',
