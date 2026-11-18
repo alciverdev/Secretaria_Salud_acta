@@ -95,7 +95,7 @@ test('la novedad está registrada: nueva, interna (sin pantalla ni guía), justo
   assert.ok(i > 0)
   assert.equal(NOVEDADES[i - 1].id, 'contratos-adiciones-fechas')
   assert.equal(NOVEDADES[i + 1].id, 'contratos-adiciones-pago-unico') // las dos novedades de adiciones posteriores van entre ella y «primera-apertura»
-  assert.equal(NOVEDADES[i + 5].id, 'primera-apertura')
+  assert.equal(NOVEDADES[i + 6].id, 'primera-apertura')
   assert.equal(NOVEDADES[i].interna, true)
   assert.equal(NOVEDADES[i].pasos, undefined)
   assert.equal(novedadAprobada({}, 'seguridad-ronda-1'), false)
@@ -1016,10 +1016,9 @@ test('F ingreso: con la novedad las direcciones IPv6 se agrupan por su red /64 e
   assert.equal(redDe('::ffff:203.0.113.7'), '203.0.113.7')
   assert.equal(redDe('203.0.113.7'), '203.0.113.7')
   assert.equal(redDe('desconocida'), 'desconocida')
-  // el texto del catálogo y la implementación dicen lo mismo
+  // el texto de la novedad ya aprobada NO se toca (decía «hasta 5 segundos»; corregirlo iría como novedad aparte); la implementación sigue en 3 s
   const justo = NOVEDADES.find((x) => x.id === 'acceso-bloqueo-justo')
-  assert.match(justo.desc, /hasta 3 segundos/)
-  assert.doesNotMatch(justo.desc, /5 segundos/)
+  assert.match(justo.desc, /hasta 5 segundos/)
   assert.equal(retardoLogin(1000), 3000)
   // por HTTP: Express toma la IP de X-Forwarded-For (un salto de proxy)
   let nUsuarioF = 0

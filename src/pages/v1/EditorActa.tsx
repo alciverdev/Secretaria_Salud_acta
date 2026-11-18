@@ -5,6 +5,9 @@ import { CONCEPTOS_ULTIMA, IDENTIFICACION, MOTIVOS, REQUERIMIENTO_FIJO } from '.
 import { fechaCO } from '../../../shared/visitas.js'
 import PanelFirma from '../../components/PanelFirma.tsx'
 import { API, api, leerToken } from '../../lib/api.ts'
+import { clasificarFallo, motivoRechazo, textoGuardado } from '../../../shared/autoguardado.js'
+import { useReintentoAutoguardado } from '../../lib/autoguardado.ts'
+import { useNovedad } from '../../lib/novedad.ts'
 
 // Editor de una acta: se llena en la visita, se guarda solo mientras se escribe, calcula la calificación en vivo (inspección),
 // recoge las firmas y, al finalizar, recibe el número SSD-SIGLA-AÑO-#. Después: PDF igual al formato oficial y envío por correo.
@@ -176,7 +179,7 @@ export default function EditorActa({ id }: { id: number }) {
   const [acta, setActa] = useState<Acta | null>(null)
   const [propia, setPropia] = useState(false)
   const [datos, setDatos] = useState<Datos>({})
-  const [guardado, setGuardado] = useState<'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'>('listo')
+  const [guardado, setGuardado] = useState<'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error' | 'sinconexion' | 'rechazado'>('listo')
   const [error, setError] = useState('')
   const [firmando, setFirmando] = useState<null | { grupo: 'funcionarios' | 'establecimiento'; i: number }>(null)
   const [confirmar, setConfirmar] = useState(false)
@@ -199,6 +202,9 @@ export default function EditorActa({ id }: { id: number }) {
   const def: Formulario | null = acta ? formulario(acta.tipo) : null
   const editable = Boolean(acta && acta.estado === 'borrador' && propia)
 
+  const [motivoGuardado, setMotivoGuardado] = useState('')
+  const AUTO = useNovedad('autoguardado-reintento') // NOVEDAD:autoguardado-reintento: sin ella, el guardado se queda como hoy
+  const reintentoYa = useRef(false) // NOVEDAD:autoguardado-reintento: el guardado que nace de un reintento sale al instante, sin sumar la espera de 1,5 s
   const cambiar = useCallback((k: string, v: any) => {
     setDatos((d) => {
       const n = { ...d, [k]: v }
@@ -211,19 +217,27 @@ export default function EditorActa({ id }: { id: number }) {
   // guardado automático (1,5 s después del último cambio)
   useEffect(() => {
     if (!editable || guardado !== 'pendiente') return
+    const inmediato = AUTO && reintentoYa.current
     const t = window.setTimeout(async () => {
+      reintentoYa.current = false
       const enviar = ultimo.current
       if (!enviar) return
       setGuardado('guardando')
       try {
         await api(`/actas/${id}`, { method: 'PUT', body: { datos: enviar } })
         setGuardado(ultimo.current === enviar ? 'guardado' : 'pendiente')
-      } catch {
-        setGuardado('error')
+      } catch (e) {
+        if (!AUTO) return setGuardado('error')
+        // NOVEDAD:autoguardado-reintento: sin respuesta o servidor caído → reintenta solo; el servidor dijo que no → motivo real, sin reintento a ciegas
+        if (ultimo.current !== enviar) return setGuardado('pendiente') // se siguió escribiendo: se guarda la última versión
+        if (clasificarFallo(e) === 'conexion') return setGuardado('sinconexion')
+        setMotivoGuardado(motivoRechazo(e))
+        setGuardado('rechazado')
       }
-    }, 1500)
+    }, inmediato ? 0 : 1500)
     return () => window.clearTimeout(t)
-  }, [datos, guardado, editable, id])
+  }, [datos, guardado, editable, id, AUTO])
+  useReintentoAutoguardado(AUTO, guardado, () => { reintentoYa.current = true; setGuardado('pendiente') }) // NOVEDAD:autoguardado-reintento
 
   const cal = useMemo(() => (def?.familia === 'inspeccion' ? calificar(def, datos.respuestas) : null), [def, datos.respuestas])
 
@@ -284,7 +298,7 @@ export default function EditorActa({ id }: { id: number }) {
     <div className="space-y-4 pb-24">
       <div className="flex flex-wrap items-center gap-3">
         <a href="#/actas" className="min-h-11 py-2 text-sm text-sky-800 underline">← Actas</a>
-        {editable && <span className="ml-auto text-xs text-slate-500" aria-live="polite">{guardado === 'guardando' ? 'Guardando…' : guardado === 'guardado' ? 'Guardado ✓' : guardado === 'error' ? 'Sin conexión: se guardará al volver' : guardado === 'pendiente' ? 'Cambios sin guardar…' : ''}</span>}
+        {editable && <span data-guia={AUTO ? 'acta-autoguardado' : undefined} className={`ml-auto text-xs ${guardado === 'rechazado' ? 'font-semibold text-red-700' : 'text-slate-500'}`} aria-live="polite">{AUTO && (guardado === 'sinconexion' || guardado === 'rechazado') ? textoGuardado(guardado, motivoGuardado) : guardado === 'guardando' ? 'Guardando…' : guardado === 'guardado' ? 'Guardado ✓' : guardado === 'error' ? 'Sin conexión: se guardará al volver' : guardado === 'pendiente' ? 'Cambios sin guardar…' : ''}</span>}
       </div>
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-sky-800">{acta.estado === 'finalizada' ? 'Acta finalizada' : 'Borrador'}</p>

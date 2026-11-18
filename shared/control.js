@@ -1119,6 +1119,18 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'autoguardado-reintento',
+    modulo: 'Actas',
+    titulo: 'El acta se sigue guardando sola aunque se caiga el internet, y avisa el motivo real si el servidor la rechaza',
+    corto: 'Autoguardado que reintenta solo',
+    desc: 'Al llenar un acta, el guardado automático ahora distingue dos casos. Si no hay conexión (red caída o servidor no disponible), dice «Sin conexión, se guardará solo cuando vuelva» y reintenta solo, con espera cada vez mayor (2, 4, 8 segundos… hasta 30) y de inmediato cuando vuelve el internet o regresas a la pestaña; no se pierde nada de lo escrito y, si sigues escribiendo, se guarda siempre la última versión. Si el servidor responde que no acepta los cambios (por ejemplo un dato inválido), no reintenta a ciegas: muestra el motivo real que dio, en rojo, y se guarda de nuevo en cuanto corriges. Antes, tras un fallo de red el acta se quedaba sin guardar hasta escribir algo más, y un rechazo del servidor también decía «Sin conexión». Sin esta novedad todo sigue como hoy.',
+    requiere: ['actas-digitales'],
+    // NOVEDAD:autoguardado-reintento: la guía sale solo a quien tiene la pantalla de actas; señala la lista de actas y, en el borrador real, el estado del guardado
+    pasos: [
+      { ruta: '/actas', objetivo: 'actas-lista', titulo: 'Se guarda solo', texto: 'Sin internet se reintenta solo; si el servidor la rechaza, dice por qué.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Sin conexión, se guardará solo cuando vuelva', secundario: 'Lo escrito no se pierde', marca: 'Ejemplo' }] } },
+    ],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',
