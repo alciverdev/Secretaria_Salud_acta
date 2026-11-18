@@ -962,17 +962,22 @@ const movimiento = (r) => ({
   objetivo: r.objetivo || null, objetivoComponenteId: r.objetivo_componente_id ?? null, modulo: r.modulo, accion: r.accion, detalle: r.detalle && typeof r.detalle === 'object' ? r.detalle : {}, ip: r.ip || null,
 })
 
-export async function agregarHistorial(e) {
-  const db = await pg()
+// `destino` (opcional, lo usa NOVEDAD:almacen-pdf-neutro para dejar la constancia en la MISMA transacción que el PDF): { cli } = cliente de Postgres ya dentro de una transacción. Sin él, todo igual que siempre.
+export async function agregarHistorial(e, destino = {}) {
+  const db = destino.cli ?? (await pg())
   const vals = [e.userId, e.nombre ?? '', e.rol, e.componenteId, e.objetivo, e.objetivoComponenteId, e.modulo, e.accion, JSON.stringify(e.detalle ?? {}), e.metodo, e.ruta, e.ip]
   if (db) {
     await db.query('INSERT INTO app_historial (user_id, nombre, rol, componente_id, objetivo, objetivo_componente_id, modulo, accion, detalle, metodo, ruta, ip) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', vals)
     return
   }
   const d = leer()
+  anotarHistorialLocal(d, e)
+  escribir(d)
+}
+/** Síncrona (sin esperas): agrega el evento a los datos locales que quien llama escribe después. */
+export function anotarHistorialLocal(d, e) {
   d.seq.historial = (d.seq.historial ?? 0) + 1
   d.historial = [...(d.historial ?? []), { id: d.seq.historial, en: new Date().toISOString(), user_id: e.userId, nombre: e.nombre ?? '', rol: e.rol, componente_id: e.componenteId, objetivo: e.objetivo, objetivo_componente_id: e.objetivoComponenteId, modulo: e.modulo, accion: e.accion, detalle: e.detalle ?? {}, metodo: e.metodo, ruta: e.ruta, ip: e.ip }]
-  escribir(d)
 }
 
 /**

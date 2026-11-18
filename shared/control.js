@@ -1139,6 +1139,29 @@ export const NOVEDADES = [
     interna: true,
   },
   {
+    id: 'almacen-pdf-neutro',
+    modulo: 'Proveedor',
+    titulo: 'Almacén de PDF que no depende de dónde se aloje la app',
+    corto: 'Almacén de PDF neutro',
+    desc: 'Interna del proveedor, sin pantalla ni guía. Agrega la capa que guarda los PDF cargados (contratos, actas de inicio, adiciones y, más adelante, CDP y RP) sin que las pantallas ni las rutas sepan dónde quedan los bytes: por defecto (ALMACEN=db) dentro de la base de PostgreSQL, en la tabla nueva app_archivos_pdf (o, sin base, en el archivo local de datos); cambiar luego a disco o a S3 es escribir un controlador y copiar lo guardado, sin tocar pantallas. Cada PDF guarda su tipo de carga, a qué contrato pertenece, el nombre original, el tamaño, su huella sha256 (el mismo PDF idéntico de la misma carga no se guarda dos veces), quién lo subió, cuándo, de qué componente, su versión y cuál reemplaza: un PDF NUNCA se borra ni se cambia, reemplazar crea una versión nueva y deja constancia en el Historial (solo «Guardó / Reemplazó / Descargó el PDF del contrato N»: jamás montos, cédulas, nombres ni el contenido). Tope de 5 MB por archivo (en Vercel el cuerpo de una petición llega a unos 4,5 MB: ahí el tope práctico es menor); se comprueba que sea de verdad un PDF. Rutas nuevas POST /api/archivos-pdf (solo con el permiso de cargar de esa carga y dentro de su componente) y GET /api/archivos-pdf/:id (descarga autenticada que pasa siempre por la regla de acceso: la ve el administrador general, quien ve los montos del contrato y quien la subió, dentro de su componente; la persona titular del contrato sí la ve y la descarga, pero no la sube). Sin esta novedad aprobada las rutas no existen (404 como siempre) y la tabla ni se crea.',
+    interna: true,
+  },
+  {
+    id: 'pdf-guardado-cargas',
+    modulo: 'Usuarios',
+    titulo: 'Al cargar contratos, actas de inicio y adiciones, se puede guardar el PDF (por defecto, no)',
+    corto: 'Guardar el PDF cargado (opcional)',
+    desc: 'En la vista previa de cada contrato, acta de inicio o adición aparece la casilla «¿Guardar el PDF cargado?», con «No guardar» MARCADO por defecto: sin tocarla todo sigue como hoy y el PDF nunca sale de tu equipo (solo viaja el texto leído). Si la desmarcas, al guardar se envía el archivo (hasta 4,5 MB; la casilla lo avisa) y queda ligado a ese contrato, acta o adición como soporte; si el PDF no se alcanza a guardar, el contrato, el acta o la adición igual quedan guardados y la tarjeta lo dice. El PDF guardado no es público ni tiene enlace directo: solo lo ven el administrador general, quien ve los montos del contrato, quien lo subió y la persona titular de ese contrato (que lo ve y lo descarga, pero no lo sube). Nunca se borra: si más adelante se vuelve a subir uno distinto queda como versión nueva y el anterior se conserva. El mismo componente de la casilla servirá en las cargas de CDP y RP que vienen. Solo la ve quien ya tiene la pantalla y el permiso de cargar. Necesita la novedad interna del almacén de PDF. Sin esta novedad todo sigue como hoy.',
+    requiere: ['almacen-pdf-neutro', 'contratos-carga', 'contratos-actas-inicio', 'contratos-adiciones'],
+    perm: ['usuarios.admin', 'contratos.cargar', 'contratos.actas', 'contratos.adiciones'],
+    // NOVEDAD:pdf-guardado-cargas: la guía solo sale a quien carga (contratos, actas o adiciones); cada paso lleva a la pantalla real y señala la casilla de la vista previa (o, si todavía no hay nada cargado, el título de la vista previa con su ejemplo)
+    pasos: [
+      { ruta: '/contratos/cargar', objetivo: ['guardar-pdf', 'contratos-vista-previa'], titulo: '¿Guardar el PDF?', texto: 'Cada contrato trae la casilla «No guardar» marcada: desmárcala solo si quieres conservar el PDF.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un contrato real', filas: [{ principal: '¿Guardar el PDF cargado? No guardar', secundario: 'Si la desmarcas se guarda el archivo (máximo 5 MB)', marca: 'Ejemplo' }] } },
+      { ruta: '/contratos/actas', objetivo: ['guardar-pdf', 'actas-vista-previa'], titulo: '¿Guardar el PDF?', texto: 'Cada acta trae la casilla «No guardar» marcada: desmárcala solo si quieres conservar el PDF.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: '¿Guardar el PDF cargado? No guardar', secundario: 'Si la desmarcas se guarda el archivo (máximo 5 MB)', marca: 'Ejemplo' }] } },
+      { ruta: '/contratos/adiciones', objetivo: ['guardar-pdf', 'adiciones-vista-previa'], titulo: '¿Guardar el PDF?', texto: 'Cada adición trae la casilla «No guardar» marcada: desmárcala solo si quieres conservar el PDF.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: '¿Guardar el PDF cargado? No guardar', secundario: 'Si la desmarcas se guarda el archivo (máximo 5 MB)', marca: 'Ejemplo' }] } },
+    ],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

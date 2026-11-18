@@ -14,6 +14,7 @@ const FECHAS = 'contratos-adiciones-fechas' // NOVEDAD:contratos-adiciones-fecha
 const PAGO_UNICO = 'contratos-adiciones-pago-unico' // NOVEDAD:contratos-adiciones-pago-unico: dos pasos (vista previa y cronograma de la ficha) solo para quien tiene contratos.adiciones
 const RP2_VALOR = 'contratos-adiciones-rp2-valor' // NOVEDAD:contratos-adiciones-rp2-valor: un paso que señala el bloque del RP 2 y solo sale a quien tiene contratos.adiciones
 const SALDOS = 'contratos-cronograma-saldos' // NOVEDAD:contratos-cronograma-saldos: un paso en la ficha (saldos, a quien ve montos) y otro en la vista previa (¿alcanza el CDP?, a quien carga adiciones)
+const PDF_GUARDADO = 'pdf-guardado-cargas' // NOVEDAD:pdf-guardado-cargas: un paso por pantalla de carga, solo a quien carga ese documento
 const PAGOS = 'contratos-pagos-marcados' // NOVEDAD:contratos-pagos-marcados: un paso en la ficha, solo a quien tiene contratos.pagos (o al general)
 const UNICA = 'contratos-ficha-unica' // NOVEDAD:contratos-ficha-unica: su único paso vive en la ficha y sale a quien ve fichas
 const PERM = { 'contratos-carga': 'contratos.cargar', 'contratos-actas-inicio': 'contratos.actas', 'primer-ingreso-cedula': 'contratos.activar' }
@@ -95,10 +96,17 @@ test('guía de Contratos: cada novedad sigue siendo nueva y condicionada, y todo
   const m = GUIA.find((x) => x.modulo === 'contratos')
   const usadas = new Set()
   for (const p of m.pasos) {
-    assert.ok(p.novedad && [...CONTRATOS, UNICA, ELEGIR, ADICIONES, FECHAS, PAGO_UNICO, RP2_VALOR, SALDOS, PAGOS].includes(p.novedad), `${p.titulo}: sin novedad de contratos`)
+    assert.ok(p.novedad && [...CONTRATOS, UNICA, ELEGIR, ADICIONES, FECHAS, PAGO_UNICO, RP2_VALOR, SALDOS, PAGOS, PDF_GUARDADO].includes(p.novedad), `${p.titulo}: sin novedad de contratos`)
     if (p.novedad === SALDOS || p.novedad === PAGOS) { // NOVEDAD:contratos-cronograma-saldos / contratos-pagos-marcados
       assert.ok(p.perm.includes('usuarios.admin'))
       for (const o of [p.objetivo, p.objetivoActa].flat().filter(Boolean)) assert.ok(existentes.has(o), `el data-guia «${o}» no existe en src`)
+      assert.match(p.ejemplo.etiqueta, /ilustrativo/i)
+      continue
+    }
+    if (p.novedad === PDF_GUARDADO) {
+      assert.ok(p.perm.includes('usuarios.admin') && p.perm.length === 2 && p.perm[1].startsWith('contratos.'))
+      assert.equal(p.objetivo[0], 'guardar-pdf')
+      for (const o of p.objetivo) assert.ok(existentes.has(o), `el data-guia «${o}» no existe en src`)
       assert.match(p.ejemplo.etiqueta, /ilustrativo/i)
       continue
     }

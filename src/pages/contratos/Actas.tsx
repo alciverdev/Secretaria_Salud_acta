@@ -1,8 +1,11 @@
-import { useCallback, useRef, useState, type ChangeEvent } from 'react'
+import { Fragment, useCallback, useRef, useState, type ChangeEvent } from 'react'
 import { FolderOpen, FileArchive, FileText } from 'lucide-react'
 import { MAX_PDF_BYTES, MAX_PDF_TANDA, MAX_FILAS_ACTAS, MAX_CRONOGRAMA, MAX_GARANTIAS, MAX_IMPUESTOS, MAX_SUPERVISORES, MENSAJE_ILEGIBLE, MENSAJE_FRAGMENTADO, MENSAJE_NO_ES_ACTA, legibilidadActa, particionar, puedeQuitar, quitar, reiniciar, revisarTanda, validarActa, type Advertencia, type CamposActa, type ResultadoActa } from '../../../shared/contratos/index.js'
 import { api, ApiError } from '../../lib/api.ts'
 import { entradasDe, textoDePdf, type Entrada } from '../../lib/contratos/extraer.ts'
+import GuardarPdf from '../../components/GuardarPdf.tsx' // NOVEDAD:pdf-guardado-cargas
+import { guardarPdfDe } from '../../lib/contratos/guardarPdf.ts' // NOVEDAD:pdf-guardado-cargas
+import { useNovedad } from '../../lib/novedad.ts' // NOVEDAD:pdf-guardado-cargas
 import { ConfirmarGuardar } from './Cargar.tsx'
 import { pesos } from '../../lib/contratos/formato.ts'
 
@@ -21,6 +24,7 @@ interface Item {
   id: number
   nombre: string
   leer: Entrada['leer']
+  tamano?: number // NOVEDAD:pdf-guardado-cargas: lo que pesa el PDF, para avisar del límite desde que se elige
   estado: 'espera' | 'leyendo' | 'listo' | 'rechazado'
   mensaje: string
   ed: Ed
@@ -30,6 +34,8 @@ interface Item {
   comunes?: Comun[]
   elegir?: boolean // NOVEDAD:contratos-elegir-dato
   incluir: boolean
+  noGuardar?: boolean // NOVEDAD:pdf-guardado-cargas: «No guardar» viene marcado (undefined = marcado)
+  pdf?: { ok: boolean; mensaje: string } // NOVEDAD:pdf-guardado-cargas: cómo salió el guardado del PDF
   tocados: string[]
   res?: Resultado
 }
@@ -264,6 +270,7 @@ export default function Actas() {
   const botonGuardar = useRef<HTMLButtonElement>(null)
   const cancelar = useCallback(() => setConfirmar(false), [])
   const ocupado = fase !== 'libre'
+  const guardarPdfOn = useNovedad('pdf-guardado-cargas') // NOVEDAD:pdf-guardado-cargas
 
   const poner = (id: number, cambio: Partial<Item> | ((it: Item) => Partial<Item>)) =>
     setItems((l) => l.map((x) => (x.id === id ? { ...x, ...(typeof cambio === 'function' ? cambio(x) : cambio) } : x)))
@@ -290,7 +297,7 @@ export default function Actas() {
       return
     }
     const vacio: Ed = { s: {}, l: { supervisores: [], impuestos: [], garantias: [], cronograma: [] } }
-    const nuevos: Item[] = entradas.map((x) => ({ id: ++contador.current, nombre: x.nombre, leer: x.leer, estado: 'espera', mensaje: '', ed: vacio, adv: [], contrato: null, yaCargada: false, incluir: true, tocados: [] }))
+    const nuevos: Item[] = entradas.map((x) => ({ id: ++contador.current, nombre: x.nombre, tamano: x.tamano, leer: x.leer, estado: 'espera', mensaje: '', ed: vacio, adv: [], contrato: null, yaCargada: false, incluir: true, tocados: [] }))
     setItems((l) => [...l, ...nuevos])
     void leerTodos(nuevos, items.length)
   }
@@ -356,6 +363,8 @@ export default function Actas() {
         for (const res of r.resultados) {
           const it = t[res.indice]
           if (it) poner(it.id, { res, incluir: res.estado === 'error' })
+          // NOVEDAD:pdf-guardado-cargas: el PDF viaja SOLO si se desmarcó «No guardar»; el acta ya quedó guardada pase lo que pase (también si «ya existía»: el PDF distinto es su versión nueva y el idéntico no se repite)
+          if (it && guardarPdfOn && it.noGuardar === false && (res.estado === 'creado' || res.estado === 'ya-existia') && res.contratoId) poner(it.id, { pdf: await guardarPdfDe({ tipoCarga: 'acta-inicio', contratoId: res.contratoId, nombre: it.nombre, leer: it.leer }) })
         }
       } catch (err) {
         const m = err instanceof Error ? err.message : 'No se pudo guardar.'
@@ -380,7 +389,7 @@ export default function Actas() {
       </div>
 
       <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
-        <p className="text-sm text-slate-700">Elige el acta de inicio de cada contrato en PDF: una carpeta, un ZIP o los PDF sueltos. El contrato ya tiene que estar cargado. Máximo {MAX_PDF_TANDA} actas por tanda. El PDF no se guarda ni sale de tu equipo: solo se lee su texto.</p>
+        <p className="text-sm text-slate-700">Elige el acta de inicio de cada contrato en PDF: una carpeta, un ZIP o los PDF sueltos. El contrato ya tiene que estar cargado. Máximo {MAX_PDF_TANDA} actas por tanda. {guardarPdfOn ? 'Solo se envía el PDF si desmarcas «No guardar»; si lo dejas marcado, solo se lee su texto.' : 'El PDF no se guarda ni sale de tu equipo: solo se lee su texto.'}</p>
         {/* NOVEDAD:contratos-actas-inicio: la guía señala solo el botón «Carpeta» (el primero), no el bloque, para que el cuadro no tape los demás en pantallas pequeñas */}
         <div className="grid gap-2 sm:grid-cols-3">
           <button ref={botonCarpeta} data-guia="actas-origen" type="button" disabled={ocupado} onClick={() => carpeta.current?.click()} className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 font-semibold text-white disabled:opacity-50"><FolderOpen aria-hidden className="size-5" />Carpeta</button>
@@ -408,13 +417,17 @@ export default function Actas() {
         {!items.length ? <p className="rounded-xl bg-white p-4 text-sm text-slate-600 ring-1 ring-black/5">Aquí aparece cada acta leída, con sus datos separados para corregirlos. Elige arriba las actas para verlas.</p> : <p className="text-sm text-slate-600">Revisa y corrige lo que haga falta. Lo marcado como «Error» hay que corregirlo para poder guardar.</p>}
         {items.map((it) =>
           it.estado === 'listo' ? (
-            <Tarjeta key={it.id} it={it} bloqueada={ocupado || it.res?.estado === 'creado' || it.res?.estado === 'ya-existia'}
+            <Fragment key={it.id}>
+            <Tarjeta it={it} bloqueada={ocupado || it.res?.estado === 'creado' || it.res?.estado === 'ya-existia'}
               cambiarS={(k, v) => poner(it.id, (x) => ({ ed: { ...x.ed, s: { ...x.ed.s, [k]: v } }, tocados: tocar(x, k), ...editar(x) }))}
               cambiarL={(n, i, k, v) => poner(it.id, (x) => ({ ed: { ...x.ed, l: { ...x.ed.l, [n]: x.ed.l[n].map((f, j) => (j === i ? { ...f, [k]: v } : f)) } }, tocados: tocar(x, n), ...editar(x) }))}
               quitarEn={(n, i) => poner(it.id, (x) => ({ ed: { ...x.ed, l: { ...x.ed.l, [n]: x.ed.l[n].filter((_, j) => j !== i) } }, tocados: tocar(x, n), ...editar(x) }))}
               ponerEn={(n) => poner(it.id, (x) => ({ ed: { ...x.ed, l: { ...x.ed.l, [n]: [...x.ed.l[n], VACIA[n]()] } }, tocados: tocar(x, n), ...editar(x) }))}
               incluir={(v) => poner(it.id, { incluir: v })} quitarEste={() => setItems((l) => quitar(l, it.id))} />
-          ) : (
+            {!it.res && it.incluir ? <GuardarPdf tamano={it.tamano} noGuardar={it.noGuardar !== false} cambiar={(v) => poner(it.id, { noGuardar: v })} bloqueada={ocupado} /> : null}
+            {it.pdf ? <p role="status" className={`rounded-lg p-3 text-sm ${it.pdf.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'}`}>{it.pdf.ok ? it.pdf.mensaje : `El PDF no se guardó (${it.pdf.mensaje}) pero lo demás quedó guardado.`}</p> : null}
+            </Fragment>
+            ) : (
             <div key={it.id} className={`rounded-2xl p-4 text-sm ring-1 ${it.estado === 'rechazado' ? 'bg-red-50 text-red-900 ring-red-200' : 'bg-white text-slate-700 ring-black/5'}`}>
               <p className="break-words font-semibold">{it.nombre}</p>
               <p>{it.estado === 'rechazado' ? it.mensaje : it.estado === 'leyendo' ? 'Leyendo…' : 'En espera.'}</p>

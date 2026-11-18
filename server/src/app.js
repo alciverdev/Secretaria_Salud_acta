@@ -22,6 +22,7 @@ import eliminadosRoutes from './routes/eliminados.js' // NOVEDAD:eliminar-logico
 import historialRoutes from './routes/historial.js'
 import contratosRoutes from './routes/contratos.js'
 import primerIngresoRoutes from './routes/primerIngreso.js' // NOVEDAD:primer-ingreso-cedula
+import archivosPdfRoutes from './routes/archivosPdf.js' // NOVEDAD:almacen-pdf-neutro
 import { novedadActiva } from './novedadCache.js'
 import { registrarMovimientos } from './historial.js'
 import { asegurarAdmin } from './auth.js'
@@ -50,6 +51,8 @@ app.use('/api/contratos/actas', (req, res, next) => novedadActiva('contratos-act
 // NOVEDAD:contratos-adiciones — lo mismo para /api/contratos/adiciones (el texto de una adición, hasta 200 KB)
 app.use('/api/contratos/adiciones', (req, res, next) => novedadActiva('contratos-adiciones').then((si) => (si || hasDevKey(req) ? next() : res.status(403).json({ error: 'Esta opción no está disponible.', code: 'NOVELTY_PENDING' }))))
 app.use('/api/contratos', (req, res, next) => novedadActiva('contratos-carga').then((si) => (si || hasDevKey(req) ? next() : res.status(403).json({ error: 'Esta opción no está disponible.', code: 'NOVELTY_PENDING' }))), express.json({ limit: '600kb' }))
+// NOVEDAD:almacen-pdf-neutro — la subida de un PDF guardado (hasta 5 MB, cuerpo binario crudo) se lee DENTRO de su ruta, después de autenticar, limitar intentos y comprobar la pausa; sin la novedad aprobada nada cambia (la ruta no existe y cae en el 404 de siempre)
+const pdfActivo = (req) => novedadActiva('almacen-pdf-neutro').then((si) => si || hasDevKey(req))
 const grande = (req) => (req.method === 'POST' && /^\/api\/(identidad\/(cedula|foto)|evidencias)$/.test(req.path)) || (['PUT', 'POST'].includes(req.method) && /^\/api\/(actas(\/|$)|perfil\/(firma|foto)$)/.test(req.path))
 app.use((req, res, next) => (grande(req) ? conArchivos : normal)(req, res, next))
 app.use(pauseGuard) // app en pausa por el proveedor: todo responde 503 salvo el aviso y su control
@@ -77,6 +80,7 @@ app.use('/api/legal', legalRoutes)
 app.use('/api/mis-datos', misDatosRoutes)
 app.use('/api/visitas', visitasRoutes)
 app.use('/api/contratos', contratosRoutes) // NOVEDAD:contratos-carga
+app.use('/api/archivos-pdf', (req, res, next) => pdfActivo(req).then((si) => (si ? archivosPdfRoutes(req, res, next) : next()), next)) // NOVEDAD:almacen-pdf-neutro: sin la novedad aprobada no existe (404)
 app.use('/api/primer-ingreso', primerIngresoRoutes) // NOVEDAD:primer-ingreso-cedula: página pública del enlace de un solo uso (sin la novedad responde 403 antes de tocar nada)
 
 // Descarga directa de la app móvil (APK) por internet: archivos de la carpeta server/descargas (o DESCARGAS_DIR). Solo .apk/.aab con nombre simple.

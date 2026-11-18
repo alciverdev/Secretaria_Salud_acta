@@ -33,14 +33,14 @@ export const SESION_TERMINADA = 'sesion-terminada'
 /** El servidor contestó que la app está en pausa (Centro de control). */
 export const APP_EN_PAUSA = 'app-en-pausa'
 
-export async function api<T>(ruta: string, { method = 'GET', body, headers, signal }: { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T> {
+export async function api<T>(ruta: string, { method = 'GET', body, crudo, headers, signal }: { method?: string; body?: unknown; crudo?: Blob; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T> {
   const token = leerToken()
   let r: Response
   try {
     r = await fetch(`${API}/api${ruta}`, {
       method,
-      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: { ...(crudo ? { 'content-type': crudo.type } : body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
+      body: crudo ?? (body ? JSON.stringify(body) : undefined),
       signal,
     })
   } catch {

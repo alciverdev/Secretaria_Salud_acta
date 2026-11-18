@@ -411,6 +411,8 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
       }
       const objs = objetivos(objReal ? { objetivo: objReal } : exacto && paso.objetivoExacto && !abandonar ? { objetivo: paso.objetivoExacto } : recorre && paso.objetivoRecorre ? { objetivo: paso.objetivoRecorre } : !paso.objetivo && conEjemplos && paso.objetivoConEjemplos ? { objetivo: paso.objetivoConEjemplos } : paso)
       for (const o of rutaMala ? [] : objs) {
+        // El hash cambia antes que el DOM: la vista previa confirma que ya se montó la pantalla del paso.
+        if (o === 'guardar-pdf' && objs[1] && !document.querySelector(`[data-guia="${objs[1]}"]`)) continue
         el = completos
           ? primeroVisible(document.querySelectorAll(`[data-guia="${o}"]`), (x) => x.getClientRects().length > 0 && x.getBoundingClientRect().height > 0)
           : document.querySelector(`[data-guia="${o}"]`)
@@ -433,8 +435,12 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
         if (el && conEjemplos && ejemplo && (el.hasAttribute('data-vacio') || el.querySelector('[data-vacio]') || el.closest('[data-vacio]'))) setSinEl(true)
         if (natural) {
           // NOVEDAD:guia-movimiento-natural — sin scrollIntoView: la colocación hace el único desplazamiento; el resaltado anterior solo se quita si ahora es otro (sin parpadeo)
-          terminado = true
-          mo?.disconnect()
+          // NOVEDAD:pdf-guardado-cargas — «¿Guardar el PDF?» solo aparece al elegir un PDF: si por ahora se señaló el otro objetivo, se sigue vigilando y, cuando la casilla aparece, se pasa a resaltarla
+          const esperaCasilla = objs[0] === 'guardar-pdf' && el?.getAttribute('data-guia') !== 'guardar-pdf'
+          if (esperaCasilla && el && elGuia.current === el) return // ya está resaltado ese: seguir esperando sin repetir la animación
+          terminado = !esperaCasilla
+          if (!esperaCasilla) mo?.disconnect()
+          if (elGuia.current && elGuia.current !== el) elGuia.current.classList.remove('guia-foco', 'guia-foco-entra')
           if (focoAnterior.current && focoAnterior.current !== el) focoAnterior.current.classList.remove('guia-foco', 'guia-foco-entra')
           if (el && focoAnterior.current !== el) {
             el.classList.add('guia-foco')

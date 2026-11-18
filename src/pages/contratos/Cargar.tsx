@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { FolderOpen, FileArchive, FileText } from 'lucide-react'
 import { MAX_PDF_BYTES, MAX_PDF_TANDA, MAX_FILAS, aFila, editableDe, erroresDe, mensajeDeAnalisis, particionar, revisarTanda, legibilidad, quitar, puedeQuitar, reiniciar, type Advertencia, type Editable, type ResultadoAnalisis } from '../../../shared/contratos/index.js'
 import { api, ApiError } from '../../lib/api.ts'
 import { entradasDe, textoDePdf, type Entrada } from '../../lib/contratos/extraer.ts'
+import GuardarPdf from '../../components/GuardarPdf.tsx' // NOVEDAD:pdf-guardado-cargas
+import { guardarPdfDe } from '../../lib/contratos/guardarPdf.ts' // NOVEDAD:pdf-guardado-cargas
+import { useNovedad } from '../../lib/novedad.ts' // NOVEDAD:pdf-guardado-cargas
 
 // NOVEDAD:contratos-carga — cargar contratos iniciales: elegir (carpeta, ZIP o PDF) → leer de a uno → vista previa editable → guardar de a 5.
 // Nada de lo leído se escribe en la consola ni se guarda en el navegador.
@@ -13,6 +16,7 @@ interface Item {
   id: number
   nombre: string
   leer: Entrada['leer']
+  tamano?: number // NOVEDAD:pdf-guardado-cargas: lo que pesa el PDF, para avisar del límite desde que se elige
   estado: 'espera' | 'leyendo' | 'listo' | 'rechazado'
   mensaje: string
   ed: Editable
@@ -23,6 +27,8 @@ interface Item {
   incluir: boolean
   tocados: string[]
   res?: Resultado
+  noGuardar?: boolean // NOVEDAD:pdf-guardado-cargas: «No guardar» viene marcado (undefined = marcado)
+  pdf?: { ok: boolean; mensaje: string } // NOVEDAD:pdf-guardado-cargas: cómo salió el guardado del PDF
 }
 
 const campo = 'min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3'
@@ -185,6 +191,7 @@ export default function Cargar() {
   const botonGuardar = useRef<HTMLButtonElement>(null)
   const cancelar = useCallback(() => setConfirmar(false), [])
   const ocupado = fase !== 'libre'
+  const guardarPdfOn = useNovedad('pdf-guardado-cargas') // NOVEDAD:pdf-guardado-cargas
 
   const poner = (id: number, cambio: Partial<Item> | ((it: Item) => Partial<Item>)) =>
     setItems((l) => l.map((x) => (x.id === id ? { ...x, ...(typeof cambio === 'function' ? cambio(x) : cambio) } : x)))
@@ -206,7 +213,7 @@ export default function Cargar() {
       setLimite(r.mensaje)
       return
     }
-    const nuevos: Item[] = entradas.map((x) => ({ id: ++contador.current, nombre: x.nombre, leer: x.leer, estado: 'espera', mensaje: '', ed: {}, comp: '', adv: [], yaCargado: false, cuentaExistente: false, incluir: true, tocados: [] }))
+    const nuevos: Item[] = entradas.map((x) => ({ id: ++contador.current, nombre: x.nombre, tamano: x.tamano, leer: x.leer, estado: 'espera', mensaje: '', ed: {}, comp: '', adv: [], yaCargado: false, cuentaExistente: false, incluir: true, tocados: [] }))
     setItems((l) => [...l, ...nuevos])
     void leerTodos(nuevos, items.length)
   }
@@ -275,6 +282,8 @@ export default function Cargar() {
         for (const res of r.resultados) {
           const it = t[res.indice]
           if (it) poner(it.id, { res, incluir: res.estado === 'error' })
+          // NOVEDAD:pdf-guardado-cargas: el PDF viaja SOLO si se desmarcó «No guardar»; el contrato ya quedó guardado pase lo que pase (también si «ya existía»: el PDF distinto es su versión nueva y el idéntico no se repite)
+          if (it && guardarPdfOn && it.noGuardar === false && (res.estado === 'creado' || res.estado === 'ya-existia') && res.contratoId) poner(it.id, { pdf: await guardarPdfDe({ tipoCarga: 'contrato', contratoId: res.contratoId, nombre: it.nombre, leer: it.leer }) })
         }
       } catch (err) {
         const m = err instanceof Error ? err.message : 'No se pudo guardar.'
@@ -299,7 +308,7 @@ export default function Cargar() {
       </div>
 
       <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
-        <p className="text-sm text-slate-700">Elige el anexo de cada contrato en PDF: una carpeta, un ZIP o los PDF sueltos. Máximo {MAX_PDF_TANDA} contratos por tanda. El PDF no se guarda ni sale de tu equipo: solo se lee su texto.</p>
+        <p className="text-sm text-slate-700">Elige el anexo de cada contrato en PDF: una carpeta, un ZIP o los PDF sueltos. Máximo {MAX_PDF_TANDA} contratos por tanda. {guardarPdfOn ? 'Solo se envía el PDF si desmarcas «No guardar»; si lo dejas marcado, solo se lee su texto.' : 'El PDF no se guarda ni sale de tu equipo: solo se lee su texto.'}</p>
         {/* NOVEDAD:contratos-carga: la guía señala solo los tres botones (no toda la sección), para que el cuadro no los tape en pantallas pequeñas */}
         <div data-guia="contratos-origen" className="grid gap-2 sm:grid-cols-3">
           <button ref={botonCarpeta} type="button" disabled={ocupado} onClick={() => carpeta.current?.click()} className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 font-semibold text-white disabled:opacity-50"><FolderOpen aria-hidden className="size-5" />Carpeta</button>
@@ -322,16 +331,20 @@ export default function Cargar() {
 
       <p role="status" aria-live="polite" className={progreso ? 'rounded-xl bg-sky-50 p-3 text-sm text-sky-900' : 'sr-only'}>{progreso}</p>
 
-      {items.length ? (
-        <section data-guia="contratos-vista-previa" className="space-y-3 pb-2" aria-busy={ocupado}>
+      {items.length || guardarPdfOn ? (
+        <section data-guia="contratos-vista-previa" data-vacio={items.length ? undefined : ''} className="space-y-3 pb-2" aria-busy={ocupado}>
           <h3 className="text-lg font-bold">Vista previa</h3>
-          <p className="text-sm text-slate-600">Revisa y corrige lo que haga falta. Lo marcado como «Error» hay que corregirlo para poder guardar.</p>
+          {items.length ? <p className="text-sm text-slate-600">Revisa y corrige lo que haga falta. Lo marcado como «Error» hay que corregirlo para poder guardar.</p> : null}
           {items.map((it) =>
             it.estado === 'listo' ? (
-              <Tarjeta key={it.id} it={it} comps={comps} bloqueada={ocupado || it.res?.estado === 'creado' || it.res?.estado === 'ya-existia'}
+              <Fragment key={it.id}>
+              <Tarjeta it={it} comps={comps} bloqueada={ocupado || it.res?.estado === 'creado' || it.res?.estado === 'ya-existia'}
                 cambiar={(k, v) => poner(it.id, (x) => ({ ed: { ...x.ed, [k]: v }, tocados: x.tocados.includes(k) ? x.tocados : [...x.tocados, k] }))}
                 cambiarComp={(v) => poner(it.id, (x) => ({ comp: v, tocados: x.tocados.includes('componenteTexto') ? x.tocados : [...x.tocados, 'componenteTexto'] }))}
                 incluir={(v) => poner(it.id, { incluir: v })} quitarEste={() => setItems((l) => quitar(l, it.id))} />
+              {!it.res && it.incluir ? <GuardarPdf tamano={it.tamano} noGuardar={it.noGuardar !== false} cambiar={(v) => poner(it.id, { noGuardar: v })} bloqueada={ocupado} /> : null}
+              {it.pdf ? <p role="status" className={`rounded-lg p-3 text-sm ${it.pdf.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'}`}>{it.pdf.ok ? it.pdf.mensaje : `El PDF no se guardó (${it.pdf.mensaje}) pero lo demás quedó guardado.`}</p> : null}
+              </Fragment>
             ) : (
               <div key={it.id} className={`rounded-2xl p-4 text-sm ring-1 ${it.estado === 'rechazado' ? 'bg-red-50 text-red-900 ring-red-200' : 'bg-white text-slate-700 ring-black/5'}`}>
                 <p className="break-words font-semibold">{it.nombre}</p>
@@ -348,12 +361,12 @@ export default function Cargar() {
               <a href="#/contratos" className="inline-flex min-h-[44px] min-w-[44px] items-center font-semibold underline">Ver los contratos</a>
             </p>
           ) : null}
-          <div data-guia="contratos-guardar" className="sticky bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-10 space-y-1 rounded-2xl bg-white p-3 shadow ring-1 ring-black/10 md:bottom-2">
+          {items.length ? <div data-guia="contratos-guardar" className="sticky bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-10 space-y-1 rounded-2xl bg-white p-3 shadow ring-1 ring-black/10 md:bottom-2">
             {conErrores.length ? <p className="text-sm text-red-800">Corrige los errores de {conErrores.length} contrato{conErrores.length === 1 ? '' : 's'} para poder guardar.</p> : null}
             <button ref={botonGuardar} type="button" disabled={ocupado || !porGuardar.length || conErrores.length > 0} onClick={() => setConfirmar(true)} className="min-h-[44px] w-full rounded-xl bg-sky-700 px-4 font-semibold text-white disabled:opacity-50">
               Guardar {porGuardar.length} contrato{porGuardar.length === 1 ? '' : 's'}
             </button>
-          </div>
+          </div> : null}
         </section>
       ) : null}
       {confirmar ? <ConfirmarGuardar n={porGuardar.length} alSeguir={guardar} alCancelar={cancelar} devolverFoco={botonGuardar} /> : null}
