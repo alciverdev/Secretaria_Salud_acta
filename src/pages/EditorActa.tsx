@@ -222,7 +222,7 @@ function CampoForm({ c, valor, cambiar, sugerencias }: { c: Campo; valor: any; c
 }
 
 /** Un aspecto a evaluar: A / AR / I (y NA donde el formato trae la casilla), crítico y hallazgos. */
-function Aspecto({ it, r, cambiar, ajustes, escala, sinNotas }: { it: Item; r: Datos; cambiar: (r: Datos) => void; ajustes: boolean; escala?: [string, string, string]; sinNotas?: boolean }) {
+function Aspecto({ it, r, cambiar, ajustes, escala, sinNotas, guia }: { guia?: boolean; it: Item; r: Datos; cambiar: (r: Datos) => void; ajustes: boolean; escala?: [string, string, string]; sinNotas?: boolean }) {
   // «Ajustes a las actas»: obligatorios si es Inaceptable o Aceptable con requerimiento; opcionales si es Aceptable (vacíos, se rayan en el PDF final)
   const exigido = ajustes && (r.cal === 'I' || r.cal === 'AR')
   // «Actas de Salud Ambiental»: la escala del formato (C / CP / NC); por dentro se guarda igual (A / AR / I)
@@ -266,7 +266,7 @@ function Aspecto({ it, r, cambiar, ajustes, escala, sinNotas }: { it: Item; r: D
         <input type="checkbox" className="size-5" checked={Boolean(r.critico)} onChange={(e) => cambiar({ ...r, critico: e.target.checked })} />
         {escala ? 'Crítico (CR): el incumplimiento es un riesgo inminente para la salud pública y obliga a medida sanitaria' : 'Crítico (C): el incumplimiento afecta la inocuidad y obliga a medida sanitaria'}
       </label>
-      <label className="block space-y-1">
+      <label className="block space-y-1" data-guia={guia ? 'acta-hallazgos' : undefined}>
         <span className="text-sm font-medium">
           Hallazgos
           {r.cal === 'NA' && <span className="text-red-700"> * (justifica el no aplica)</span>}
@@ -617,7 +617,7 @@ export default function EditorActa({ id }: { id: number }) {
           def.secciones!.map((s) => {
             const campos = s.campos.filter((c) => visible(c, datos))
             return (
-              <Tarjeta key={s.titulo} titulo={s.titulo}>
+              <Tarjeta key={s.titulo} titulo={s.titulo} guia={s === def.secciones![0] ? 'acta-datos' : undefined}>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {campos.map((c) => campoDe(c, sugerenciasDe(c)))}
                 </div>
@@ -627,7 +627,7 @@ export default function EditorActa({ id }: { id: number }) {
 
         {def.familia === 'inspeccion' && (
           <>
-            <Tarjeta titulo="Datos de la visita">
+            <Tarjeta titulo="Datos de la visita" guia="acta-datos">
               <div className="grid gap-3 sm:grid-cols-2">
                 {campoDe({ id: 'ciudad', etiqueta: 'Ciudad', tipo: ajustes ? 'municipio' : 'texto', obligatorio: true })}
                 <CampoForm c={{ id: 'fecha', etiqueta: 'Fecha', tipo: 'fecha', obligatorio: true }} valor={datos.fecha} cambiar={(v) => cambiar('fecha', v)} />
@@ -706,9 +706,9 @@ export default function EditorActa({ id }: { id: number }) {
             )}
             {def.notaEvaluacion && <p className="rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-900">{def.notaEvaluacion}</p>}
             {def.bloques.map((b, bi) => (
-              <Tarjeta key={b.codigo} titulo={`${b.codigo}. ${b.titulo} · ${String(cal?.bloques[bi]?.obtenido ?? 0).replace('.', ',')} de ${b.peso}`}>
+              <Tarjeta key={b.codigo} titulo={`${b.codigo}. ${b.titulo} · ${String(cal?.bloques[bi]?.obtenido ?? 0).replace('.', ',')} de ${b.peso}`} guia={bi === 0 ? 'acta-aspectos' : undefined}>
                 <ul className="divide-y divide-slate-100">
-                  {b.items.map((it) => <Aspecto key={it.codigo} it={it} r={respuesta(it.codigo)} cambiar={(r) => ponerRespuesta(it.codigo, r)} ajustes={ajustes} escala={def.escala} sinNotas={sinNotas} />)}
+                  {b.items.map((it, ii) => <Aspecto key={it.codigo} guia={bi === 0 && ii === 0} it={it} r={respuesta(it.codigo)} cambiar={(r) => ponerRespuesta(it.codigo, r)} ajustes={ajustes} escala={def.escala} sinNotas={sinNotas} />)}
                 </ul>
               </Tarjeta>
             ))}
@@ -730,7 +730,7 @@ export default function EditorActa({ id }: { id: number }) {
                 </div>
               </Tarjeta>
             )}
-            <Tarjeta titulo={def.medidaTipos ? 'Medida sanitaria de seguridad / preventiva' : 'Aplicación de medida sanitaria de seguridad'}>
+            <Tarjeta titulo={def.medidaTipos ? 'Medida sanitaria de seguridad / preventiva' : 'Aplicación de medida sanitaria de seguridad'} guia="acta-medida">
               <CampoForm c={{ id: 'medida', etiqueta: '¿Se aplica medida sanitaria?', tipo: 'sino', obligatorio: true }} valor={datos.medida} cambiar={(v) => cambiar('medida', v)} />
               {def.medidaTipos ? (
                 datos.medida === 'SI' && (

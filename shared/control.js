@@ -1202,7 +1202,7 @@ export const NOVEDADES = [
     modulo: 'Diseño',
     titulo: 'La guía nueva: corta, ordenada por módulo y hecha pantalla por pantalla',
     corto: 'Guía nueva, corta y por módulo',
-    desc: 'Cambia toda la guía por una nueva, escrita desde cero mirando cada pantalla de la app. Va por módulo y en el orden en que se usa cada pantalla (Inicio, Actas, Contratos, Usuarios, Permisos, Componentes, Evidencias, Visitas, Historial, Eliminados y Ajustes), con pocos pasos cortos y sin repetir. Cada persona ve solo los pasos de lo que puede usar. No cambia nada de la app: solo la guía que se abre con el botón «?». Sin esta novedad la guía sigue como hoy. Necesita las novedades de guía anteriores.',
+    desc: 'Cambia toda la guía por una nueva, escrita desde cero mirando cada pantalla de la app. Va por módulo y en el orden en que se usa cada pantalla (Inicio, Actas, Llenar un acta, Contratos, Usuarios, Permisos, Componentes, Evidencias, Visitas, Historial, Eliminados y Ajustes), con pocos pasos cortos y sin repetir. Cada persona ve solo los pasos de lo que puede usar. No cambia nada de la app: solo la guía que se abre con el botón «?». Sin esta novedad la guía sigue como hoy. Necesita las novedades de guía anteriores.',
     requiere: ['guia-por-modulo', 'guia-con-ejemplos', 'guia-pasos-completos', 'guia-lleva-al-acta', 'guia-recorre-carpetas', 'guia-senala-lo-exacto', 'guia-cubre-todo', 'guia-movimiento-natural'],
     // NOVEDAD:guia-ordenada: un solo paso que explica cómo abrir la guía; los pasos de cada módulo están en shared/guia.js (GUIA_ORDENADA)
     pasos: [{ ruta: '/inicio', objetivo: 'boton-guia', titulo: 'Guía nueva', texto: 'Toca «?» y verás la guía nueva, corta y por módulo.' }],

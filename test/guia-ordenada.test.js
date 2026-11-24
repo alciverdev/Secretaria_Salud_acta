@@ -7,7 +7,7 @@ import { test } from 'node:test'
 // Novedad «guia-ordenada»: la guía nueva (GUIA_ORDENADA), hecha desde cero por módulo. Sin ella la guía es la de hoy.
 process.env.DATABASE_URL = ''
 
-const ORDEN = ['inicio', 'actas', 'contratos', 'usuarios', 'permisos', 'componentes', 'evidencias', 'visitas', 'historial', 'eliminados', 'ajustes']
+const ORDEN = ['inicio', 'actas', 'llenar', 'contratos', 'usuarios', 'permisos', 'componentes', 'evidencias', 'visitas', 'historial', 'eliminados', 'ajustes']
 
 // los data-guia que existen en las pantallas
 const existentes = new Set()
@@ -31,7 +31,7 @@ const ARCHIVOS = {
   '/nueva': src('pages/ActasDigitales.tsx', 'components/MarcarVisita.tsx'),
   '/actas': src('pages/ActasDigitales.tsx', 'components/FiltroConcepto.tsx'),
   '/contratos': src('pages/Contratos.tsx'),
-  '/contratos/cargar': src('pages/contratos/Cargar.tsx'),
+  '/contratos/cargar': src('pages/contratos/Cargar.tsx', 'components/GuardarPdf.tsx'),
   '/contratos/actas': src('pages/contratos/Actas.tsx'),
   '/contratos/adiciones': src('pages/contratos/Adiciones.tsx'),
   '/usuarios': src('pages/Usuarios.tsx', 'components/RevisionIdentidad.tsx'),
@@ -44,14 +44,14 @@ const ARCHIVOS = {
   '/ajustes': src('pages/Ajustes.tsx', 'components/MiFirma.tsx', 'components/FotoPerfil.tsx', 'components/AjustesLegal.tsx', 'components/Papelera.tsx'),
 }
 const LLEVA = {
-  borrador: src('pages/EditorActa.tsx'),
+  borrador: src('pages/EditorActa.tsx', 'components/EvidenciasActa.tsx'),
   finalizada: src('pages/EditorActa.tsx', 'components/EvidenciasActa.tsx'),
   contrato: src('pages/contratos/Ficha.tsx'),
   'contrato-activable': src('pages/contratos/Ficha.tsx'),
 }
 const en = (archivos, o) => archivos.some((t) => t.includes(`'${o}'`) || t.includes(`"${o}"`))
 // controles que solo ve quien tiene un permiso
-const PERMISO = { 'contratos-cargar': 'contratos.cargar', 'cargar-actas': 'contratos.actas', 'cargar-adiciones': 'contratos.adiciones', 'activar-enviar': 'contratos.activar', 'ficha-pagar': 'contratos.pagos', 'ficha-rp2-numero': 'contratos.adiciones', 'datos-entidad': 'usuarios.admin', papelera: 'usuarios.admin', 'admin-permisos': 'usuarios.admin', 'visitas-filtro': 'visitas.ver', 'visitas-tipo': 'visitas.registrar', 'usuarios-eliminar': 'usuarios.admin', 'contrato-eliminar': 'usuarios.admin' }
+const PERMISO = { 'contratos-cargar': 'contratos.cargar', 'guardar-pdf': 'contratos.cargar', 'adiciones-cdp-alcanza': 'contratos.adiciones', 'adiciones-valor-contrato': 'contratos.adiciones', 'activar-correo': 'contratos.activar', 'contratos-origen': 'contratos.cargar', 'cargar-actas': 'contratos.actas', 'cargar-adiciones': 'contratos.adiciones', 'activar-enviar': 'contratos.activar', 'ficha-pagar': 'contratos.pagos', 'ficha-rp2-numero': 'contratos.adiciones', 'datos-entidad': 'usuarios.admin', papelera: 'usuarios.admin', 'admin-permisos': 'usuarios.admin', 'visitas-filtro': 'visitas.ver', 'visitas-tipo': 'visitas.registrar', 'usuarios-eliminar': 'usuarios.admin', 'contrato-eliminar': 'usuarios.admin' }
 
 const ctxTodo = (aprobadas, permitir = () => true) => ({ aprobada: (id) => aprobadas.includes(id), permitido: permitir, ruta: () => true })
 
@@ -83,7 +83,7 @@ test('guía nueva: módulos en orden, topes de pasos y límites de título y tex
   const { GUIA_ORDENADA } = await import('../shared/guia.js')
   assert.deepEqual(GUIA_ORDENADA.map((m) => m.modulo), ORDEN)
   for (const m of GUIA_ORDENADA) {
-    assert.ok(m.pasos.length >= 3 && m.pasos.length <= (m.modulo === 'contratos' ? 10 : 6), `${m.modulo}: ${m.pasos.length} pasos`)
+    assert.ok(m.pasos.length >= 3 && m.pasos.length <= (({ contratos: 16, llenar: 10, ajustes: 7 })[m.modulo] ?? 6), `${m.modulo}: ${m.pasos.length} pasos`)
     for (const p of m.pasos) {
       assert.ok(p.titulo.split(/\s+/).length <= 4, `${m.modulo}/${p.titulo}: título largo`)
       assert.ok(p.texto.split(/\s+/).length <= 14, `${m.modulo}/${p.titulo}: texto largo`)
@@ -166,7 +166,7 @@ test('guía nueva: cada paso sale solo a quien tiene la función (perm o novedad
   const soloAdic = { aprobada: () => true, permitido: (x) => x === 'contratos.adiciones', ruta: () => true }
   const t = pasosDeModulo(por('contratos'), soloAdic).map((p) => p.titulo)
   assert.ok(t.includes('Adiciones') && t.includes('Guarda sin el número'))
-  assert.ok(!t.includes('Cargar contratos') && !t.includes('Cronograma y pagos') && !t.includes('Enlace de primer ingreso'))
+  assert.ok(!t.includes('Cargar contratos') && !t.includes('Cronograma y pagos') && !t.includes('Enviar el enlace'))
   // visitas: en solo consulta no se enseña a registrar; el filtro del equipo solo con su permiso
   const ctx = { aprobada: () => true, permitido: (x) => x === 'visitas.registrar', ruta: () => true }
   const v = pasosDeModulo(por('visitas'), ctx).map((p) => p.titulo)
@@ -177,7 +177,7 @@ test('guía nueva: los pasos que abren fichas y borradores piden una con el cont
   const { GUIA_ORDENADA, pasosDeModulo } = await import('../shared/guia.js')
   const guia = fs.readFileSync(new URL('../src/lib/guia.tsx', import.meta.url), 'utf8')
   const por = (id) => GUIA_ORDENADA.find((m) => m.modulo === id)
-  assert.equal(por('actas').pasos.find((p) => p.titulo === 'Llena y firma').soloPropia, true)
+  for (const p of por('llenar').pasos) assert.equal(p.soloPropia, true, `llenar/${p.titulo}`)
   assert.equal(por('contratos').pasos.find((p) => p.titulo === 'Número del RP 2').fichaCon, 'rp2-sin-numero')
   assert.ok(guia.includes('paso.soloPropia || x.propia') && guia.includes("paso.fichaCon === 'rp2-sin-numero'") && guia.includes('puedeEscribirRp2'))
   // «Tus datos» no sale al administrador general (Ajustes se lo oculta) y «Tu firma» no promete lo del perfil completo
@@ -187,4 +187,38 @@ test('guía nueva: los pasos que abren fichas y borradores piden una con el cont
   assert.ok(!pasosDeModulo(aj, ctxAdmin).some((p) => p.titulo === 'Tus datos'))
   assert.ok(pasosDeModulo(aj, ctxPersona).some((p) => p.titulo === 'Tus datos'))
   assert.ok(!/sin ellos|obligatori/i.test(aj.pasos.find((p) => p.titulo === 'Tu firma').texto))
+})
+
+test('«Llenar un acta»: recorrido completo del editor en orden, con el borrador propio y los marcadores de la pantalla real', async () => {
+  const { GUIA_ORDENADA, pasosDeModulo } = await import('../shared/guia.js')
+  const m = GUIA_ORDENADA.find((x) => x.modulo === 'llenar')
+  assert.equal(m.ruta, '/actas') // mismo acceso que Actas
+  assert.deepEqual(m.pasos.map((p) => p.objetivoActa), ['acta-datos', 'acta-aspectos', 'acta-hallazgos', 'acta-medida', 'acta-evidencias', 'acta-firmas', 'acta-finalizar', 'acta-autoguardado', 'acta-ver-pdf', 'acta-enviar'])
+  const editor = fs.readFileSync(new URL('../src/pages/EditorActa.tsx', import.meta.url), 'utf8')
+  for (const p of m.pasos) assert.ok(p.ejemploPasos && p.llevaA && p.soloPropia, p.titulo)
+  for (const o of ['acta-datos', 'acta-aspectos', 'acta-hallazgos', 'acta-medida']) assert.ok(editor.includes(`'${o}'`) || editor.includes(`"${o}"`), o)
+  // sin las novedades de cada paso solo salen los que siempre existen; las funciones sin su novedad no se enseñan
+  const base = { aprobada: (id) => id === 'actas-formatos-completos', permitido: () => true, ruta: () => true }
+  const t = pasosDeModulo(m, base).map((p) => p.titulo)
+  assert.deepEqual(t, ['Datos de arriba', 'Califica cada aspecto', 'Medida sanitaria', 'Firmas', 'Finaliza el acta', 'PDF y envío'])
+})
+
+test('el editor anterior de actas (sin «actas-formatos-completos») solo recibe pasos de controles que sí tiene', async () => {
+  const { GUIA_ORDENADA, pasosDeModulo } = await import('../shared/guia.js')
+  const v1 = fs.readFileSync(new URL('../src/pages/v1/EditorActa.tsx', import.meta.url), 'utf8')
+  const v1l = fs.readFileSync(new URL('../src/pages/v1/ActasDigitales.tsx', import.meta.url), 'utf8')
+  const ctx = { aprobada: (id) => id !== 'actas-formatos-completos', permitido: () => true, ruta: () => true }
+  for (const id of ['actas', 'llenar']) {
+    for (const p of pasosDeModulo(GUIA_ORDENADA.find((m) => m.modulo === id), ctx)) {
+      for (const o of [p.objetivo, p.objetivoActa].flat().filter(Boolean)) assert.ok(v1.includes(`"${o}"`) || v1.includes(`'${o}'`) || v1l.includes(`"${o}"`) || v1l.includes(`'${o}'`), `${id}/${p.titulo}: «${o}» no está en el editor anterior`)
+    }
+  }
+})
+
+test('los textos de «Llenar un acta» no prometen lo que un formato no tiene ni lo que se pierde sin conexión', async () => {
+  const { GUIA_ORDENADA } = await import('../shared/guia.js')
+  const m = GUIA_ORDENADA.find((x) => x.modulo === 'llenar')
+  const f = m.pasos.find((p) => p.objetivoActa === 'acta-firmas')
+  assert.ok(!/quien atiende/i.test(f.texto + JSON.stringify(f.ejemploPasos)))
+  assert.ok(!/no se pierde/i.test(JSON.stringify(m.pasos.find((p) => p.objetivoActa === 'acta-autoguardado'))))
 })
