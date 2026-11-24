@@ -59,7 +59,7 @@ test('registro: siete novedades nuevas, en orden, entre pdf-guardado-cargas y pr
   const ids = NOVEDADES.map((n) => n.id)
   const i = ids.indexOf('pdf-guardado-cargas')
   assert.deepEqual(ids.slice(i + 1, i + 8), ['cdp-rp-tablas', 'cdp-rp-permiso-carga', 'cdp-carga', 'rp-carga', 'cdp-rp-ocr', 'cdp-rp-sin-asignar', 'cdp-rp-pdf-titular'])
-  assert.equal(ids[i + 8], 'primera-apertura')
+  assert.equal(ids[i + 9], 'primera-apertura')
   const por = Object.fromEntries(NOVEDADES.map((n) => [n.id, n]))
   assert.equal(por['cdp-rp-tablas'].interna, true)
   assert.ok(!por['cdp-rp-tablas'].pasos)

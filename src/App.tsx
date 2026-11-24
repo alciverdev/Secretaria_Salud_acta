@@ -153,6 +153,13 @@ export default function App() {
     else delete document.documentElement.dataset.tactil
   }, [tactil])
 
+  // «Los botones y campos del celular miden 44 px de verdad» (toque-44px): ver index.css
+  const toque44 = novedadAprobada(content, 'toque-44px')
+  useEffect(() => {
+    if (toque44) document.documentElement.dataset.toque44 = ''
+    else delete document.documentElement.dataset.toque44
+  }, [toque44])
+
   // «App accesible»: foco visible, sin animaciones si el equipo pide menos movimiento (ver index.css)
   const accesible = novedadAprobada(content, 'app-accesible')
   useEffect(() => {

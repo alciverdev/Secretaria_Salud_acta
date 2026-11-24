@@ -1251,6 +1251,15 @@ export const NOVEDADES = [
     interna: true,
   },
   {
+    id: 'toque-44px',
+    modulo: 'Diseño',
+    titulo: 'Los botones y campos del celular miden 44 px de verdad',
+    corto: 'Botones de 44 px en el celular',
+    desc: 'Interna del proveedor, sin pantalla ni guía. En el celular, los botones y campos que medían 42 px (por ejemplo «Descargar app», «Acompáñame a verlo», «Ver», «Ver guía», «Ahora no», «Entendido», «Ver qué guarda» y los de la barra de arriba) pasan a medir 44 px exactos, la medida cómoda para el dedo. Solo cambia el alto en pantallas de celular o táctiles; en el computador todo queda igual. Necesita «Cómoda en cualquier celular». Sin esta novedad todo queda como hoy.',
+    requiere: ['celular-comodo'],
+    interna: true,
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

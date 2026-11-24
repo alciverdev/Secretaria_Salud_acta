@@ -165,3 +165,10 @@
   [data-tactil] input[type='checkbox'].size-4 { width: 1.25rem; height: 1.25rem; }
 }
 [data-tactil] .panel-abajo { margin-top: env(safe-area-inset-top); max-height: calc(100dvh - env(safe-area-inset-top)); overflow-y: auto; }
+
+/* ===== «Los botones y campos del celular miden 44 px de verdad» (novedad «toque-44px»): App pone data-toque44 en <html> =====
+   En rem, 2.75rem medía 42 px en celulares estrechos; aquí se fija en px para que midan 44 exactos. */
+@media (pointer: coarse), (max-width: 767px) {
+  [data-toque44] .min-h-10, [data-toque44] .min-h-11 { min-height: 44px; }
+  [data-toque44] .size-10 { width: 44px; height: 44px; }
+}
