@@ -14,6 +14,7 @@ import { hoyVentana } from '../relojVentana.js'
 import { referenciaDePago } from '../referenciaPago.js' // NOVEDAD:contratos-pagos-marcados
 import { esAdminComponente } from '../../../shared/visitas.js'
 import { clientIp, HttpError, rateLimit } from '../security.js'
+import { asignarTrasCarga } from '../cdpRp.js' // NOVEDAD:cdp-rp-tablas
 
 // NOVEDAD:contratos-carga — carga de contratos iniciales. El PDF nunca llega aquí: la web manda solo su TEXTO, y el servidor lo vuelve a leer
 // (analizar) y revisa TODO otra vez al guardar (guardar), sin confiar en lo que diga el cliente. Cada contrato crea la ficha y la cuenta
@@ -218,6 +219,7 @@ async function guardarFila(req, fila, indice, comps) {
       },
     })
     if (r.estado === 'ya-existia') return { ...base, estado: 'ya-existia', ...(puedeVer(req.user, r.contrato) ? { contratoId: r.contrato.id } : {}), mensaje: 'Ese contrato ya estaba cargado; no se cambió nada.' }
+    await asignarTrasCarga(req, r.contrato.id) // NOVEDAD:cdp-rp-tablas: asigna al instante los CDP/RP ya cargados con los números de este contrato (sin la novedad no hace nada)
     // Historial: solo «Cargó el contrato N» (nunca montos, cédulas ni datos de contacto)
     await agregarHistorial({ userId: req.user.id, nombre: req.user.nombre, rol: req.user.rol, componenteId: req.user.componenteId ?? null, objetivo: null, objetivoComponenteId: cid, modulo: 'Contratos', accion: `Cargó el contrato ${f.numeroContrato}`, detalle: {}, metodo: 'POST', ruta: '/contratos/guardar', ip: clientIp(req).slice(0, 60) }).catch((err) => console.error('historial', err?.message))
     return { ...base, estado: 'creado', contratoId: r.contrato.id, usuario: r.usuario.usuario, cuentaNueva: r.cuentaNueva, componenteId: cid, mensaje: r.cuentaNueva ? 'Contrato cargado y cuenta pendiente creada.' : 'Contrato cargado y agregado a la cuenta que ya existía.' }
@@ -313,6 +315,7 @@ async function guardarActa(req, fila, indice) {
     if (r.estado === 'ya-existia') return { ...base, estado: 'ya-existia', ...(puedeVer(req.user, cont) ? { contratoId: cont.id } : {}), mensaje: 'Esa acta ya estaba cargada; no se cambió nada.' }
     if (r.estado === 'conflicto') return error(r.motivo, [{ campo: 'numeroActa', mensaje: r.motivo }])
     if (r.estado !== 'creado') return error(`Carga primero el contrato ${acta.numeroContrato}.`)
+    await asignarTrasCarga(req, cont.id) // NOVEDAD:cdp-rp-tablas: lo mismo con los CDP/RP del acta
     // Historial: solo «Cargó el acta del contrato N» (nunca montos, cédulas ni nombres)
     await agregarHistorial({ userId: req.user.id, nombre: req.user.nombre, rol: req.user.rol, componenteId: req.user.componenteId ?? null, objetivo: null, objetivoComponenteId: cont.componenteId, modulo: 'Contratos', accion: `Cargó el acta del contrato ${cont.numero}`, detalle: {}, metodo: 'POST', ruta: '/contratos/actas/guardar', ip: clientIp(req).slice(0, 60) }).catch((err) => console.error('historial', err?.message))
     const cuenta = await usuarioPorId(cont.userId)
@@ -478,6 +481,7 @@ async function guardarAdicion(req, fila, indice) {
     if (r.estado === 'ya-existia') return { ...base, estado: 'ya-existia', ...quien, mensaje: 'Esa adición ya estaba cargada; no se cambió nada.' }
     if (r.estado === 'conflicto' || r.estado === 'sin-acta') return error(r.motivo)
     if (r.estado !== 'creado') return error(`Carga primero el contrato ${ad.numeroContrato}.`)
+    await asignarTrasCarga(req, cont.id) // NOVEDAD:cdp-rp-tablas: lo mismo con el CDP nuevo y el RP 2 de la adición
     // Historial: solo «Cargó la adición N del contrato N» (nunca montos, cédulas ni nombres)
     await agregarHistorial({ userId: req.user.id, nombre: req.user.nombre, rol: req.user.rol, componenteId: req.user.componenteId ?? null, objetivo: null, objetivoComponenteId: cont.componenteId, modulo: 'Contratos', accion: `Cargó la adición ${ad.numeroAdicion} del contrato ${cont.numero}`, detalle: {}, metodo: 'POST', ruta: '/contratos/adiciones/guardar', ip: clientIp(req).slice(0, 60) }).catch((err) => console.error('historial', err?.message))
     return {

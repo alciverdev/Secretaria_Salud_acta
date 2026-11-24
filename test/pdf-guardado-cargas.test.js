@@ -11,7 +11,7 @@ test('registro: nueva, con guía, justo después de almacen-pdf-neutro y antes d
   const ids = NOVEDADES.map((n) => n.id)
   const i = ids.indexOf('pdf-guardado-cargas')
   assert.equal(ids[i - 1], 'almacen-pdf-neutro')
-  assert.equal(ids[i + 1], 'primera-apertura')
+  assert.equal(ids[i + 1], 'cdp-rp-tablas')
   const n = NOVEDADES[i]
   assert.ok(!n.interna)
   assert.ok(n.requiere.includes('almacen-pdf-neutro'))

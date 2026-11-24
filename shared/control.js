@@ -1162,6 +1162,95 @@ export const NOVEDADES = [
     ],
   },
   {
+    id: 'cdp-rp-tablas',
+    modulo: 'Proveedor',
+    titulo: 'Los CDP y los RP como registros propios, asignados solos por su número',
+    corto: 'CDP y RP como registros (interna)',
+    desc: 'Interna del proveedor, sin pantalla ni guía. Crea (solo al usarse, con esta novedad aprobada) las tablas de los CDP y de los RP: app_cdp (un CDP por número; puede ser de varias personas), app_cdp_contrato (qué contratos lo citan) y app_rp (un RP por número; es de UNA sola persona, con el número del CDP que lo respalda). La llave es el NÚMERO. Cada registro guarda sus datos completos con el ORIGEN de cada uno (del contrato, del acta, de la adición o del documento) y los avisos «Revisar» que haya. La asignación es automática y va en los dos sentidos: al cargar un CDP o un RP se asigna a todos los contratos, actas y adiciones que YA traen ese número; y al cargar un contrato, un acta o una adición se asignan al instante los CDP y RP que YA estaban cargados con su número. Lo que no tiene dueño queda en una lista «sin asignar», con su número, hasta que llegue el contrato, el acta o la adición con ese número. Si el número coincide pero el valor o la fecha del documento difieren de lo ya cargado, se asigna igual con el aviso «Revisar» y NO se sobrescribe nada. Un RP que citan contratos de varias personas no se asigna solo (es de una sola). Los saldos y los pagos marcados no cambian (la sección de CDP y RP en la ficha es de una novedad posterior). Las tablas son aditivas e idempotentes y no llevan llaves foráneas; sin esta novedad aprobada no se crean y las cargas de contrato, acta y adición son idénticas a hoy.',
+    requiere: ['pdf-guardado-cargas'],
+    interna: true,
+  },
+  {
+    id: 'cdp-rp-permiso-carga',
+    modulo: 'Usuarios',
+    titulo: 'Nuevo permiso individual: cargar CDP y RP (solo lo da el administrador general)',
+    corto: 'Permiso para cargar CDP y RP',
+    desc: 'Aparece el permiso «Cargar CDP y RP (todos los componentes)». Lo da SOLO el administrador general, a cualquier persona, en Permisos o Usuarios; no tiene frontera de componente (quien lo tiene carga CDP y RP de cualquiera) y un administrador de componente no puede darlo ni siquiera si lo tiene. Por sí solo no agrega pantallas: con él se encienden, cuando se aprueben, los botones «Cargar CDP» y «Cargar RP» de Contratos y sus rutas del servidor; sin el permiso no hay botones ni rutas. También permite subir el PDF guardado de un CDP o un RP (la casilla «¿Guardar el PDF cargado?»). Los montos de lo cargado los ven solo el administrador general y quien ya tiene un permiso de montos; en el Historial solo queda «Cargó CDP n.º X» con «Persona n.º id», nunca montos ni cédulas. La guía solo le sale a quien tiene el permiso. Necesita la novedad interna de los CDP y RP. Sin esta novedad todo sigue como hoy.',
+    requiere: ['cdp-rp-tablas', 'pdf-guardado-cargas'],
+    perm: ['contratos.cdp-rp'],
+    // NOVEDAD:cdp-rp-permiso-carga: la guía solo sale a quien tiene el permiso; señala el botón de cargar CDP si ya existe y, si no, la lista de contratos
+    pasos: [
+      { ruta: '/contratos', objetivo: ['cargar-cdp', 'contratos-lista'], titulo: 'Cargar CDP y RP', texto: 'Tienes el permiso: sus botones salen en Contratos al activarse.' },
+    ],
+  },
+  {
+    id: 'cdp-carga',
+    modulo: 'Usuarios',
+    titulo: 'Cargar certificados de disponibilidad (CDP): se asignan solos a los contratos con ese número',
+    corto: 'Cargar CDP en PDF',
+    desc: 'En Contratos aparece el botón «Cargar CDP» (junto a «Cargar actas» y «Cargar adiciones»; todos los botones del encabezado quedan con el mismo estilo de borde). Solo lo ve quien tiene el permiso «Cargar CDP y RP». Se elige una carpeta, un ZIP o PDF sueltos (hasta 30 por tanda, o uno solo) y el texto se lee en tu equipo, sin servicios externos; la vista previa es obligatoria antes de guardar. El CDP YA viene parcialmente cargado con el contrato, el acta y la adición: la vista previa muestra lo que ya se conoce, de solo lectura y diciendo de dónde sale («del acta», «del contrato», «de la adición 1»), y marca para llenar solo lo que FALTA: vigencia, BPIN, producto MGA, CUIPO y proyecto (y fecha, valor, rubro y concepto solo si faltan). Si el documento trae otro valor que el ya cargado, se conserva lo ya cargado y sale «Revisar» con ambos valores (el monto solo se ve con permiso de montos). Al guardar, el CDP se asigna a todos los contratos, actas y adiciones que ya traen ese número (puede ser de varios contratistas); si todavía no hay ninguno queda «sin asignar» y se asigna solo cuando llegue (y, si difiere, avisa «Revisar» sin sobrescribir). Si el PDF es una imagen sin texto, la pantalla lo dice («Este PDF es una imagen escaneada: revisa cada dato contra la imagen») y deja la captura manual completa. El texto leído NO sale de tu equipo: al servidor solo viaja el número, para consultar lo ya cargado, y luego lo que tú confirmas al guardar. Si el número ya estaba cargado, la recarga solo COMPLETA lo que tenía vacío (y avisa «Revisar» si el documento dice otra cosa), nunca sobrescribe. Si algo falla a medias, volver a guardar el mismo número termina la asignación sin duplicar nada. Los montos los ve cada persona solo en los contratos y componentes que puede ver. La casilla «¿Guardar el PDF cargado?» viene en «No guardar». No se crean cuentas ni se tocan los saldos y pagos. Necesita el permiso nuevo y las tablas internas. Sin esta novedad todo sigue como hoy.',
+    requiere: ['cdp-rp-tablas', 'cdp-rp-permiso-carga', 'pdf-guardado-cargas'],
+    perm: ['contratos.cdp-rp'],
+    // NOVEDAD:cdp-carga: la guía solo sale a quien tiene el permiso de cargar CDP y RP; lleva a la pantalla real y señala el botón, el origen de los archivos y la vista previa (con su ejemplo rotulado mientras no haya nada cargado)
+    pasos: [
+      { ruta: '/contratos', objetivo: 'cargar-cdp', titulo: 'Cargar CDP', texto: 'Toca aquí para subir certificados de disponibilidad (CDP) en PDF.' },
+      { ruta: '/contratos/cdp', objetivo: 'cdp-origen', titulo: 'Carpeta, ZIP o PDF', texto: 'Elige hasta 30 CDP por tanda, o uno solo.' },
+      { ruta: '/contratos/cdp', objetivo: 'cdp-vista-previa', titulo: 'Vista previa', texto: 'Lo ya cargado sale de solo lectura; llenas solo lo que falta.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un CDP real', filas: [{ principal: 'CDP 0000 · valor del acta · falta BPIN y vigencia', secundario: 'Lo que ya se cargó no se pide otra vez', marca: 'Ejemplo' }] } },
+    ],
+  },
+  {
+    id: 'rp-carga',
+    modulo: 'Usuarios',
+    titulo: 'Cargar registros presupuestales (RP): se asignan solos al contrato con ese número',
+    corto: 'Cargar RP en PDF',
+    desc: 'En Contratos aparece el botón «Cargar RP» (mismo estilo de borde que los demás), solo para quien tiene el permiso «Cargar CDP y RP». Igual que con el CDP: carpeta, ZIP o PDF sueltos (hasta 30 por tanda, o uno solo), lectura en tu equipo y vista previa obligatoria. Un RP es de UNA sola persona. Lo que el acta o la adición ya traen del RP (número, valor y, en el acta, fecha) sale de solo lectura con su origen; la pantalla pide solo lo que falta: la programación presupuestal (mes a mes), el CDP que lo respalda (y el reparto entre dos CDP, si lo trae una adición) y la fecha o el valor solo si faltan (el RP 2 de la adición no trae fecha). El tipo se deduce de dónde se encontró: el RP del acta es inicial y el de una adición es adicional. Si el documento trae otro valor que el ya cargado, se conserva lo ya cargado y sale «Revisar» con ambos valores. Al guardar, el RP se asigna al contrato que ya cita su número; si todavía no hay ninguno queda «sin asignar» y se asigna solo cuando llegue el acta o la adición con ese número. Si el PDF es una imagen, dice «Este PDF es una imagen escaneada: revisa cada dato contra la imagen» y deja la captura manual completa. El RP se asocia SOLO por su número: si después otra persona también cita ese número, vuelve a «sin asignar» con su aviso en vez de adivinar; el Nit y el «contrato-adición» del documento solo sirven de pista. La casilla de guardar el PDF viene en «No guardar». Necesita la carga de CDP. Sin esta novedad todo sigue como hoy.',
+    requiere: ['cdp-rp-tablas', 'cdp-rp-permiso-carga', 'cdp-carga', 'pdf-guardado-cargas'],
+    perm: ['contratos.cdp-rp'],
+    // NOVEDAD:rp-carga: la guía solo sale a quien tiene el permiso de cargar CDP y RP; lleva a la pantalla real y señala el botón, el origen de los archivos y la vista previa (con su ejemplo rotulado mientras no haya nada cargado)
+    pasos: [
+      { ruta: '/contratos', objetivo: 'cargar-rp', titulo: 'Cargar RP', texto: 'Toca aquí para subir registros presupuestales (RP) en PDF.' },
+      { ruta: '/contratos/rp', objetivo: 'rp-origen', titulo: 'Carpeta, ZIP o PDF', texto: 'Elige hasta 30 RP por tanda, o uno solo.' },
+      { ruta: '/contratos/rp', objetivo: 'rp-vista-previa', titulo: 'Vista previa', texto: 'Lo ya cargado sale de solo lectura; llenas solo lo que falta.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un RP real', filas: [{ principal: 'RP 0000 · tipo inicial (del acta) · falta la programación', secundario: 'El CDP que lo respalda se escribe si no está', marca: 'Ejemplo' }] } },
+    ],
+  },
+  {
+    id: 'cdp-rp-ocr',
+    modulo: 'Usuarios',
+    titulo: 'Los CDP y RP escaneados (imágenes) se leen como escaneado en tu equipo, y tú confirmas cada dato',
+    corto: 'Leer CDP y RP escaneados',
+    desc: 'Los CDP y RP reales suelen ser escaneos: un PDF que es una imagen, o que trae una capa de texto basura. Con esta novedad la carga de CDP y RP lee de DOS formas que alimentan exactamente lo mismo (el mismo lector, los mismos cruces, el mismo catálogo y la misma vista previa): el texto normal del PDF y la lectura como escaneado. El modo «Automático» (por defecto) usa el texto del PDF si es limpio (trae la etiqueta clave del documento y el número es válido) y NO corre la lectura del escaneado; si no, lee la imagen. En cada documento hay un selector «Leer con: Automático / Texto del PDF / Escaneado» para forzar cualquiera, y la vista previa dice cómo se leyó («Leído del texto del PDF» o «Leído como escaneado»). Si fuerzas «Escaneado» sobre un PDF que ya trae texto limpio y la imagen no da el número, se usa el texto del PDF. Cada documento tiene un plazo (2 minutos) y hay un botón «Cancelar la lectura»; lo que no se alcanzó a leer queda para releer o llenar a mano. Releer quita la marca «Revisé los datos». Con la lista de valores ya confirmados vacía, un BPIN, MGA, CUIPO o rubro leído de la imagen sale como dudoso (nunca pasa sin aviso). La lectura del escaneado corre EN TU NAVEGADOR (motor, núcleo y datos del idioma español se sirven desde la propia app, sin servicios externos; la imagen y el texto no salen de tu equipo): dibuja la página a escala 3, la pasa a gris con contraste y umbral, la reconoce y, si lo leído no pasa la validación, reintenta con otra escala. El formato es fijo, así que además lee por zonas (número, fecha, valor, Nit y CDP, anclados por su etiqueta, solo con los caracteres propios de cada campo) y compara con la lectura completa. La lectura del escaneado SOLO SUGIERE: junto a cada campo ves el recorte de la imagen de donde salió y su confianza, los campos dudosos salen resaltados, y nada se guarda sin que marques «Revisé los datos» en cada documento. Los datos se contrastan con lo ya conocido: un catálogo de BPIN, MGA, CUIPO, rubro y vigencia ya confirmados corrige por cercanía lo que la lectura del escaneado lea mal (siempre a la vista: «corregido por valor conocido», nunca en silencio); el número, valor y fecha ya cargados en el contrato, el acta o la adición se aceptan si coinciden y, si no, sale «Revisar» con ambos; la programación de pagos debe sumar el valor del RP, el valor de la línea de rubro debe ser el total, el CDP del RP debe existir y su BPIN, MGA y CUIPO deben ser los del CDP. El RP trae el Nit del beneficiario (la cédula) y el contrato y la adición a los que pertenece: sirven para asociarlo; si no hay contrato cargado queda «sin asignar» con ese dato. Necesita la carga de CDP y de RP. Sin esta novedad la carga solo lee el texto del PDF y, si es una imagen, se llena a mano.',
+    requiere: ['cdp-carga', 'rp-carga', 'pdf-guardado-cargas'],
+    perm: ['contratos.cdp-rp'],
+    // NOVEDAD:cdp-rp-ocr: la guía solo sale a quien tiene el permiso de cargar CDP y RP; señala el selector de lectura (o, si todavía no hay nada cargado, el título de la vista previa con su ejemplo rotulado)
+    pasos: [
+      { ruta: '/contratos/cdp', objetivo: ['ocr-modo', 'cdp-vista-previa'], titulo: 'Leer como escaneado', texto: 'Si el PDF es una imagen se lee como escaneado; tú confirmas cada dato.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un CDP real', filas: [{ principal: 'CDP 0000 · leído como escaneado · confianza 82 %', secundario: 'Compara el recorte de la imagen con el dato y marca «Revisé los datos»', marca: 'Ejemplo' }] } },
+      { ruta: '/contratos/rp', objetivo: ['ocr-modo', 'rp-vista-previa'], titulo: 'Leer como escaneado', texto: 'Si el PDF es una imagen se lee como escaneado; tú confirmas cada dato.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un RP real', filas: [{ principal: 'RP 0000 · leído como escaneado · confianza 82 %', secundario: 'La programación debe sumar el valor del RP', marca: 'Ejemplo' }] } },
+    ],
+  },
+  {
+    id: 'cdp-rp-sin-asignar',
+    modulo: 'Usuarios',
+    titulo: 'En la carga de CDP y RP se ve la lista de los que están sin asignar',
+    corto: 'Lista de CDP y RP sin asignar',
+    desc: 'Al final de las pantallas «Cargar CDP» y «Cargar RP» aparece la sección «CDP sin asignar» (o «RP sin asignar»): los que ya se cargaron pero cuyo número todavía no trae ningún contrato, acta o adición. Cada uno muestra su número, su fecha, su valor (solo a quien ve los montos de ese contrato; si no, sin cifra) y su aviso «Revisar», si lo tiene. En un RP, si el documento decía ser de cierto contrato, se ve como pista («dice ser del contrato…»), pero NO se asigna por eso: se asigna solo cuando un contrato, acta o adición cite su número. La lista se actualiza sola al guardar y, si no hay ninguno, dice «No hay … sin asignar». Solo la ve quien tiene el permiso «Cargar CDP y RP». Necesita la carga de CDP y de RP. Sin esta novedad las pantallas son iguales que hoy.',
+    requiere: ['cdp-carga', 'rp-carga'],
+    perm: ['contratos.cdp-rp'],
+    // NOVEDAD:cdp-rp-sin-asignar: la guía solo sale a quien tiene el permiso de cargar CDP y RP; lleva a la pantalla real y señala la sección (que existe siempre, aunque esté vacía)
+    pasos: [
+      { ruta: '/contratos/cdp', objetivo: 'sin-asignar', titulo: 'CDP sin asignar', texto: 'CDP cargados que ningún contrato cita todavía; se asignan solos.' },
+      { ruta: '/contratos/rp', objetivo: 'sin-asignar', titulo: 'RP sin asignar', texto: 'RP cargados que ningún contrato cita todavía; se asignan solos.' },
+    ],
+  },
+  {
+    id: 'cdp-rp-pdf-titular',
+    modulo: 'Proveedor',
+    titulo: 'La persona titular descarga el PDF del CDP y del RP asociados a su contrato',
+    corto: 'PDF de CDP y RP a la titular',
+    desc: 'Interna del proveedor, sin pantalla ni guía (la pantalla de la ficha de la persona titular es de una novedad posterior). Deja que la persona titular de un contrato descargue el PDF guardado del CDP que está ASIGNADO a su contrato y del RP que es suyo (la asociación es por número). No sube nada. Quien no es titular ni tiene permiso sobre TODOS los contratos asociados recibe el mismo «no existe» de siempre; un CDP o RP sin asignar solo lo descarga el administrador general o quien lo subió. Aparte de esto, y sin depender de ninguna novedad: el PDF de un CDP o RP ya no se autoriza por el componente de quien lo subió y, con las novedades de los CDP y RP apagadas, no se sube ni se entrega. Cada descarga queda en el Historial como las demás. Sin esta novedad la persona titular no descarga estos PDF.',
+    requiere: ['cdp-rp-tablas', 'almacen-pdf-neutro'],
+    interna: true,
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',
