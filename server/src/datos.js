@@ -7,7 +7,6 @@ import { pg } from './store.js'
 import { eliminarLogicoActivo } from './filtroEliminados.js' // NOVEDAD:eliminar-logico
 import { calcularAdicion, calcularAdicionUnida, finLogico360, unirPagosAdiciones, pagoMezclaDosAdiciones, MENSAJE_DOS_ADICIONES } from '../../shared/contratos/adiciones.js' // NOVEDAD:contratos-adiciones; NOVEDAD:contratos-cronograma-saldos (unirPagosAdiciones, pagoMezclaDosAdiciones)
 import { referenciaDePago } from './referenciaPago.js' // NOVEDAD:contratos-pagos-marcados
-import { reconstruirActa } from '../../shared/contratos/vigente.js' // NOVEDAD:cdp-rp-tablas: el acta de ficha única se reconstruye antes de leer sus referencias
 
 // Usuarios y visitas. Con DATABASE_URL viven en Postgres (tablas app_users y app_visits, solo se agregan); sin ella, en un archivo local
 // (server/data/datos.json o DATOS_FILE) para desarrollar y probar sin base.
@@ -1640,40 +1639,6 @@ export async function adicionesDeContrato(contratoId) {
   const db = await pg()
   const rows = db ? (await db.query('SELECT * FROM app_contrato_adiciones WHERE contrato_id = $1 ORDER BY numero_adicion', [contratoId])).rows : (leer().contrato_adiciones ?? []).filter((a) => a.contrato_id === contratoId).sort((a, b) => a.numero_adicion - b.numero_adicion)
   return rows.map(adicionContrato)
-}
-
-/**
- * NOVEDAD:cdp-rp-tablas — lo que cada contrato ya cita de CDP y de RP (ficha, acta y adiciones), en 3 consultas para todos o para uno solo. Solo lectura; lo usa server/src/cdpRp.js para asignar
- * un CDP/RP cargado a los contratos que ya traen su número (y al revés). → [{ contratoId, userId, componenteId, ficha, acta (datos) | null, adiciones: [{ numeroAdicion, cdp, rp2 }] }]
- */
-export async function documentosParaCdpRp(contratoId = null) {
-  const db = await pg()
-  const uno = contratoId === null || contratoId === undefined
-  const p = uno ? [] : [contratoId]
-  let cs
-  let as
-  let ad
-  if (db) {
-    cs = (await db.query(`SELECT id, numero, user_id, componente_id, ficha FROM app_contratos WHERE ${V()}${uno ? '' : ' AND id = $1'}`, p)).rows
-    as = (await db.query(`SELECT contrato_id, datos FROM app_contrato_actas WHERE ${V()}${uno ? '' : ' AND contrato_id = $1'}`, p)).rows
-    ad = (await db.query(`SELECT contrato_id, numero_adicion, cdp, rp2, datos FROM app_contrato_adiciones${uno ? '' : ' WHERE contrato_id = $1'} ORDER BY numero_adicion`, p)).rows
-  } else {
-    const d = leer()
-    cs = (d.contratos ?? []).filter((c) => vivo(c) && (uno || c.id === contratoId))
-    as = (d.contrato_actas ?? []).filter((a) => vivo(a) && (uno || a.contrato_id === contratoId))
-    ad = (d.contrato_adiciones ?? []).filter((a) => uno || a.contrato_id === contratoId).sort((x, y) => x.numero_adicion - y.numero_adicion)
-  }
-  const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {})
-  return cs.map((c) => ({
-    contratoId: c.id,
-    numero: String(c.numero ?? ''),
-    userId: c.user_id,
-    componenteId: c.componente_id ?? null,
-    ficha: obj(c.ficha),
-    // el acta guardada con «ficha única» solo trae lo propio (lo común vive en el contrato): se RECONSTRUYE completa para no perder el CDP, el RP, el rubro ni el concepto que comparte con el contrato
-    acta: (as.find((a) => a.contrato_id === c.id) ? reconstruirActa(obj(as.find((a) => a.contrato_id === c.id).datos), { ...obj(c.ficha), numeroContrato: String(c.numero ?? '') }) : null),
-    adiciones: ad.filter((a) => a.contrato_id === c.id).map((a) => ({ numeroAdicion: a.numero_adicion, cdp: obj(a.cdp), rp2: obj(a.rp2), datos: obj(a.datos) })),
-  }))
 }
 
 const normNombre = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()

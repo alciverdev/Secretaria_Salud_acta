@@ -26,7 +26,7 @@ export const ACCESO: Record<string, { modulo: string; visible?: (c: Content, u: 
   '/permisos': { modulo: 'permisos', visible: (c, u) => novedadAprobada(c, 'permisos-modulo') && gestionaCon(c, u, 'permisos.componente') },
   '/historial': { modulo: 'historial', visible: (c, u) => novedadAprobada(c, 'historial') && gestionaCon(c, u, 'historial.componente') },
   // NOVEDAD:contratos-carga
-  '/contratos': { modulo: 'contratos', visible: (c, u) => novedadAprobada(c, 'contratos-carga') && (puede(u, 'usuarios.admin') || puede(u, 'contratos.ver') || puede(u, 'contratos.cargar') || puede(u, 'contratos.actas') || puede(u, 'contratos.activar') || puede(u, 'contratos.adiciones') || puede(u, 'contratos.pagos') || puede(u, 'contratos.cdp-rp')) }, // NOVEDAD:contratos-adiciones: quien solo carga adiciones también entra (el permiso solo existe con su novedad)
+  '/contratos': { modulo: 'contratos', visible: (c, u) => novedadAprobada(c, 'contratos-carga') && (puede(u, 'usuarios.admin') || puede(u, 'contratos.ver') || puede(u, 'contratos.cargar') || puede(u, 'contratos.actas') || puede(u, 'contratos.activar') || puede(u, 'contratos.adiciones') || puede(u, 'contratos.pagos')) }, // NOVEDAD:contratos-adiciones: quien solo carga adiciones también entra (el permiso solo existe con su novedad)
   // NOVEDAD:primer-ingreso-cedula: quien solo manda enlaces también entra; NOVEDAD:contratos-actas-inicio: quien solo carga actas también entra (el permiso solo existe con su novedad)
   // NOVEDAD:eliminar-logico: solo el administrador general
   '/eliminados': { modulo: 'ajustes', visible: (c, u) => novedadAprobada(c, 'eliminar-logico') && puede(u, 'usuarios.admin') },

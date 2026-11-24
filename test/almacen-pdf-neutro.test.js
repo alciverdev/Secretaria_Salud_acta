@@ -28,7 +28,7 @@ test('registro: interna, sin guía, justo después de arranque-recuperable y ant
   const i = ids.indexOf('almacen-pdf-neutro')
   assert.equal(ids[i - 1], 'arranque-recuperable')
   assert.equal(ids[i + 1], 'pdf-guardado-cargas')
-  assert.equal(ids[i + 10], 'primera-apertura')
+  assert.equal(ids[i + 3], 'primera-apertura')
   assert.equal(NOVEDADES[i].interna, true)
   assert.ok(!NOVEDADES[i].pasos)
   assert.ok(NOVEDADES[i].corto.split(' ').length <= 8)
@@ -233,7 +233,7 @@ test('CON la novedad: permisos, tope, tipo falso, duplicado, versiones y descarg
   assert.equal(puedeVerPdf({ id: T.c.userId + 9999, permisos: [], rol: 'usuario' }, m, T.c), false)
   // otra persona que subió pero ya sin permiso: no
   assert.equal(puedeVerPdf({ id: T.carga.id, permisos: [], rol: 'usuario', componenteId: T.A.id }, m, T.c), false)
-  // el administrador general puede guardar CDP y RP (sus pantallas vienen después) (sin las novedades de los CDP y RP todo es como antes)
+  // el administrador general puede guardar CDP y RP (sus pantallas vienen después)
   const cdp = await subir(T.admin, { tipoCarga: 'cdp', referencia: '1370', nombreArchivo: 'cdp.pdf', contenidoBase64: b64(pdf('cdp')) })
   assert.equal(cdp.status, 201, cdp.text)
   assert.equal((await bajar(cdp.data.archivo.id, T.admin)).status, 200)
@@ -259,8 +259,7 @@ test('CON la novedad: permisos, tope, tipo falso, duplicado, versiones y descarg
   assert.equal((await bajar(9001, T.admin)).status, 404)
   fs.writeFileSync(process.env.DATOS_FILE, original)
   // al apagar la novedad la ruta vuelve a no existir; lo guardado queda
-  const retiradas = await call('PUT', '/api/control/novedades', { body: { novedades: { 'cdp-carga': false, 'cdp-rp-permiso-carga': false, 'cdp-rp-tablas': false, 'pdf-guardado-cargas': false, 'almacen-pdf-neutro': false } }, headers: DEV }) // se retira con lo que depende de ella
-  assert.equal(retiradas.status, 200, retiradas.text)
+  await aprobar('almacen-pdf-neutro', false)
   assert.equal((await bajar(idNuevo, T.admin)).status, 404)
   assert.equal(datos().archivos_pdf.length, 4)
 })

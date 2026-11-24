@@ -55,12 +55,10 @@ export const PERMISOS = [
   { id: 'contratos.adiciones', label: 'Cargar adiciones de su componente', desc: 'Subir las adiciones y prórrogas en PDF de contratos ya cargados y con acta de su componente (extienden la fecha de fin, el valor y el cronograma de pagos).', novedad: 'contratos-adiciones' },
   // NOVEDAD:contratos-pagos-marcados — INDIVIDUAL como los otros: solo con su novedad aprobada, no va por defecto al administrador de componente y se ejerce solo en el componente de quien lo tiene
   { id: 'contratos.pagos', label: 'Marcar los pagos del cronograma de su componente', desc: 'En la ficha de un contrato con acta de inicio, marcar cada pago del cronograma como pagado (o quitar la marca): así se va consumiendo el valor del RP y del CDP. Dentro de su componente.', novedad: 'contratos-pagos-marcados' },
-  // NOVEDAD:cdp-rp-permiso-carga — INDIVIDUAL y SOLO del administrador general: él se lo da a cualquier persona (sin frontera de componente); un administrador de componente no puede darlo (aunque lo tenga). Sin él no hay botones ni rutas de carga de CDP y RP.
-  { id: 'contratos.cdp-rp', label: 'Cargar CDP y RP (todos los componentes)', desc: 'Subir los certificados de disponibilidad (CDP) y los registros presupuestales (RP) en PDF, uno a uno o por tanda. Solo lo da el administrador general y vale para todos los componentes.', novedad: ['contratos-carga', 'cdp-rp-permiso-carga'], soloGeneral: true },
 ]
 // NOVEDAD:contratos-carga — los permisos de contratos son INDIVIDUALES: no van en los de siempre del administrador de componente; solo el administrador
 // general los tiene implícitos, y solo con la novedad aprobada (la fija el servidor, como fijarPermisosAdminComponente). Sin ella no existen en ningún rol.
-export const PERMISOS_CONTRATOS = ['contratos.cargar', 'contratos.ver', 'contratos.actas', 'contratos.activar', 'contratos.adiciones', 'contratos.pagos', 'contratos.cdp-rp']
+export const PERMISOS_CONTRATOS = ['contratos.cargar', 'contratos.ver', 'contratos.actas', 'contratos.activar', 'contratos.adiciones', 'contratos.pagos']
 let contratosActivos = false
 export const fijarContratos = (v) => {
   contratosActivos = Boolean(v)
@@ -85,13 +83,8 @@ let pagosActivos = false
 export const fijarContratosPagos = (v) => {
   pagosActivos = Boolean(v)
 }
-// NOVEDAD:cdp-rp-permiso-carga — «contratos.cdp-rp» existe solo con su propia novedad (la fija el servidor igual que las de arriba)
-let cdpRpActivo = false
-export const fijarContratosCdpRp = (v) => {
-  cdpRpActivo = Boolean(v)
-}
 const esContratos = (id) => PERMISOS_CONTRATOS.includes(id)
-const contratoVigente = (id) => (id === 'contratos.cdp-rp' ? contratosActivos && cdpRpActivo : id === 'contratos.pagos' ? contratosActivos && actasActivas && pagosActivos : id === 'contratos.adiciones' ? contratosActivos && actasActivas && adicionesActivas : id === 'contratos.activar' ? contratosActivos && actasActivas && activarActivo : id === 'contratos.actas' ? contratosActivos && actasActivas : contratosActivos)
+const contratoVigente = (id) => (id === 'contratos.pagos' ? contratosActivos && actasActivas && pagosActivos : id === 'contratos.adiciones' ? contratosActivos && actasActivas && adicionesActivas : id === 'contratos.activar' ? contratosActivos && actasActivas && activarActivo : id === 'contratos.actas' ? contratosActivos && actasActivas : contratosActivos)
 const contratosVigentes = () => PERMISOS_CONTRATOS.filter(contratoVigente)
 const IDS_BASE = PERMISOS.map((p) => p.id).filter((id) => !esContratos(id))
 export const PERMISOS_ADMIN = ['usuarios.admin', ...IDS_BASE]

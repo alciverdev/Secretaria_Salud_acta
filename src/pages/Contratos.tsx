@@ -10,7 +10,6 @@ import { puede, useSesion } from '../lib/sesion.tsx'
 import Actas from './contratos/Actas.tsx'
 import Adiciones from './contratos/Adiciones.tsx' // NOVEDAD:contratos-adiciones
 import Cargar, { ConfirmarGuardar } from './contratos/Cargar.tsx'
-import CargarCdpRp from './contratos/CargarCdpRp.tsx' // NOVEDAD:cdp-carga / rp-carga
 import Ficha from './contratos/Ficha.tsx'
 
 // NOVEDAD:contratos-carga — «Contratos»: la lista, la carga (#/contratos/cargar) y la ficha de cada uno (#/contratos/12).
@@ -30,10 +29,6 @@ function ListaContratos() {
   const puedeActas = novedadAprobada(content, 'contratos-actas-inicio') && puede(usuario, 'contratos.actas')
   // NOVEDAD:contratos-adiciones: el botón solo con la novedad aprobada y el permiso (el administrador general lo tiene al aprobarse)
   const puedeAdiciones = novedadAprobada(content, 'contratos-adiciones') && puede(usuario, 'contratos.adiciones')
-  // NOVEDAD:cdp-carga / rp-carga: los botones solo con la novedad aprobada y el permiso «Cargar CDP y RP»; con ellos, todos los botones del encabezado quedan con el mismo estilo de borde
-  const puedeCdp = novedadAprobada(content, 'cdp-carga') && puede(usuario, 'contratos.cdp-rp')
-  const puedeRp = novedadAprobada(content, 'rp-carga') && puede(usuario, 'contratos.cdp-rp')
-  const estiloUnico = novedadAprobada(content, 'cdp-carga')
   const [d, setD] = useState<Lista | null>(null)
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
@@ -72,12 +67,10 @@ function ListaContratos() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-bold sm:text-2xl">Contratos</h2>
         <div className="flex flex-wrap items-center gap-2">
-          {d?.puedeCargar ? <a data-guia="contratos-cargar" href="#/contratos/cargar" className={estiloUnico ? 'inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl border border-sky-700 px-4 font-semibold text-sky-900' : 'inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl bg-sky-700 px-4 font-semibold text-white'}>Cargar contratos</a> : null}
+          {d?.puedeCargar ? <a data-guia="contratos-cargar" href="#/contratos/cargar" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl bg-sky-700 px-4 font-semibold text-white">Cargar contratos</a> : null}
           {d?.puedeActivar ? <button ref={botonEnlaces} type="button" data-guia="activar-lote" disabled={mandando || !completas.length} onClick={() => setConfirmando(true)} className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl border border-sky-700 px-4 font-semibold text-sky-900 disabled:opacity-50">{mandando ? 'Enviando…' : `Enviar enlaces (${Math.min(completas.length, MAX_ENLACES)})`}</button> : null}
           {puedeActas ? <a data-guia="cargar-actas" href="#/contratos/actas" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl border border-sky-700 px-4 font-semibold text-sky-900">Cargar actas</a> : null}
           {puedeAdiciones ? <a data-guia="cargar-adiciones" href="#/contratos/adiciones" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl border border-sky-700 px-4 font-semibold text-sky-900">Cargar adiciones</a> : null}
-          {puedeCdp ? <a data-guia="cargar-cdp" href="#/contratos/cdp" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl border border-sky-700 px-4 font-semibold text-sky-900">Cargar CDP</a> : null}
-          {puedeRp ? <a data-guia="cargar-rp" href="#/contratos/rp" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-xl border border-sky-700 px-4 font-semibold text-sky-900">Cargar RP</a> : null}
         </div>
       </div>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900">{error}</p> : null}
@@ -133,9 +126,6 @@ export default function Contratos() {
   if (resto === 'actas') return novedadAprobada(content, 'contratos-actas-inicio') && puede(usuario, 'contratos.actas') ? <Actas /> : <ListaContratos />
   // NOVEDAD:contratos-adiciones: #/contratos/adiciones solo existe con la novedad aprobada y el permiso (el servidor lo vuelve a exigir)
   if (resto === 'adiciones') return novedadAprobada(content, 'contratos-adiciones') && puede(usuario, 'contratos.adiciones') ? <Adiciones /> : <ListaContratos />
-  // NOVEDAD:cdp-carga / rp-carga: #/contratos/cdp y #/contratos/rp solo existen con su novedad y el permiso (el servidor lo vuelve a exigir)
-  if (resto === 'cdp') return novedadAprobada(content, 'cdp-carga') && puede(usuario, 'contratos.cdp-rp') ? <CargarCdpRp tipo="cdp" /> : <ListaContratos />
-  if (resto === 'rp') return novedadAprobada(content, 'rp-carga') && puede(usuario, 'contratos.cdp-rp') ? <CargarCdpRp tipo="rp" /> : <ListaContratos />
   const id = Number(resto)
   if (Number.isInteger(id) && id > 0) return <Ficha id={id} />
   return <ListaContratos />

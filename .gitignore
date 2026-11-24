@@ -35,3 +35,6 @@ server/descargas/
 public/modelos/
 
 graphify-out/
+
+# Respaldo local del cargue de CDP y RP (quitado de la app)
+/cdp-rp-respaldo/

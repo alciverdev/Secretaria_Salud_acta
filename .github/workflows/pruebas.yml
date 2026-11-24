@@ -61,4 +61,4 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Pruebas contra PostgreSQL real
-        run: node --test --test-timeout=180000 test/postgres-real.test.js test/almacen-pdf-postgres.test.js test/cdp-rp-postgres.test.js
+        run: node --test --test-timeout=180000 test/postgres-real.test.js test/almacen-pdf-postgres.test.js

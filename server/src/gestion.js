@@ -90,14 +90,10 @@ export const cronogramaSaldosActivo = async (req) => hasDevKey(req) || novedadAp
 // NOVEDAD:contratos-pagos-marcados — marcar cada pago del cronograma como pagado (permiso «contratos.pagos»)
 export const pagosMarcadosActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-pagos-marcados')
 
-// NOVEDAD:cdp-rp-permiso-carga — el permiso individual «contratos.cdp-rp»; NOVEDAD:cdp-rp-tablas — las tablas y la asignación por número
-export const cdpRpPermisoActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'cdp-rp-permiso-carga')
-
 /** Hasta dónde ejerce esa persona un permiso de contratos: { todo, comps } o null si no lo tiene. */
 export function alcanceContratos(user, perm) {
   if (tiene(user, 'usuarios.admin')) return { todo: true, comps: new Set() }
   if (!tiene(user, perm)) return null
-  if (perm === 'contratos.cdp-rp') return { todo: true, comps: new Set() } // NOVEDAD:cdp-rp-permiso-carga: sin frontera de componente (solo el administrador general lo da y vale para todos)
   const ids = esAdminComponente(user) ? (user.adminComponentes ?? []) : Number.isInteger(user?.componenteId) ? [user.componenteId] : []
   return { todo: false, comps: new Set(ids) }
 }
@@ -115,11 +111,6 @@ export async function exigirPermisosContratos(req, nuevos, actuales = []) {
   if (pedidos.includes('contratos.adiciones') && !(await contratosAdicionesActivo(req))) throw new HttpError(400, 'Permiso "contratos.adiciones" no existe o no está disponible.')
   // NOVEDAD:contratos-pagos-marcados: «contratos.pagos» solo se puede dar con su propia novedad
   if (pedidos.includes('contratos.pagos') && !(await pagosMarcadosActivo(req))) throw new HttpError(400, 'Permiso "contratos.pagos" no existe o no está disponible.')
-  // NOVEDAD:cdp-rp-permiso-carga: «contratos.cdp-rp» solo se puede dar con su propia novedad y SOLO lo da el administrador general (un administrador de componente no, aunque lo tenga)
-  if (pedidos.includes('contratos.cdp-rp')) {
-    if (!(await cdpRpPermisoActivo(req))) throw new HttpError(400, 'Permiso "contratos.cdp-rp" no existe o no está disponible.')
-    if (!tiene(req.user, 'usuarios.admin')) throw new HttpError(403, 'Ese permiso solo lo da el administrador general.', { code: 'PERMISO_NO_DELEGABLE' })
-  }
   if (req.gestion?.todo || tiene(req.user, 'usuarios.admin')) return
   for (const p of pedidos) if (!tiene(req.user, p)) throw new HttpError(403, 'No puedes dar ese permiso: solo puedes dar los que tú mismo tienes.', { code: 'PERMISO_NO_DELEGABLE' })
 }

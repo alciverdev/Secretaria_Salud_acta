@@ -22,6 +22,5 @@ copiar(path.join(root, 'modelos-extra', 'selfie_multiclass_256x256.tflite'), pat
 copiar(nm('tesseract.js', 'dist', 'worker.min.js'), path.join(out, 'texto', 'worker.min.js'))
 for (const f of fs.readdirSync(nm('tesseract.js-core')).filter((f) => /^tesseract-core(-simd)?-lstm\.(wasm\.js|wasm|js)$/.test(f))) copiar(nm('tesseract.js-core', f), path.join(out, 'texto', f))
 copiar(path.join(root, 'modelos-extra', 'eng.traineddata.gz'), path.join(out, 'texto', 'eng.traineddata.gz'))
-copiar(path.join(root, 'modelos-extra', 'spa.traineddata.gz'), path.join(out, 'texto', 'spa.traineddata.gz')) // NOVEDAD:cdp-rp-ocr: idioma español servido desde la propia app (sin CDN)
 
 console.log('Modelos copiados en public/modelos')

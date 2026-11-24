@@ -47,17 +47,12 @@ export async function textoDePdf(bytes: Uint8Array): Promise<string> {
 }
 
 /** Carpeta, ZIP y PDF sueltos → la lista de PDF (los de dentro de un ZIP se cuentan uno a uno) y los avisos de lo que no se tomó. */
-export async function entradasDe(archivos: File[], tope = Infinity): Promise<{ entradas: Entrada[]; avisos: string[] }> {
+export async function entradasDe(archivos: File[]): Promise<{ entradas: Entrada[]; avisos: string[] }> {
   const entradas: Entrada[] = []
   const avisos: string[] = []
   let ignorados = 0
   let sinZip = false
   for (const f of archivos) {
-    // con `tope`, al pasarse ya no se abre ni se cuenta nada más (los ZIP siguientes no se abren): quien llama avisa que la tanda no cabe
-    if (entradas.length > tope) {
-      avisos.push('Se dejaron sin abrir los archivos que quedaban: ya pasaste el máximo de la tanda.')
-      break
-    }
     const ruta = f.webkitRelativePath || f.name
     if (esPdf(f.name)) {
       if (esDeSistema(ruta)) ignorados++

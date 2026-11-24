@@ -23,7 +23,6 @@ import historialRoutes from './routes/historial.js'
 import contratosRoutes from './routes/contratos.js'
 import primerIngresoRoutes from './routes/primerIngreso.js' // NOVEDAD:primer-ingreso-cedula
 import archivosPdfRoutes from './routes/archivosPdf.js' // NOVEDAD:almacen-pdf-neutro
-import { cdpRoutes, rpRoutes } from './routes/cdpRp.js' // NOVEDAD:cdp-carga / rp-carga
 import { novedadActiva } from './novedadCache.js'
 import { registrarMovimientos } from './historial.js'
 import { asegurarAdmin } from './auth.js'
@@ -80,8 +79,6 @@ app.use('/api/eliminados', eliminadosRoutes) // NOVEDAD:eliminar-logico: sin la 
 app.use('/api/legal', legalRoutes)
 app.use('/api/mis-datos', misDatosRoutes)
 app.use('/api/visitas', visitasRoutes)
-app.use('/api/contratos/cdp', cdpRoutes) // NOVEDAD:cdp-carga: sin la novedad aprobada responde 403 NOVELTY_PENDING antes de tocar nada
-app.use('/api/contratos/rp', rpRoutes) // NOVEDAD:rp-carga
 app.use('/api/contratos', contratosRoutes) // NOVEDAD:contratos-carga
 app.use('/api/archivos-pdf', (req, res, next) => pdfActivo(req).then((si) => (si ? archivosPdfRoutes(req, res, next) : next()), next)) // NOVEDAD:almacen-pdf-neutro: sin la novedad aprobada no existe (404)
 app.use('/api/primer-ingreso', primerIngresoRoutes) // NOVEDAD:primer-ingreso-cedula: página pública del enlace de un solo uso (sin la novedad responde 403 antes de tocar nada)

@@ -1,15 +1,11 @@
 import express, { Router } from 'express'
 import { TOPE_PDF_BYTES, MENSAJE_PDF_GRANDE, TIPOS_CARGA_PDF, contentDisposition } from '../../../shared/almacenPdf.js'
-import { novedadAprobada } from '../../../shared/control.js'
-import { normNumero } from '../../../shared/contratos/index.js'
 import { tiene } from '../../../shared/visitas.js'
 import { guardar, leer, metadatos } from '../almacen.js'
-import { contratosAsociados } from '../cdpRp.js'
 import { requireAuth, requireIdentidad } from '../auth.js'
 import { actaDeContrato, adicionesDeContrato, agregarHistorial, contratoPorId } from '../datos.js'
 import { alcanceContratos } from '../gestion.js'
-import { clientIp, hasDevKey, HttpError, rateLimit } from '../security.js'
-import { readContent } from '../store.js'
+import { clientIp, HttpError, rateLimit } from '../security.js'
 
 // NOVEDAD:almacen-pdf-neutro (interna del proveedor) — subir y descargar los PDF guardados. app.js solo monta este router con la novedad aprobada: sin ella la ruta no existe (404, como siempre).
 // (Con la novedad apagada la ruta sigue pudiendo usarse con una DEV_KEY válida: es la convención del proyecto para TODAS las rutas de novedades —ver hasDevKey en app.js—; así el proveedor prueba antes de aprobar.)
@@ -30,53 +26,27 @@ const puedeEn = (a, componenteId) => a.todo || (Number.isInteger(componenteId) &
 const NO_ENCONTRADO = 'Ese PDF no existe.'
 
 /** ¿Puede ver este PDF guardado? La persona titular del contrato SÍ ve y descarga los de su propio contrato (decisión del dueño, 18-nov-2026), pero NO los sube. */
-export function puedeVerPdf(user, m, contrato, { nuevo = false, asociados = [], titular = false } = {}) {
+export function puedeVerPdf(user, m, contrato) {
   if (contrato && contrato.userId === user.id) return true
   if (tiene(user, 'usuarios.admin')) return true
   if (contrato) for (const p of ['contratos.ver', 'contratos.actas', 'contratos.adiciones', 'contratos.pagos']) {
     const a = alcanceContratos(user, p)
     if (a && puedeEn(a, contrato.componenteId)) return true
   }
-  // PDF de CDP o RP (referencia = su número, sin contrato). NO se autoriza por el componente de quien lo subió (quien carga CDP y RP no tiene frontera de componente): se autoriza por los contratos a los que
-  // está ASIGNADO ese número (`asociados`: [{ componenteId, userId }], de la asociación por número). Pueden verlo: el administrador general (arriba); quien lo subió y todavía tiene el permiso de cargar CDP y RP;
-  // quien ve los montos (ver o marcar pagos) en el componente de TODOS los contratos asignados (sin asignar: nadie más); y, con la novedad «cdp-rp-pdf-titular» aprobada (`titular`), la persona titular de uno de
-  // esos contratos (su CDP asociado y su RP). La titular baja el PDF pero no lo sube.
-  // SIN la novedad «cdp-rp-tablas» (nuevo = false) todo queda IDÉNTICO a como era: el permiso de montos dentro del componente de quien lo subió.
-  if (!nuevo && !m.contratoId && (m.tipo === 'cdp' || m.tipo === 'rp')) {
+  // PDF de CDP o RP (referencia = su número, sin contrato): superadmin (arriba) o quien tiene el permiso de montos dentro del componente de quien lo cargó; quien lo cargó es administrador general, ya cubierto arriba.
+  // La persona titular de un contrato asociado a ese CDP/RP también debe poder verlo; la asociación contrato↔CDP/RP todavía no existe, así que cuando se cree hay que permitírselo aquí (como arriba con contrato.userId).
+  if (!m.contratoId && (m.tipo === 'cdp' || m.tipo === 'rp')) {
     for (const p of ['contratos.ver', 'contratos.pagos']) {
       const a = alcanceContratos(user, p)
       if (a && puedeEn(a, m.componenteId)) return true
     }
     return false
   }
-  if (!m.contratoId && (m.tipo === 'cdp' || m.tipo === 'rp')) {
-    if (m.subidoPor === user.id && alcanceContratos(user, 'contratos.cdp-rp')) return true // NOVEDAD:cdp-rp-permiso-carga: quien lo subió con el permiso de cargar CDP y RP
-    if (titular && asociados.some((a) => a.userId === user.id)) return true // NOVEDAD:cdp-rp-pdf-titular
-    if (!asociados.length) return false
-    return ['contratos.ver', 'contratos.pagos'].some((p) => {
-      const a = alcanceContratos(user, p)
-      return Boolean(a && asociados.every((x) => puedeEn(a, x.componenteId)))
-    })
-  }
   if (m.subidoPor === user.id && PERMISO_DE[m.tipo]) {
     const a = alcanceContratos(user, PERMISO_DE[m.tipo])
     if (a && puedeEn(a, m.componenteId)) return true
   }
   return false
-}
-
-/** ¿Están aprobadas las novedades de los CDP y RP? Para subir: tablas, permiso y la carga de ese tipo; para descargar: las tablas. El desarrollador, con su clave, siempre. */
-/** ¿Rige lo nuevo de los CDP y RP en los PDF? Solo con «cdp-rp-tablas» aprobada (o la clave del desarrollador); sin ella todo es idéntico a antes. */
-async function cdpRpNuevo(req) {
-  return hasDevKey(req) || novedadAprobada(await readContent(), 'cdp-rp-tablas')
-}
-async function novedadesCdpRpOk(req, tipo, subir) {
-  if (hasDevKey(req)) return true
-  const c = await readContent()
-  return (subir ? ['cdp-rp-tablas', 'cdp-rp-permiso-carga', tipo === 'cdp' ? 'cdp-carga' : 'rp-carga'] : ['cdp-rp-tablas']).every((id) => novedadAprobada(c, id))
-}
-async function exigirNovedadesCdpRp(req, tipo, subir) {
-  if (!(await novedadesCdpRpOk(req, tipo, subir))) throw new HttpError(403, 'Esta opción no está disponible.', { code: 'NOVELTY_PENDING' })
 }
 
 // Solo el identificador de quien actúa (nunca su nombre) en lo que se guarda en el Historial
@@ -93,10 +63,8 @@ router.post('/', rateLimit({ name: 'pdf-subir', max: 120, windowSec: 3600 }), cu
   const bytes = req.body
   const reemplazaId = q('reemplazaId') === '' ? null : Number(q('reemplazaId'))
   if (reemplazaId !== null && !(Number.isSafeInteger(reemplazaId) && reemplazaId > 0)) throw new HttpError(400, 'El PDF que quieres reemplazar no es válido.')
-  const nuevoCdpRp = (tipo === 'cdp' || tipo === 'rp') && (await cdpRpNuevo(req))
-  if (nuevoCdpRp) await exigirNovedadesCdpRp(req, tipo, true) // NOVEDAD:cdp-carga / rp-carga: con ellas apagadas la subida de estos PDF no existe
   const permiso = PERMISO_DE[tipo]
-  const alcance = permiso ? alcanceContratos(req.user, permiso) : alcanceContratos(req.user, nuevoCdpRp ? 'contratos.cdp-rp' : 'usuarios.admin') // NOVEDAD:cdp-rp-permiso-carga: quien tiene el permiso individual sube los PDF de CDP y RP (sin él, solo el administrador general, como siempre)
+  const alcance = permiso ? alcanceContratos(req.user, permiso) : alcanceContratos(req.user, 'usuarios.admin')
   if (!alcance) throw new HttpError(403, 'No tienes permiso para esto.', { code: 'NO_PERM' })
   let contrato = null
   let referencia = ''
@@ -122,7 +90,7 @@ router.post('/', rateLimit({ name: 'pdf-subir', max: 120, windowSec: 3600 }), cu
     tipo, referencia, contratoId: contrato?.id ?? null, nombre: q('nombre') || 'documento.pdf', bytes, subidoPor: req.user.id, componenteId: contrato?.componenteId ?? req.user.componenteId ?? null, reemplazaId,
     // la constancia en el Historial se guarda en la MISMA transacción que la versión
     evento: (n) => {
-      const de = contrato ? ` ${tipo === 'contrato' ? 'del contrato' : tipo === 'acta-inicio' ? 'del acta del contrato' : 'de la adición del contrato'} ${contrato.numero}` : nuevoCdpRp ? ` del ${tipo === 'cdp' ? 'CDP' : 'RP'} n.º ${referencia}` : ''
+      const de = contrato ? ` ${tipo === 'contrato' ? 'del contrato' : tipo === 'acta-inicio' ? 'del acta del contrato' : 'de la adición del contrato'} ${contrato.numero}` : ''
       return eventoHistorial(req, contrato?.componenteId, `${n.version > 1 ? 'Reemplazó' : 'Guardó'} el PDF${de}${n.version > 1 ? ` (versión ${n.version})` : ''}`)
     },
   })
@@ -135,12 +103,7 @@ router.get('/:id', rateLimit({ name: 'pdf-bajar', max: 300, windowSec: 900 }), h
   const contrato = m?.contratoId ? await contratoPorId(m.contratoId) : null
   // un PDF ligado a un contrato que ya no se encuentra (eliminado lógicamente) no se entrega: sin el contrato no se puede comprobar que quien pide no es su titular
   if (m?.contratoId && !contrato) throw new HttpError(404, NO_ENCONTRADO)
-  let extra = {}
-  if (m && !m.contratoId && (m.tipo === 'cdp' || m.tipo === 'rp') && (await cdpRpNuevo(req))) {
-    const asociados = await contratosAsociados(m.tipo, normNumero(m.referencia))
-    extra = { nuevo: true, asociados, titular: hasDevKey(req) || novedadAprobada(await readContent(), 'cdp-rp-pdf-titular') }
-  }
-  if (!m || !puedeVerPdf(req.user, m, contrato, extra)) throw new HttpError(404, NO_ENCONTRADO)
+  if (!m || !puedeVerPdf(req.user, m, contrato)) throw new HttpError(404, NO_ENCONTRADO)
   const a = await leer(m.id)
   if (!a) throw new HttpError(404, NO_ENCONTRADO)
   await agregarHistorial(eventoHistorial(req, m.componenteId, `Descargó el PDF guardado${contrato ? ` del contrato ${contrato.numero}` : ''}`))

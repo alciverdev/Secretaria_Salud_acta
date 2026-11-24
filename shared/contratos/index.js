@@ -17,7 +17,3 @@ export { aplicarAdiciones } from './vigente.js'
 export { calcularSaldos, evaluarCdpAdicion, resolverCdpAdicion, saldosDeContrato, cdpInicial, mensualidadDeFicha, valorDelContrato, plazoOriginalDias, TOLERANCIA_PESOS_RP1 } from './saldos.js'
 // NOVEDAD:contratos-pagos-marcados — la ventana de marcado (del día 1 al 10 del mes siguiente, hora de Colombia); los días se cambian en un solo sitio (ventana.js)
 export { VENTANA_MARCADO, ZONA_VENTANA, hoyEnBogota, ventanaDePago } from './ventana.js'
-// NOVEDAD:cdp-rp-tablas / cdp-carga / rp-carga — lectura (solo texto) y revisión de CDP y RP, y los números que un contrato ya cita
-export { analizarCdp, analizarRp, validarCdp, validarRp, normNumero, parsearDinero, parsearFecha, referenciasDeContrato, conocidoDeRefs, combinarConConocido, rotuloOrigen, avisoDeDiferencia, mensajeDeAviso, MENSAJE_SIN_TEXTO, MENSAJE_SIN_TEXTO_A_MANO, corregirDigitos, normalizarOcr, crucesRpCdp, MENSAJE_NO_ES_CDP, MENSAJE_NO_ES_RP, TIPOS_RP, MAX_FILAS_CDP_RP } from './cdpRp.js'
-// NOVEDAD:cdp-rp-ocr — partes puras de la lectura por OCR: catálogo de valores conocidos, zonas por etiqueta, confianza y evidencia por campo
-export { distanciaEdicion, aplicarCatalogo, ordenarPalabras, zonaTrasEtiqueta, textoEnZona, ZONAS, valorDeZona, reconciliarZonas, ubicarValor, evidenciaPorCampo, esDudoso, dudososPorCatalogo, CAMPOS_DE_CATALOGO } from './ocrZonas.js'
