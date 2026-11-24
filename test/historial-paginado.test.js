@@ -234,11 +234,11 @@ test('«guia-recorre-carpetas»: novedad nueva; sin ella los pasos son los de ho
   const ctx = (nueva) => ({ aprobada: (id) => id !== 'guia-recorre-carpetas' || nueva, permitido: () => true, ruta: () => true })
   const sin = pasosDeModulo(ev, ctx(false))
   const con = pasosDeModulo(ev, ctx(true))
-  assert.deepEqual(sin.map((p) => p.titulo), ['Carpetas', 'Por año', 'Buscar', 'Fotos'].filter((t) => sin.some((p) => p.titulo === t)))
+  assert.deepEqual(sin.map((p) => p.titulo), ['Carpetas', 'Por año', 'Buscar', 'Fotos', 'Filtra por concepto'].filter((t) => sin.some((p) => p.titulo === t)))
   assert.ok(sin.every((p) => !p.nivelEvid))
-  assert.deepEqual(con.map((p) => p.titulo), ['Carpetas', 'Por año', 'Por subcomponente', 'Por persona', 'Buscar', 'Fotos'])
+  assert.deepEqual(con.map((p) => p.titulo), ['Carpetas', 'Por año', 'Por subcomponente', 'Por persona', 'Buscar', 'Filtra por concepto', 'Fotos'])
   for (const p of con) {
-    assert.ok(p.titulo.split(' ').length <= 4 && p.texto.split(' ').length <= 14 && p.ejemplo, p.titulo)
+    assert.ok(p.titulo.split(' ').length <= 4 && p.texto.split(' ').length <= 14 && (p.ejemplo || p.fijo), p.titulo)
   }
   // el resto de módulos no cambia
   for (const m of GUIA.filter((x) => x.modulo !== 'evidencias')) assert.deepEqual(pasosDeModulo(m, ctx(false)).map((p) => p.titulo), pasosDeModulo(m, ctx(true)).map((p) => p.titulo))

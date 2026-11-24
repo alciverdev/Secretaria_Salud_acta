@@ -11,6 +11,9 @@
 //   objetivoExacto / preparar / ejemploExacto  solo con la novedad «guia-senala-lo-exacto»: el elemento preciso que nombra el paso (no su contenedor), lo que hay que abrir o elegir para verlo («preparar») y, si no existe, el ejemplo rotulado
 //   fijo     el objetivo es un control que siempre existe (no es de una lista de datos)
 //   ruta     opcional en el paso: otra pantalla del mismo módulo
+//   soloPropia / fichaCon  solo en GUIA_ORDENADA: soloPropia lleva a un borrador de la propia persona; fichaCon 'rp2-sin-numero' lleva a una ficha con una adición sin número del RP 2 (si no hay, el ejemplo)
+//   sinPerm  solo en GUIA_ORDENADA: el paso NO sale a quien tiene ese permiso (p. ej. el administrador general no ve «Tus datos»)
+//   guia-ordenada  novedad que cambia TODA la guía por GUIA_ORDENADA (hecha desde cero, módulo por módulo): sin ella se usa GUIA tal cual; con ella, solo GUIA_ORDENADA. Cada paso de GUIA_ORDENADA usa los mismos campos de arriba
 
 export const GUIA = [
   {
@@ -36,6 +39,8 @@ export const GUIA = [
       { llevaA: 'finalizada', objetivoActa: 'acta-ver-pdf', titulo: 'PDF y envío', texto: 'Con el acta finalizada, descarga el PDF o envíala por correo.', ejemploPasos: { etiqueta: 'Con el acta finalizada', filas: [{ principal: 'Descargar PDF', secundario: 'SSD-SA-2026-014 · igual al formato oficial' }, { principal: 'Enviar al correo', secundario: 'persona@ejemplo.com · Enviar con el PDF' }] } },
       { conNovedad: 'acta-correo-varios', llevaA: 'finalizada', objetivoActa: 'acta-enviar', titulo: 'Varios correos', texto: 'Escribe o pega hasta 5 correos; cada uno recibe el suyo.', ejemploPasos: { etiqueta: 'Con el acta finalizada (ejemplo)', filas: [{ principal: 'Enviar al correo (2 de 5)', secundario: 'a@ejemplo.com × · b@ejemplo.com ×' }, { principal: 'Enviar con el PDF', secundario: 'Enviado a a@ejemplo.com, b@ejemplo.com' }] } },
       { conNovedad: 'guia-cubre-todo', fijo: true, objetivo: 'actas-filtro', titulo: 'Filtra tus actas', texto: 'Mira solo borradores o solo finalizadas.' },
+      // NOVEDAD:filtro-por-concepto — señala la fila de botones de concepto de Actas
+      { ruta: '/actas', fijo: true, conNovedad: 'filtro-por-concepto', novedad: 'filtro-por-concepto', objetivo: 'filtro-concepto', titulo: 'Filtra por concepto', texto: 'Mira solo las actas favorables, con requerimientos o desfavorables.' },
       { objetivoExacto: ['actas-fila'], objetivo: 'actas-lista', titulo: 'Tus actas', texto: 'Toca una acta para abrirla. Los borradores se siguen llenando.', ejemplo: { filas: [{ principal: 'SSD-SA-2026-014 · Restaurante El Fogón', secundario: 'Valledupar, 05/11/2026', marca: 'Finalizada' }, { principal: 'SSD-SA-2026-015 · Tienda La Esperanza', secundario: 'Aguachica, 06/11/2026', marca: 'Borrador' }] } },
       // NOVEDAD:autoguardado-reintento
       { novedad: 'autoguardado-reintento', llevaA: 'borrador', objetivoActa: 'acta-autoguardado', titulo: 'Se guarda solo', texto: 'Sin internet se reintenta solo; si el servidor la rechaza, dice por qué.', ejemploPasos: { etiqueta: 'Dentro de un acta abierta', filas: [{ principal: 'Sin conexión, se guardará solo cuando vuelva', secundario: 'Lo escrito no se pierde', marca: 'Ejemplo' }] } },
@@ -66,6 +71,8 @@ export const GUIA = [
       { conNovedad: 'guia-recorre-carpetas', nivelEvid: 'Subcomponente', objetivo: 'evid-carpetas', titulo: 'Por subcomponente', texto: 'Después, entra a la carpeta del subcomponente.', ejemplo: { filas: [{ principal: 'Alimentos', secundario: '3 actas · 14 fotos' }] } },
       { conNovedad: 'guia-recorre-carpetas', nivelEvid: 'Persona', objetivo: 'evid-carpetas', titulo: 'Por persona', texto: 'Luego, entra a la carpeta de quien hizo las actas.', ejemplo: { filas: [{ principal: 'Luis Gutiérrez', secundario: '3 actas · 14 fotos' }] } },
       { conNovedad: 'guia-recorre-carpetas', nivelEvid: 'inicio', objetivo: 'evid-buscar', titulo: 'Buscar', texto: 'Aquí buscas por número de acta, establecimiento o NIT.', ejemplo: { etiqueta: 'Buscas «Fogón»', filas: [{ principal: 'SSD-SA-2026-014 · Restaurante El Fogón', secundario: 'Valledupar' }] } },
+      // NOVEDAD:filtro-por-concepto — señala la fila de botones de concepto de Evidencias
+      { ruta: '/evidencias', fijo: true, novedad: 'filtro-por-concepto', objetivo: 'filtro-concepto', titulo: 'Filtra por concepto', texto: 'Mira solo las actas favorables, con requerimientos o desfavorables.' },
       { conNovedad: 'guia-recorre-carpetas', nivelEvid: 'fotos', novedad: 'evidencias-descargar', objetivo: 'evid-fotos', titulo: 'Fotos', texto: 'Toca una foto para verla completa y descargarla.', ejemplo: { filas: [{ principal: 'Foto 1 · Cocina y nevera', secundario: 'Tomada el 05/11/2026' }] } },
     ],
   },
@@ -144,6 +151,9 @@ export const GUIA = [
       { llevaA: 'contrato', objetivoActa: 'ficha-saldos', novedad: 'contratos-cronograma-saldos', perm: ['usuarios.admin', 'contratos.ver', 'contratos.actas', 'contratos.adiciones', 'contratos.pagos'], objetivo: 'ficha-saldos', titulo: 'Saldos RP y CDP', texto: 'Lo asignado, pagado y disponible de cada RP y de su CDP.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'CDP 0000 · valor $ 3.000.000 · disponible $ 1.000.000', secundario: 'Según los RP cargados: RP 1 + RP 2', marca: 'Ejemplo' }] } },
       { ruta: '/contratos/adiciones', novedad: 'contratos-cronograma-saldos', perm: ['usuarios.admin', 'contratos.adiciones'], objetivo: 'adiciones-cdp-alcanza', titulo: '¿Alcanza el CDP?', texto: 'Muestra el saldo del CDP y pregunta cómo se cubre si no cabe.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: 'El CDP no alcanza: ¿cubre todo el CDP nuevo o se dividen?', secundario: 'Escribe el CDP nuevo (número, valor y fecha)', marca: 'Revisar' }] } },
       { ruta: '/contratos/adiciones', novedad: 'contratos-cronograma-saldos', perm: ['usuarios.admin', 'contratos.adiciones'], objetivo: 'adiciones-valor-contrato', titulo: 'Valor del contrato', texto: 'Lo que cambia con la adición es el valor del contrato: antes y después.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: 'Valor del contrato: antes $ 3.000.000 → después $ 4.000.000', secundario: 'El valor del RP 2 va aparte', marca: 'Ejemplo' }] } },
+      // NOVEDAD:adiciones-rp2-numero-despues — solo a quien carga adiciones; señala el bloque «RP 2 de la adición» de la vista previa real
+      { ruta: '/contratos/adiciones', novedad: 'adiciones-rp2-numero-despues', perm: ['usuarios.admin', 'contratos.adiciones'], objetivo: 'adiciones-rp2', titulo: 'Guarda sin el número', texto: 'Si aún no lo tienes, guarda y escríbelo después.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: 'RP 2 sin número · valor $ 1.000.000', secundario: 'Se puede guardar sin número', marca: 'Revisar' }] } },
+      { llevaA: 'contrato', objetivoActa: 'ficha-rp2-numero', novedad: 'adiciones-rp2-numero-despues', perm: ['usuarios.admin', 'contratos.adiciones'], objetivo: 'ficha-rp2-numero', titulo: 'Número del RP 2', texto: 'Cuando lo tengas, escríbelo aquí.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Adición 1 · RP 2: sin número', secundario: 'Escribe el número y toca «Escribir número»', marca: 'Revisar' }] } },
       // NOVEDAD:contratos-pagos-marcados — solo a quien tiene el permiso de marcar pagos; lleva a la ficha real y señala el botón del pago
       { llevaA: 'contrato', objetivoActa: 'ficha-pagar', novedad: 'contratos-pagos-marcados', perm: ['usuarios.admin', 'contratos.pagos'], objetivo: 'ficha-pagar', titulo: 'Marcar pagos', texto: 'Del día 1 al 10 del mes siguiente; marcarlo es el registro del pago.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Pago 1 · Periodo 01/01 al 31/01', secundario: 'Marcar como pagado · fecha de pago real (opcional)', marca: 'Ejemplo' }] } },
       // NOVEDAD:pdf-guardado-cargas — solo a quien carga ese tipo de documento; señala la casilla de la vista previa real (o el título de la vista previa y un ejemplo rotulado si aún no hay nada cargado)
@@ -185,6 +195,148 @@ export const GUIA = [
   },
 ]
 
+/**
+ * Novedad «guia-ordenada»: la guía hecha desde cero, módulo por módulo y en el orden en que se usa cada pantalla (Inicio, Actas, Contratos, Usuarios, Permisos,
+ * Componentes, Evidencias, Visitas, Historial, Eliminados, Ajustes). Sin la novedad no se usa: la guía sigue siendo GUIA, sin cambio alguno.
+ */
+export const GUIA_ORDENADA = [
+  {
+    modulo: 'inicio',
+    ruta: '/inicio',
+    titulo: 'Inicio',
+    pasos: [
+      { fijo: true, objetivo: 'inicio-acciones', titulo: 'Accesos de Inicio', texto: 'Cada tarjeta te lleva a una parte de la app; empieza por la grande.' },
+      { objetivoExacto: ['inicio-cifras'], objetivo: 'inicio-resumen', novedad: 'inicio-dashboard', titulo: 'Tu resumen', texto: 'Tus actas y visitas del mes, de un vistazo.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no son tus cifras', filas: [{ principal: 'Actas este mes: 12', secundario: 'Finalizadas 9 · Borradores 3' }, { principal: 'Visitas este mes: 7', secundario: 'Última: 05/11/2026' }] } },
+      { fijo: true, novedad: 'notificaciones', objetivo: 'campana', titulo: 'La campana', texto: 'Muestra lo pendiente; toca un aviso para ir directo a él.' },
+      { fijo: true, soloVisible: true, objetivo: 'descargar-app', titulo: 'Instala la app', texto: 'Descárgala en tu celular Android para usarla en terreno.' },
+      { fijo: true, objetivo: 'menu-cuenta', titulo: 'Tu cuenta', texto: 'Aquí ves con qué usuario estás y cierras la sesión.' },
+      { fijo: true, objetivo: 'boton-guia', titulo: 'Esta guía', texto: 'Toca «?» cuando quieras ver otra vez la guía de cada módulo.' },
+    ],
+  },
+  {
+    modulo: 'actas',
+    ruta: '/actas',
+    titulo: 'Actas',
+    pasos: [
+      { ruta: '/nueva', fijo: true, objetivo: 'elegir-formato', titulo: 'Elige el formato', texto: 'Busca el documento que vas a llenar y tócalo.' },
+      { ruta: '/nueva', novedad: 'evidencias', objetivo: 'actas-visita', titulo: 'Marca la visita', texto: 'Usa una visita de hoy o marca tu ubicación y el municipio.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una visita real', filas: [{ principal: 'Usar una visita que marcaste hoy', secundario: 'O marca una visita nueva en el mapa', marca: 'Ejemplo' }] } },
+      { llevaA: 'borrador', soloPropia: true, objetivoActa: 'acta-finalizar', titulo: 'Llena y firma', texto: 'Completa los datos, haz que firmen y toca «Finalizar».', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Datos del establecimiento', secundario: 'Establecimiento de Ejemplo', marca: 'Lleno' }, { principal: 'Firmas', secundario: 'Quien atiende y quien visita', marca: 'Firmado' }, { principal: 'Finalizar', secundario: 'El acta recibe su número', marca: 'Listo' }] } },
+      { llevaA: 'finalizada', objetivoActa: 'acta-ver-pdf', titulo: 'PDF, envío y fotos', texto: 'Con el acta finalizada, descarga el PDF, envíalo por correo y sube las fotos.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Descargar PDF', secundario: 'Igual al formato oficial' }, { principal: 'Enviar al correo', secundario: 'persona@ejemplo.com' }] } },
+      { fijo: true, objetivo: 'actas-filtro', titulo: 'Filtra tus actas', texto: 'Mira solo borradores o solo finalizadas; toca una acta para abrirla.' },
+      { ruta: '/actas', fijo: true, novedad: 'filtro-por-concepto', objetivo: 'filtro-concepto', titulo: 'Filtra por concepto', texto: 'Mira solo las actas favorables, con requerimientos o desfavorables.' },
+    ],
+  },
+  {
+    modulo: 'contratos',
+    ruta: '/contratos',
+    titulo: 'Contratos',
+    pasos: [
+      { fijo: true, novedad: 'contratos-carga', perm: ['usuarios.admin', 'contratos.cargar'], objetivo: 'contratos-cargar', titulo: 'Cargar contratos', texto: 'Sube los contratos en PDF: una carpeta, un archivo comprimido o PDF sueltos.' },
+      { ruta: '/contratos/cargar', novedad: 'contratos-carga', perm: ['usuarios.admin', 'contratos.cargar'], objetivo: ['contratos-guardar', 'contratos-vista-previa'], titulo: 'Revisa y guarda', texto: 'Hasta 30 por tanda: corrige lo marcado «Error» y toca «Guardar».', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un contrato real', filas: [{ principal: 'Contrato 000123 · Persona de Ejemplo', secundario: '1 dato por revisar', marca: 'Revisar' }] } },
+      { fijo: true, novedad: 'contratos-actas-inicio', perm: ['usuarios.admin', 'contratos.actas'], objetivo: 'cargar-actas', titulo: 'Acta de inicio', texto: 'Después sube el acta de inicio de cada contrato; se revisa igual.' },
+      { fijo: true, novedad: 'contratos-adiciones', perm: ['usuarios.admin', 'contratos.adiciones'], objetivo: 'cargar-adiciones', titulo: 'Adiciones', texto: 'Sube las adiciones de contratos que ya tienen acta de inicio.' },
+      { ruta: '/contratos/adiciones', novedad: 'adiciones-rp2-numero-despues', perm: ['usuarios.admin', 'contratos.adiciones'], objetivo: 'adiciones-rp2', titulo: 'Guarda sin el número', texto: 'Si aún no tienes el número del RP 2, guarda sin él.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: 'RP 2 sin número · valor $ 1.000.000', secundario: 'Se puede guardar sin número', marca: 'Revisar' }] } },
+      { llevaA: 'contrato', fichaCon: 'rp2-sin-numero', objetivoActa: 'ficha-rp2-numero', novedad: 'adiciones-rp2-numero-despues', perm: ['usuarios.admin', 'contratos.adiciones'], objetivo: 'ficha-rp2-numero', titulo: 'Número del RP 2', texto: 'En la ficha del contrato, escríbelo cuando lo tengas.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Adición 1 · RP 2: sin número', secundario: 'Escribe el número y toca «Escribir número»', marca: 'Revisar' }] } },
+      { llevaA: 'contrato', objetivoActa: 'ficha-elegir', novedad: 'contratos-elegir-dato', perm: ['usuarios.admin', 'contratos.actas', 'contratos.cargar'], objetivo: 'ficha-elegir', titulo: 'Elige el dato', texto: 'Si el contrato y el acta no coinciden, toca el que vale.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Forma de pago: contrato «Mensual», acta «Pago único»', secundario: 'Vale el del acta (automático)', marca: 'Elegir' }] } },
+      { llevaA: 'contrato', objetivoActa: 'ficha-saldos', novedad: 'contratos-cronograma-saldos', perm: ['usuarios.admin', 'contratos.ver', 'contratos.actas', 'contratos.adiciones', 'contratos.pagos'], objetivo: 'ficha-saldos', titulo: 'Saldos del contrato', texto: 'Mira lo asignado, pagado y disponible de cada RP y de su CDP.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'CDP 0000 · valor $ 3.000.000 · disponible $ 1.000.000', secundario: 'Según los RP del contrato', marca: 'Ejemplo' }] } },
+      { llevaA: 'contrato', objetivoActa: ['ficha-pagar', 'ficha-cronograma'], novedad: 'contratos-pagos-marcados', perm: ['usuarios.admin', 'contratos.ver', 'contratos.pagos'], objetivo: ['ficha-pagar', 'ficha-cronograma'], titulo: 'Cronograma y pagos', texto: 'Revisa cada pago y, con permiso, márcalo como pagado.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Pago 1 · Periodo 01/01 al 31/01', secundario: 'Marcar como pagado · fecha de pago real (opcional)', marca: 'Ejemplo' }] } },
+      { llevaA: 'contrato-activable', objetivoActa: 'activar-enviar', novedad: 'primer-ingreso-cedula', perm: ['usuarios.admin', 'contratos.activar'], objetivo: 'activar-enviar', titulo: 'Enlace de primer ingreso', texto: 'Confirma el correo y envía el enlace: vale una vez, vence en 7 días.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una cuenta real', filas: [{ principal: 'Contrato 000123 · Persona de Ejemplo', secundario: 'Cuenta: enlace enviado · vence en 7 días', marca: 'Enviado' }] } },
+    ],
+  },
+  {
+    modulo: 'usuarios',
+    ruta: '/usuarios',
+    titulo: 'Usuarios',
+    pasos: [
+      { fijo: true, objetivo: ['usuarios-crear', 'usuarios-nuevo'], titulo: 'Crea una persona', texto: 'Escribe su nombre, su usuario y una contraseña inicial.' },
+      { objetivoExacto: ['usuarios-persona'], objetivo: 'usuarios-lista', titulo: 'Cada persona', texto: 'En su tarjeta: contraseña nueva, activar o desactivar.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una persona real', filas: [{ principal: 'Persona de Ejemplo — Inspectora', secundario: 'usuario.ejemplo · Activa', marca: 'Contraseña nueva' }] } },
+      { objetivoExacto: ['usuarios-revisar', 'usuarios-filtro-identidad'], objetivo: 'usuarios-lista', novedad: 'identidad-verificacion', perm: ['usuarios.admin', 'usuarios.componente'], titulo: 'Revisar identidad', texto: 'Cuando alguien envía su cédula y su foto, la revisas aquí.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una persona real', filas: [{ principal: 'Persona de Ejemplo — Inspectora', secundario: 'Cédula y foto enviadas', marca: 'Por revisar' }] } },
+    ],
+  },
+  {
+    modulo: 'permisos',
+    ruta: '/permisos',
+    titulo: 'Permisos',
+    pasos: [
+      { objetivoExacto: ['permisos-subs'], preparar: 'permisos', objetivo: 'permisos-tabla', titulo: 'Elige el subcomponente', texto: 'Toca el subcomponente de la persona que quieres cambiar.', ejemplo: { etiqueta: 'Ejemplo ilustrativo', filas: [{ principal: 'Subcomponente de Ejemplo', secundario: 'Aquí aparece su gente', marca: 'Ejemplo' }] } },
+      { objetivoExacto: ['permisos-persona'], preparar: 'permisos', objetivo: 'permisos-tabla', titulo: 'Elige la persona', texto: 'Escoge a quién le vas a dar o quitar permisos.', ejemplo: { etiqueta: 'Ejemplo ilustrativo', filas: [{ principal: 'Persona de Ejemplo', secundario: 'Se ven sus permisos', marca: 'Ejemplo' }] } },
+      { objetivoExacto: ['permisos-lider'], preparar: 'permisos', objetivo: 'permisos-tabla', novedad: 'equipo-subcomponentes', perm: ['usuarios.admin', 'permisos.componente'], titulo: 'Líder', texto: 'Una líder ve las actas de su subcomponente.', ejemploExacto: { etiqueta: 'Ejemplo ilustrativo', filas: [{ principal: '¿Es líder del subcomponente? Sí / No', secundario: 'Marca a quien lo lidera', marca: 'Ejemplo' }] } },
+      { objetivoExacto: ['permisos-plantillas'], preparar: 'permisos', objetivo: 'permisos-tabla', novedad: 'permisos-plantillas', perm: ['usuarios.admin', 'permisos.componente'], titulo: 'Plantillas', texto: 'Aplica una plantilla para dar varios permisos de una vez.', ejemploExacto: { etiqueta: 'Ejemplo ilustrativo', filas: [{ principal: 'Plantillas', secundario: 'Aplica una y ajusta casilla por casilla', marca: 'Ejemplo' }] } },
+      { objetivoExacto: ['permisos-casillas'], preparar: 'permisos', objetivo: 'permisos-tabla', titulo: 'Casillas', texto: 'Marca lo que puede hacer; se guarda al instante.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una persona real', filas: [{ principal: 'Persona de Ejemplo', secundario: 'Ver actas ✓ · Crear actas ✓ · Usuarios ✗', marca: 'Ejemplo' }] } },
+      { objetivoExacto: ['admin-permisos'], preparar: 'admins', objetivo: 'admin-permisos', novedad: 'admin-permisos-en-permisos', perm: 'usuarios.admin', titulo: 'Administradores de componente', texto: 'Elige a la persona y marca lo que puede hacer.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una persona real', filas: [{ principal: 'Persona de Ejemplo — Administradora de un componente', secundario: 'Crear personas ✓ · Ver historial ✗', marca: 'Ejemplo' }] } },
+    ],
+  },
+  {
+    modulo: 'componentes',
+    ruta: '/componentes',
+    titulo: 'Componentes',
+    pasos: [
+      { fijo: true, objetivo: 'componentes-nuevo', titulo: 'Crea un componente', texto: 'Ponle nombre y sigla: la sigla va en el número del acta.' },
+      { objetivoExacto: ['subcomponentes-primero'], objetivo: 'subcomponentes', novedad: 'equipo-subcomponentes', titulo: 'Subcomponentes', texto: 'Cada componente se divide en subcomponentes; aquí los organizas.', ejemplo: { etiqueta: 'Ejemplo ilustrativo', filas: [{ principal: 'Componente de Ejemplo (CE) — 2 subcomponentes', secundario: 'Subcomponente A, Subcomponente B', marca: 'Ejemplo' }] } },
+      { objetivoExacto: ['formatos-elegir'], objetivo: 'componente-formatos', novedad: 'formatos-por-componente', titulo: 'Formatos', texto: 'Elige qué formatos de acta usa cada uno.', ejemplo: { etiqueta: 'Ejemplo ilustrativo', filas: [{ principal: 'Subcomponente A', secundario: 'Formato de ejemplo 1 · Formato de ejemplo 2', marca: 'Ejemplo' }] } },
+      { objetivoExacto: ['componentes-persona'], objetivo: 'componentes-personas', titulo: 'Asigna personas', texto: 'Dale a cada persona su componente y su subcomponente.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una persona real', filas: [{ principal: 'Persona de Ejemplo', secundario: 'Componente de Ejemplo · Subcomponente A', marca: 'Ejemplo' }] } },
+    ],
+  },
+  {
+    modulo: 'evidencias',
+    ruta: '/evidencias',
+    titulo: 'Evidencias',
+    pasos: [
+      { nivelEvid: 'inicio', objetivo: 'evid-buscar', titulo: 'Busca primero', texto: 'Busca por número de acta, establecimiento o documento del establecimiento.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Acta 000 · Establecimiento de Ejemplo', secundario: 'Municipio de Ejemplo' }] } },
+      { ruta: '/evidencias', fijo: true, novedad: 'filtro-por-concepto', objetivo: 'filtro-concepto', titulo: 'Filtra por concepto', texto: 'Mira solo las actas favorables, con requerimientos o desfavorables.' },
+      { nivelEvid: 'Componente', objetivo: 'evid-carpetas', titulo: 'Entra a las carpetas', texto: 'Entra por componente, subcomponente, persona y municipio hasta el tipo de acta.', ejemplo: { etiqueta: 'Ejemplo ilustrativo', filas: [{ principal: 'Componente de Ejemplo', secundario: '3 actas · 14 fotos' }] } },
+      { nivelEvid: 'fotos', novedad: 'evidencias-descargar', objetivo: 'evid-fotos', titulo: 'Ver y descargar', texto: 'Toca «Ver fotos», abre una foto y descárgala.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una foto real', filas: [{ principal: 'Foto 1 · Cocina', secundario: 'Tomada el 05/11/2026' }] } },
+    ],
+  },
+  {
+    modulo: 'visitas',
+    ruta: '/visitas',
+    titulo: 'Visitas',
+    pasos: [
+      { fijo: true, objetivo: 'visitas-mapa', titulo: 'El mapa', texto: 'Aquí ves tu ubicación y las visitas ya registradas.' },
+      { fijo: true, sinNovedad: 'visitas-solo-consulta', perm: 'visitas.registrar', objetivo: 'visitas-tipo', titulo: 'Registra la visita', texto: 'Toca el mapa o «Usar mi ubicación», elige el tipo y guarda.' },
+      { conNovedad: 'visitas-solo-consulta', titulo: 'Cómo se marcan', texto: 'La visita se marca al crear el acta; aquí solo se consulta.' },
+      { objetivoExacto: ['visitas-fila'], objetivo: 'visitas-lista', titulo: 'Tus visitas', texto: 'Cada fila dice el tipo, el lugar, la fecha y la hora.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una visita real', filas: [{ principal: 'Inspección sanitaria', secundario: 'Persona de Ejemplo · Municipio de Ejemplo, 05/11/2026' }] } },
+      { fijo: true, novedad: 'visitas-ver-equipo', perm: 'visitas.ver', objetivo: 'visitas-filtro', titulo: 'Visitas del equipo', texto: 'Activa «Todo el equipo» y filtra por persona o por tipo.' },
+      { objetivoExacto: ['visitas-fila'], objetivo: 'visitas-lista', novedad: 'evidencias', titulo: 'Actas de la visita', texto: 'Toca «Info» para ver las actas y las fotos de esa visita.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una visita real', filas: [{ principal: 'Inspección sanitaria · Info', secundario: 'Actas y fotos de esa visita' }] } },
+    ],
+  },
+  {
+    modulo: 'historial',
+    ruta: '/historial',
+    titulo: 'Historial',
+    pasos: [
+      { fijo: true, objetivo: 'historial-filtros', titulo: 'Busca o filtra', texto: 'Filtra por persona, movimiento o fecha.' },
+      { objetivoExacto: ['historial-fila'], objetivo: 'historial-lista', titulo: 'Cada movimiento', texto: 'Cada línea dice qué se hizo y cuándo.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un movimiento real', filas: [{ principal: 'Acta finalizada · 05/11/2026 9:42 a. m.', secundario: 'Persona de Ejemplo' }] } },
+      { objetivoExacto: ['historial-quien'], objetivo: 'historial-lista', novedad: 'historial-quien-a-quien', titulo: 'Quién y a quién', texto: 'Dice quién lo hizo y sobre quién.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un movimiento real', filas: [{ principal: 'Persona de Ejemplo desactivó a otra persona', secundario: '04/11/2026 3:15 p. m.' }] } },
+      { objetivoExacto: ['historial-detalle'], objetivo: 'historial-lista', novedad: 'historial-detalle-completo', titulo: 'Qué cambió', texto: 'Dice qué cambió, de qué a qué y con qué resultado.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un movimiento real', filas: [{ principal: 'Quitó un permiso y agregó otro', secundario: 'Resultado: Hecho' }] } },
+    ],
+  },
+  {
+    modulo: 'eliminados',
+    ruta: '/eliminados',
+    titulo: 'Eliminados',
+    pasos: [
+      { ruta: '/usuarios', objetivoExacto: ['usuarios-eliminar'], objetivo: 'usuarios-lista', novedad: 'eliminar-logico', perm: 'usuarios.admin', titulo: 'Eliminar una persona', texto: 'Escribe su cédula para confirmar; después se puede restaurar.', ejemplo: { etiqueta: 'Ejemplo ilustrativo', filas: [{ principal: 'Eliminar a Persona de Ejemplo', secundario: 'Caen con ella: 1 contrato, 1 acta', marca: 'Eliminar' }] } },
+      { ruta: '/contratos', llevaA: 'contrato', objetivoActa: 'contrato-eliminar', novedad: 'eliminar-logico', perm: 'usuarios.admin', objetivo: 'contrato-eliminar', titulo: 'Eliminar un contrato', texto: 'Cae con su acta y sus pagos; también se puede restaurar.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un contrato real', filas: [{ principal: 'Eliminar contrato 000123', secundario: 'Caen con él: su acta y sus pagos', marca: 'Eliminar' }] } },
+      { fijo: true, novedad: 'eliminar-logico', perm: 'usuarios.admin', objetivo: 'eliminados-lista', titulo: 'Restaurar', texto: 'Filtra por tipo y toca «Restaurar»: vuelve con todo lo que cayó junto.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una persona real', filas: [{ principal: 'Persona de Ejemplo · eliminada el 12/11/2026', secundario: 'Cayeron con ella: 1 contrato, 6 pagos', marca: 'Restaurar' }] } },
+    ],
+  },
+  {
+    modulo: 'ajustes',
+    ruta: '/ajustes',
+    titulo: 'Ajustes',
+    pasos: [
+      { fijo: true, objetivo: 'cuenta-clave', titulo: 'Tu contraseña', texto: 'Aquí cambias tu contraseña cuando quieras.' },
+      { fijo: true, novedad: 'firma-usuario', objetivo: 'mi-firma', titulo: 'Tu firma', texto: 'Dibuja tu firma una vez; se usa en tus actas.' },
+      { fijo: true, novedad: 'perfil-completo', objetivo: 'foto-perfil', titulo: 'Tu foto', texto: 'Sube tu foto de perfil.' },
+      { fijo: true, novedad: 'legal-datos-entidad', perm: 'usuarios.admin', objetivo: 'datos-entidad', titulo: 'Datos de la entidad', texto: 'Escribe los datos de la entidad que salen en la privacidad.' },
+      { fijo: true, novedad: 'papelera', perm: ['usuarios.admin', 'papelera.componente'], objetivo: 'papelera', titulo: 'Papelera', texto: 'Toca «Recuperar» para devolver a su lugar un borrador o una foto borrada.' },
+      { fijo: true, novedad: 'borrar-mis-datos', sinPerm: 'usuarios.admin', objetivo: 'mis-datos', titulo: 'Tus datos', texto: 'Aquí pides descargar o borrar tus datos personales.' },
+    ],
+  },
+]
+
 /** Novedad «guia-pasos-completos»: el ejemplo ilustrativo de un paso sin pantalla propia; sin la novedad no hay ninguno. */
 export function ejemploDePaso(paso, activa) {
   return activa && paso?.ejemploPasos ? paso.ejemploPasos : null
@@ -205,12 +357,17 @@ const lista = (x) => (Array.isArray(x) ? x : x ? [x] : [])
 export function pasosDeModulo(m, ctx) {
   return m.pasos
     .map((p) => ({ ...p, ruta: p.ruta ?? m.ruta }))
-    .filter((p) => (!p.novedad || ctx.aprobada(p.novedad)) && (!p.conNovedad || ctx.aprobada(p.conNovedad)) && (!p.sinNovedad || !ctx.aprobada(p.sinNovedad)) && (!p.perm || lista(p.perm).some((x) => ctx.permitido(x))) && ctx.ruta(p.ruta))
+    .filter((p) => (!p.novedad || ctx.aprobada(p.novedad)) && (!p.conNovedad || ctx.aprobada(p.conNovedad)) && (!p.sinNovedad || !ctx.aprobada(p.sinNovedad)) && (!p.perm || lista(p.perm).some((x) => ctx.permitido(x))) && (!p.sinPerm || !ctx.permitido(p.sinPerm)) && ctx.ruta(p.ruta))
+}
+
+/** Novedad «guia-ordenada»: con ella la guía es GUIA_ORDENADA; sin ella, la de siempre. */
+export function modulosDeGuia(ctx) {
+  return ctx.aprobada('guia-ordenada') ? GUIA_ORDENADA : GUIA
 }
 
 /** La guía completa (o la de un módulo) en el orden del menú: solo los módulos a los que la persona entra y sin pasos vacíos. */
 export function guiaCompleta(ctx, solo) {
-  return GUIA.filter((m) => (!solo || m.modulo === solo) && ctx.ruta(m.ruta)).flatMap((m) => pasosDeModulo(m, ctx))
+  return modulosDeGuia(ctx).filter((m) => (!solo || m.modulo === solo) && ctx.ruta(m.ruta)).flatMap((m) => pasosDeModulo(m, ctx))
 }
 
 /**

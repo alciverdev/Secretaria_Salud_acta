@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { fechaCO } from '../../shared/visitas.js'
 import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
+import FiltroConcepto, { type Concepto } from '../components/FiltroConcepto.tsx' // NOVEDAD:filtro-por-concepto
 import BotonEliminar from '../components/Eliminar.tsx' // NOVEDAD:eliminar-logico
 import MarcarVisita, { type EleccionVisita } from '../components/MarcarVisita.tsx'
 import Paginado, { usePaginadas } from '../components/Paginado.tsx'
@@ -24,6 +25,8 @@ interface Resumen {
   propia?: boolean
   /** «Evidencias de las visitas»: cuántas fotos tiene */
   evidencias?: number
+  /** NOVEDAD:filtro-por-concepto: solo en actas finalizadas de inspección (null si el formato no califica) */
+  concepto?: Concepto | null
 }
 interface Formato {
   id: string
@@ -181,6 +184,8 @@ export default function ActasDigitales() {
   const [error, setError] = useState('')
   const [elegir, setElegir] = useState(false)
   const [filtro, setFiltro] = useState<'todas' | 'borrador' | 'finalizada'>('todas')
+  const conFiltroConcepto = useNovedad('filtro-por-concepto') // NOVEDAD:filtro-por-concepto
+  const [concepto, setConcepto] = useState<Concepto>('')
   const [borrar, setBorrar] = useState<{ a: Resumen; paso: 1 | 2 } | null>(null)
   const [aviso, setAviso] = useState('')
 
@@ -204,7 +209,7 @@ export default function ActasDigitales() {
   }
 
   const personas = veTodas ? [...new Set(actas.map((a) => a.autor).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'es')) : []
-  const visibles = actas.filter((a) => (filtro === 'todas' || a.estado === filtro) && (!persona || a.autor === persona) && (!qa || sinTildes(`${a.numero ?? ''} ${a.establecimiento} ${a.formulario} ${a.autor}`).includes(qa)))
+  const visibles = actas.filter((a) => (filtro === 'todas' || a.estado === filtro) && (!conFiltroConcepto || !concepto || a.concepto === concepto) && (!persona || a.autor === persona) && (!qa || sinTildes(`${a.numero ?? ''} ${a.establecimiento} ${a.formulario} ${a.autor}`).includes(qa)))
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -240,8 +245,9 @@ export default function ActasDigitales() {
           </select>
         )}
       </div>
+      {conFiltroConcepto && <FiltroConcepto valor={concepto} alCambiar={setConcepto} />}
       <div data-guia="actas-lista" data-vacio={!actas.length ? '' : undefined}>
-        <Paginado items={visibles} reinicio={`${filtro}|${persona}|${qa}`} etiqueta="actas">
+        <Paginado items={visibles} reinicio={`${filtro}|${persona}|${qa}|${concepto}`} etiqueta="actas">
           {(pagina) => (
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
               {!visibles.length && <li className="p-4 text-slate-600">{actas.length ? (qa ? `Ninguna acta coincide con «${buscarActa}».` : 'No hay actas con ese filtro.') : 'Todavía no hay actas. Toca «+ Nueva acta» para empezar.'}</li>}

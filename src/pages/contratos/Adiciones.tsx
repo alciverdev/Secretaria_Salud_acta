@@ -16,7 +16,7 @@ interface ContratoRef { id: number; numeroContrato: string; componenteId: number
 interface Comun { campo: string; etiqueta: string; estado: 'coincide' | 'difiere' | 'sin-dato'; contrato: string; adicion: string; monto?: boolean }
 // NOVEDAD:contratos-adiciones-pago-unico: con ella el servidor manda `pagoUnico` y el último pago del cronograma (ya unido) para unir el mes donde cambia el RP; NOVEDAD:contratos-adiciones-rp2-valor: `rp2ValorAuto`
 interface Calculo extends CalculoAdicion { finAnterior: string; mensualidad: number | null; rp1: string; pagoUnico?: boolean; saldos?: boolean; ultimoPago?: { item: number; desde: string; hasta: string; fecha?: string; descripcion?: string; valor: number; partes?: number } | null }
-type Analisis = ResultadoAdicion & { contrato: ContratoRef | null; yaCargada: boolean; comunes?: Comun[]; calculo: Calculo | null; rp2ValorAuto?: boolean; rp2ValorNovedad?: boolean; saldos?: { cdps: SaldoCdp[]; cdpVigente?: string }; saldosNovedad?: boolean; valorContrato?: ValorPrevio | null } // NOVEDAD:contratos-cronograma-saldos: los saldos de los CDP del contrato («según los RP cargados») y si la novedad está aprobada
+type Analisis = ResultadoAdicion & { contrato: ContratoRef | null; yaCargada: boolean; comunes?: Comun[]; calculo: Calculo | null; rp2ValorAuto?: boolean; rp2NumeroDespues?: boolean; rp2ValorNovedad?: boolean; saldos?: { cdps: SaldoCdp[]; cdpVigente?: string }; saldosNovedad?: boolean; valorContrato?: ValorPrevio | null } // NOVEDAD:contratos-cronograma-saldos: los saldos de los CDP del contrato («según los RP cargados») y si la novedad está aprobada
 // NOVEDAD:contratos-cronograma-saldos — el valor del contrato antes de esta adición (inicial + adiciones anteriores); el «después» se calcula con el valor que se esté escribiendo
 interface ValorPrevio { inicial: number; adicionesPrevias: number; antes: number }
 interface Pregunta { contratoId: number; numeroContrato: string; nuevoFin: string }
@@ -37,6 +37,7 @@ interface Item {
   yaCargada: boolean
   rp2Auto?: boolean // NOVEDAD:contratos-adiciones-rp2-valor: el valor del RP 2 se llenó solo (no lo trajo el anexo)
   rp2On?: boolean // NOVEDAD:contratos-adiciones-rp2-valor: la novedad está aprobada
+  numDespues?: boolean // NOVEDAD:adiciones-rp2-numero-despues: el número del RP 2 se puede escribir después
   saldosCdp?: SaldoCdp[] // NOVEDAD:contratos-cronograma-saldos: los CDP del contrato con lo comprometido y lo disponible (solo para quien ve montos)
   saldosOn?: boolean // NOVEDAD:contratos-cronograma-saldos: la novedad está aprobada
   cdpVigente?: string // NOVEDAD:contratos-cronograma-saldos: el CDP del RP más reciente: el «CDP existente» al dividir los gastos
@@ -129,7 +130,7 @@ function avisosDe(it: Item, calc: CalculoAdicion | null): Advertencia[] {
   // NOVEDAD:contratos-cronograma-saldos: (1) la adición exige su RP 2 con número y valor; (2) un pago no puede tener dos adiciones; (3) el RP nuevo se respalda con un CDP que alcanza: si no cabe en el disponible del
   // existente se pregunta si el CDP nuevo cubre todo o se dividen los gastos, y sin completarlo no se guarda. Todo se recalcula al editar.
   if (it.saldosOn) {
-    if (!(it.ed['rp2.numero'] ?? '').trim()) propios.push({ campo: 'rp2.numero', nivel: 'error', mensaje: 'Escribe el número del RP 2: cada adición lleva su RP 2 con número y valor, y el anexo no lo trae.' })
+    if (!(it.ed['rp2.numero'] ?? '').trim()) propios.push(it.numDespues ? { campo: 'rp2.numero', nivel: 'revisar', mensaje: 'Falta el número del RP 2: puedes guardar sin él.' } : { campo: 'rp2.numero', nivel: 'error', mensaje: 'Escribe el número del RP 2: cada adición lleva su RP 2 con número y valor, y el anexo no lo trae.' }) // NOVEDAD:adiciones-rp2-numero-despues
     if (typeof r2 !== 'number' || r2 < 1) propios.push({ campo: 'rp2.valor', nivel: 'error', mensaje: 'Escribe el valor del RP 2: cada adición lleva su RP 2 con número y valor.' })
     const partes = it.calculo?.ultimoPago?.partes ?? 0
     const mezcla = calc && it.calculo?.ultimoPago ? pagoMezclaDosAdiciones({ item: it.calculo.ultimoPago.item, reparto: Array.from({ length: partes }, () => ({}) as RepartoRp) }, calc.filas) : null
@@ -440,7 +441,7 @@ export default function Adiciones() {
         }
         const adv = [...a.advertencias]
         if (a.yaCargada) adv.unshift({ campo: 'numeroAdicion', nivel: 'info', mensaje: 'Esta adición ya está cargada: si la incluyes, no se cambia nada.' })
-        poner(n.id, { estado: 'listo', ed: editableDe(a.campos), adv, comunes: a.comunes, calculo: a.calculo, contrato: a.contrato, yaCargada: a.yaCargada, saldosCdp: a.saldos?.cdps, cdpVigente: a.saldos?.cdpVigente, valorPrevio: a.valorContrato ?? null, saldosOn: a.saldosNovedad === true, rp2Auto: a.rp2ValorAuto === true, rp2On: a.rp2ValorNovedad === true, incluir: !a.yaCargada })
+        poner(n.id, { estado: 'listo', ed: editableDe(a.campos), adv, comunes: a.comunes, calculo: a.calculo, contrato: a.contrato, yaCargada: a.yaCargada, saldosCdp: a.saldos?.cdps, cdpVigente: a.saldos?.cdpVigente, valorPrevio: a.valorContrato ?? null, saldosOn: a.saldosNovedad === true, rp2Auto: a.rp2ValorAuto === true, rp2On: a.rp2ValorNovedad === true, numDespues: a.rp2NumeroDespues === true, incluir: !a.yaCargada })
       } catch (err) {
         poner(n.id, { estado: 'rechazado', mensaje: err instanceof ApiError || err instanceof Error ? err.message : 'No se pudo leer este PDF.' })
         if (err instanceof ApiError && (err.status === 403 || err.status === 429)) break

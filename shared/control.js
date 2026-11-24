@@ -1171,6 +1171,43 @@ export const NOVEDADES = [
     interna: true,
   },
   {
+    id: 'adiciones-rp2-numero-despues',
+    modulo: 'Usuarios',
+    titulo: 'Al cargar una adición, el número del RP 2 deja de ser obligatorio',
+    corto: 'Adiciones: número del RP 2 opcional',
+    desc: 'En la vista previa de una adición, si todavía no tienes el número del RP 2 ya no te bloquea: el campo queda marcado «Revisar» y la adición se guarda sin él, y después lo escribes desde la ficha del contrato, junto a «RP 2: sin número», con el botón «Escribir número» (solo se escribe una vez, y no puede repetir el de otro RP del contrato). Al escribirlo, los pagos y los saldos pasan a mostrar ese número; lo ya pagado no cambia. El valor del RP 2 sigue siendo obligatorio, y todo lo demás (CDP, pagos, saldos) se calcula igual: mientras no tenga número, el RP 2 se muestra como «RP 2 (sin número)». Sin esta novedad todo sigue como hoy: sin el número del RP 2 no se puede guardar.',
+    requiere: ['contratos-cronograma-saldos'],
+    perm: ['usuarios.admin', 'contratos.adiciones'],
+    // NOVEDAD:adiciones-rp2-numero-despues: la guía solo sale a quien carga adiciones (o al administrador general); señala el bloque «RP 2 de la adición» de la vista previa y luego el campo de la ficha
+    pasos: [
+      { ruta: '/contratos/adiciones', objetivo: 'adiciones-rp2', titulo: 'Guarda sin el número', texto: 'Si aún no lo tienes, guarda y escríbelo después.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una adición real', filas: [{ principal: 'RP 2 sin número · valor $ 1.000.000', secundario: 'Se puede guardar sin número', marca: 'Revisar' }] } },
+      { ruta: '/contratos', llevaA: 'contrato', objetivoActa: 'ficha-rp2-numero', objetivo: 'ficha-rp2-numero', titulo: 'Número del RP 2', texto: 'Cuando lo tengas, escríbelo aquí.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Adición 1 · RP 2: sin número', secundario: 'Escribe el número y toca «Escribir número»', marca: 'Revisar' }] } },
+    ],
+  },
+  {
+    id: 'filtro-por-concepto',
+    modulo: 'Actas',
+    titulo: 'Filtrar las actas por su concepto: favorable, favorable con requerimientos o desfavorable',
+    corto: 'Filtro por concepto del acta',
+    desc: 'En Actas y en Evidencias aparece una fila de botones para ver solo las actas favorables, las favorables con requerimientos o las desfavorables (o todas). El concepto sale de las mismas respuestas y reglas del PDF del acta; no se guarda nada nuevo. Solo lo tienen las actas finalizadas de inspección: las que no califican (por ejemplo fichas, capacitaciones o medidas) se ven con «Todos los conceptos». En Evidencias el filtro también cuenta dentro de las carpetas. Sin esta novedad todo sigue como hoy.',
+    requiere: ['evidencias'],
+    // NOVEDAD:filtro-por-concepto: la guía sale a quien ve esas pantallas; señala la fila de botones real (en Actas y en Evidencias)
+    pasos: [
+      { ruta: '/actas', novedad: 'filtro-por-concepto', objetivo: 'filtro-concepto', titulo: 'Filtra por concepto', texto: 'Mira solo las actas favorables, con requerimientos o desfavorables.' },
+      { ruta: '/evidencias', novedad: 'filtro-por-concepto', objetivo: 'filtro-concepto', titulo: 'Filtra por concepto', texto: 'Mira solo las actas favorables, con requerimientos o desfavorables.' },
+    ],
+  },
+  {
+    id: 'guia-ordenada',
+    modulo: 'Diseño',
+    titulo: 'La guía nueva: corta, ordenada por módulo y hecha pantalla por pantalla',
+    corto: 'Guía nueva, corta y por módulo',
+    desc: 'Cambia toda la guía por una nueva, escrita desde cero mirando cada pantalla de la app. Va por módulo y en el orden en que se usa cada pantalla (Inicio, Actas, Contratos, Usuarios, Permisos, Componentes, Evidencias, Visitas, Historial, Eliminados y Ajustes), con pocos pasos cortos y sin repetir. Cada persona ve solo los pasos de lo que puede usar. No cambia nada de la app: solo la guía que se abre con el botón «?». Sin esta novedad la guía sigue como hoy. Necesita las novedades de guía anteriores.',
+    requiere: ['guia-por-modulo', 'guia-con-ejemplos', 'guia-pasos-completos', 'guia-lleva-al-acta', 'guia-recorre-carpetas', 'guia-senala-lo-exacto', 'guia-cubre-todo', 'guia-movimiento-natural'],
+    // NOVEDAD:guia-ordenada: un solo paso que explica cómo abrir la guía; los pasos de cada módulo están en shared/guia.js (GUIA_ORDENADA)
+    pasos: [{ ruta: '/inicio', objetivo: 'boton-guia', titulo: 'Guía nueva', texto: 'Toca «?» y verás la guía nueva, corta y por módulo.' }],
+  },
+  {
     id: 'primera-apertura',
     modulo: 'App móvil',
     titulo: 'La primera vez que se abre la app ya no sale la pantalla de antes',

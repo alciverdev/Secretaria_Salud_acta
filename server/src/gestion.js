@@ -86,6 +86,8 @@ export const adicionesPagoUnicoActivo = async (req) => hasDevKey(req) || novedad
 export const adicionesRp2ValorActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-adiciones-rp2-valor')
 
 // NOVEDAD:contratos-cronograma-saldos — saldos por RP y por CDP, CDP que alcanza o no para una adición, «RP 2 (sin número)» y «Se paga todo junto» solo si se unió
+// NOVEDAD:adiciones-rp2-numero-despues: el número del RP 2 se puede escribir después (se avisa «Revisar» en vez de bloquear)
+export const adicionesRp2NumeroDespuesActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'adiciones-rp2-numero-despues')
 export const cronogramaSaldosActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-cronograma-saldos')
 // NOVEDAD:contratos-pagos-marcados — marcar cada pago del cronograma como pagado (permiso «contratos.pagos»)
 export const pagosMarcadosActivo = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'contratos-pagos-marcados')

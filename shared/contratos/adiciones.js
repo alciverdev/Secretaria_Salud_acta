@@ -223,7 +223,10 @@ function aplicarPagoUnico(filas, { rp1, rp2, ultimoPago, saldos = false }) {
  * Sin RP 2 en la adición, todo sale del RP 1 y nada se une. Cada pago trae `rp` (de qué RP sale). Soporta varias adiciones seguidas.
  * pagos = [{ item, fecha, desde, hasta, valor, descripcion, origen, reparto? }] → mismos pagos, unidos y renumerados. Nunca lanza.
  */
-export function unirPagosAdiciones(pagos, { rpActa = '', saldos = false } = {}) {
+export function unirPagosAdiciones(pagos, { rpActa = '', saldos = false, adiciones = null } = {}) {
+  // NOVEDAD:adiciones-rp2-numero-despues (adiciones, solo con saldos): [{ numeroAdicion, rp2: { numero } }]. Si el número del RP 2 se escribió DESPUÉS de guardar la adición, los pagos que se guardaron sin él (rp vacío
+  // en su reparto) se leen con el número ya escrito: se rellena al leer, nunca se migra ni se toca lo guardado (ni lo pagado). Sin partes vacías o sin número escrito, todo igual que antes.
+  const numerosRp2 = saldos && Array.isArray(adiciones) ? new Map(adiciones.filter((a) => a && Number.isInteger(Number(a.numeroAdicion))).map((a) => [Number(a.numeroAdicion), String(a.rp2?.numero ?? '')])) : null
   // NOVEDAD:contratos-cronograma-saldos (saldos): el pago unido dice `unido: true`, trae los `ids` guardados que lo forman y cada parte del reparto sabe si ya está pagada (`pagado`) y de qué tramo viene (`tramo`:
   // 0 = el RP del acta, 1 = el de la primera adición…, por orden de aparición; así los saldos acumulan cada parte por su ORIGEN y no por la fecha). `pagado` y `pagadoParcial` salen de TODAS las filas guardadas que forman
   // el pago y, si el pago está completo, su metadata (quién, cuándo, fecha real) es la de la fila que lo completó. Sin la opción, todo igual que antes.
@@ -232,6 +235,21 @@ export function unirPagosAdiciones(pagos, { rpActa = '', saldos = false } = {}) 
   const salida = []
   const filasDe = [] // saldos: las filas guardadas de cada pago de salida
   const tramos = [String(rpActa ?? '')]
+  // Un número que aparece en dos RP (datos viejos repetidos) no identifica un tramo: esas partes se asignan por la IDENTIDAD de su tramo (la adición de la que salen, que dice «Adición N:» en la descripción del pago). Con números distintos, todo igual que siempre.
+  const numerosDePagos = new Map()
+  // toda adición que aparece en los pagos cuenta (con o sin número): el orden sale de «Adición N:», nunca de la posición entre las que tienen número
+  if (saldos) for (const q of lista) { const mq = q.origen === 'calculado' ? /^Adición (\d{1,3}):/.exec(String(q.descripcion ?? '')) : null; if (!mq) continue; const n = Number(mq[1]); const rq = Array.isArray(q.reparto) ? q.reparto.find((r) => r.adicion && r.rp) : null; if (rq || !numerosDePagos.has(n)) numerosDePagos.set(n, rq ? String(rq.rp) : numerosDePagos.get(n) ?? '') }
+  const mapaRp = numerosRp2 ?? numerosDePagos
+  const cuentaRp = new Map()
+  if (saldos) for (const k of [String(rpActa ?? ''), ...mapaRp.values()]) if (k) cuentaRp.set(k, (cuentaRp.get(k) ?? 0) + 1)
+  const ordenAdic = [...mapaRp.keys()].sort((a, b) => a - b)
+  const tramoPart = (p, r) => {
+    const k = String(r.rp ?? '')
+    if (!k || (cuentaRp.get(k) ?? 0) < 2) return tramoDe(r.rp)
+    const m = /^Adición (\d{1,3}):/.exec(String(p.descripcion ?? ''))
+    const i = m ? ordenAdic.indexOf(Number(m[1])) : -1
+    return i < 0 ? undefined : r.adicion ? i + 1 : i
+  }
   const tramoDe = (rp) => {
     const k = String(rp ?? '')
     if (!k) return undefined
@@ -245,6 +263,7 @@ export function unirPagosAdiciones(pagos, { rpActa = '', saldos = false } = {}) 
   const rt = (r) => rpTexto(r, { sinNumero: saldos })
   for (const p of lista) {
     let reparto = Array.isArray(p.reparto) ? p.reparto.map((r) => ({ ...r })) : []
+    if (numerosRp2 && p.origen === 'calculado') reparto = rellenarRpDeAdicion(reparto, p.descripcion, numerosRp2, String(rpActa ?? '')) // NOVEDAD:adiciones-rp2-numero-despues
     if (!saldos && p.origen === 'calculado' && reparto.some((r) => r.adicion && !r.rp)) {
       // sin RP 2: todo sale del RP 1 (el del tramo anterior)
       const rp1 = String(reparto.find((r) => !r.adicion)?.rp || rpActual)
@@ -257,11 +276,11 @@ export function unirPagosAdiciones(pagos, { rpActa = '', saldos = false } = {}) 
     if (prev && seUnen(prev, { ...p, reparto }, saldos)) {
       // el mes compartido es un solo pago: el parcial de antes (con su fecha e informe) y el resto del mes
       const filas = filasDe.at(-1)
-      const nuevo = saldos ? { ...reparto[1], pagado: pagadoP, tramo: tramoDe(reparto[1].rp) } : reparto[1]
+      const nuevo = saldos ? { ...reparto[1], pagado: pagadoP, tramo: tramoPart(p, reparto[1]) } : reparto[1]
       const antes = prev.valor
       prev.hasta = p.hasta
       prev.valor += p.valor
-      prev.reparto = prev.reparto?.length ? [...prev.reparto, nuevo] : [saldos ? { ...reparto[0], valor: antes, pagado: pagadoDe(filas[0]), tramo: tramoDe(reparto[0].rp) } : { ...reparto[0], valor: antes }, nuevo]
+      prev.reparto = prev.reparto?.length ? [...prev.reparto, nuevo] : [saldos ? { ...reparto[0], valor: antes, pagado: pagadoDe(filas[0]), tramo: tramoPart(p, reparto[0]) } : { ...reparto[0], valor: antes }, nuevo]
       prev.rp = rt(prev.reparto)
       if (saldos) {
         filas.push(p)
@@ -274,7 +293,7 @@ export function unirPagosAdiciones(pagos, { rpActa = '', saldos = false } = {}) 
       continue
     }
     const sale = { ...p, item: Number(p.item) - unidos, rp: reparto.length ? rt(reparto) : `RP 1${rpActual ? ` (${rpActual})` : ''}` }
-    if (reparto.length) sale.reparto = saldos ? reparto.map((r) => ({ ...r, pagado: pagadoP, tramo: tramoDe(r.rp) })) : reparto
+    if (reparto.length) sale.reparto = saldos ? reparto.map((r) => ({ ...r, pagado: pagadoP, tramo: tramoPart(p, r) })) : reparto
     if (saldos) {
       Object.assign(sale, { ids: p.id === undefined ? [] : [p.id], pagado: pagadoP, unido: false, pagadoParcial: false })
       filasDe.push([p])
@@ -284,6 +303,15 @@ export function unirPagosAdiciones(pagos, { rpActa = '', saldos = false } = {}) 
     salida.push(sale)
   }
   return salida
+}
+/** NOVEDAD:adiciones-rp2-numero-despues — rellena las partes de un pago calculado que se guardaron sin número de RP: las de la adición N con el RP 2 de N y las del RP anterior con el de la adición anterior (o el del acta). La adición sale de «Adición N:» al inicio de la descripción. */
+function rellenarRpDeAdicion(reparto, descripcion, numeros, rpActa) {
+  const m = /^Adición (\d{1,3}):/.exec(String(descripcion ?? ''))
+  if (!m || !reparto.some((r) => !r.rp)) return reparto
+  const n = Number(m[1])
+  const anteriores = [...numeros.keys()].filter((k) => k < n)
+  const previo = anteriores.length ? numeros.get(Math.max(...anteriores)) : rpActa
+  return reparto.map((r) => (r.rp ? r : { ...r, rp: (r.adicion ? numeros.get(n) : previo) || '' }))
 }
 const pagadoDe = (fila) => Boolean(fila?.pagadoEn)
 /** NOVEDAD:contratos-cronograma-saldos — `pagado` y `pagadoParcial` del pago unido salen de TODAS sus filas guardadas; completo = la metadata es la de la fila que lo completó (la marcada más tarde); incompleto = sin metadata. */
@@ -530,7 +558,7 @@ const plazoTxt = (m, d) => [m ? `${m} mes${m === 1 ? '' : 'es'}` : '', d ? `${d}
  * Compara la adición con el contrato. contrato = { numeroDocumento, valorOriginal, valorAdiciones, plazoMeses, plazoDias, plazoAdicionalDias, mensualidad, cdpNumero, finActual, tieneActa,
  * numerosAdiciones: [n] } o null. opts = { yaCargada, hoy }. Devuelve advertencias { campo, nivel, mensaje }; los 'error' impiden guardar. NUNCA corrige nada: el documento manda.
  */
-export function verificarAdicion(ad, contrato, calc, { yaCargada = false, hoy = '', rp2Exigido = false } = {}) {
+export function verificarAdicion(ad, contrato, calc, { yaCargada = false, hoy = '', rp2Exigido = false, rp2NumeroDespues = false } = {}) {
   const adv = []
   const a = (campo, nivel, mensaje) => adv.push({ campo, nivel, mensaje })
   const c = ad ?? camposAdicionVacios()
@@ -556,7 +584,8 @@ export function verificarAdicion(ad, contrato, calc, { yaCargada = false, hoy = 
   else if (contrato.cdpNumero && String(contrato.cdpNumero) === String(c.cdp.numero)) a('cdp', 'info', 'El CDP de la adición es el mismo del contrato inicial.')
   if (rp2Exigido) {
     // NOVEDAD:contratos-cronograma-saldos: una adición exige su RP 2 con número y con valor (error: no se guarda sin ellos)
-    if (!c.rp2?.numero) a('rp2.numero', 'error', 'Escribe el número del RP 2: cada adición lleva su RP 2 con número y valor, y el anexo no lo trae.')
+    // NOVEDAD:adiciones-rp2-numero-despues: con ella el número del RP 2 puede quedar vacío (Revisar) y escribirse después; el valor sigue siendo obligatorio
+    if (!c.rp2?.numero) a('rp2.numero', rp2NumeroDespues ? 'revisar' : 'error', rp2NumeroDespues ? 'Falta el número del RP 2: puedes guardar sin él.' : 'Escribe el número del RP 2: cada adición lleva su RP 2 con número y valor, y el anexo no lo trae.')
     if (!Number.isSafeInteger(c.rp2?.valor) || c.rp2.valor < 1) a('rp2.valor', 'error', 'Escribe el valor del RP 2: cada adición lleva su RP 2 con número y valor.')
   } else if (!c.rp2?.numero) a('rp2.numero', 'revisar', 'Escribe el número del RP 2 (el de la adición): el anexo no lo trae.')
   if (Number.isSafeInteger(c.valorAdicion) && Number.isSafeInteger(c.rp2?.valor) && c.rp2.valor !== c.valorAdicion) a('rp2.valor', 'revisar', `El valor del RP 2 (${pesos(c.rp2.valor)}) no es el de la adición (${pesos(c.valorAdicion)}).`)

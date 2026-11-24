@@ -23,7 +23,7 @@ interface Dato { valor: string | number; origen: 'acta' | 'contrato' | 'adicion'
 // NOVEDAD:contratos-elegir-dato — con la novedad cada diferencia trae `eleccion` (null = automático: vale el del acta) y `puedeElegir` dice si esta persona puede elegir
 interface Diferencia { campo: string; etiqueta: string; contrato: string | number; acta: string | number; eleccion?: 'contrato' | 'acta' | null; elegible?: boolean }
 interface Vigente { origen: 'acta' | 'contrato'; campos: Record<string, Dato>; diferencias: Diferencia[]; puedeElegir?: boolean }
-interface Detalle { vigente?: Vigente; id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; activacion?: Activacion; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null; finOriginal?: string }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; pagoUnico?: boolean; saldosNovedad?: boolean; puedePagos?: boolean; saldos?: SaldosContrato; valorContrato?: ValorContratoFicha | null; garantias?: Garantia[]; adiciones?: AdicionFicha[]; activarCuenta?: ActivarCuentaInfo }
+interface Detalle { vigente?: Vigente; id: number; numeroContrato: string; componente: string | null; usuario: string | null; cuenta: string; cargadoPor: string | null; creado: string; ficha: Ficha; activacion?: Activacion; fechas?: { suscripcion: string | null; inicio: string | null; fin: string | null; finOriginal?: string }; supervisor?: { nombre: string; identificacion?: string; fechaDesignacion?: string } | null; cronograma?: Pago[]; pagoUnico?: boolean; saldosNovedad?: boolean; puedePagos?: boolean; saldos?: SaldosContrato; valorContrato?: ValorContratoFicha | null; garantias?: Garantia[]; adiciones?: AdicionFicha[]; activarCuenta?: ActivarCuentaInfo; puedeEscribirRp2?: boolean /* NOVEDAD:adiciones-rp2-numero-despues */ }
 // NOVEDAD:primer-ingreso-cedula — con la novedad, quien puede mandar el enlace de primer ingreso recibe esto; los demás no
 interface Activacion { puede: boolean; correo: string; enviado: string | null; vence: string | null; estado: string | null }
 const diaHora = (iso: string | null | undefined) => (iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleDateString('es-CO') : '—')
@@ -207,8 +207,44 @@ function ActivarCuenta({ id, cuenta, act, alCambiar }: { id: number; cuenta: str
   )
 }
 
+/** NOVEDAD:adiciones-rp2-numero-despues — escribir el número del RP 2 que faltaba al guardar la adición (solo se escribe una vez; el servidor revisa permiso, formato y que no se repita). */
+function EscribirRp2({ id, n, alCambiar }: { id: number; n: number; alCambiar: () => void }) {
+  const [numero, setNumero] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState('')
+  const enviar = async (e: FormEvent) => {
+    e.preventDefault()
+    if (ocupado) return
+    const limpio = numero.trim()
+    if (!/^\d{1,12}$/.test(limpio)) return setError('El número del RP 2 lleva solo números (hasta 12).')
+    setOcupado(true)
+    setError('')
+    try {
+      await api(`/contratos/${id}/adiciones/${n}/rp2`, { method: 'PUT', body: { numero: limpio } })
+      setNumero('')
+      alCambiar()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo guardar el número. Inténtalo de nuevo.')
+      if (err instanceof ApiError && err.status === 409) alCambiar() // ya lo tenía o se repite: se vuelve a leer la ficha
+    } finally {
+      setOcupado(false)
+    }
+  }
+  return (
+    <form onSubmit={(e) => void enviar(e)} className="mt-2 flex flex-wrap items-end gap-2" noValidate>
+      <label className="block space-y-1">
+        <span className="text-sm text-slate-700">Número del RP 2 de la adición {n}</span>
+        <input type="text" inputMode="numeric" autoComplete="off" maxLength={12} value={numero} onChange={(e) => setNumero(e.target.value.replace(/\D+/g, ''))} aria-invalid={error ? true : undefined} aria-describedby={error ? `rp2-error-${n}` : undefined} className="min-h-[44px] w-full max-w-[12rem] rounded-lg border border-slate-300 bg-white px-3" />
+      </label>
+      <button type="submit" disabled={ocupado || !numero.trim()} className="min-h-[44px] min-w-[44px] rounded-xl bg-sky-700 px-4 font-semibold text-white disabled:opacity-60">{ocupado ? 'Guardando…' : 'Escribir número'}</button>
+      <div aria-live="polite" className="w-full">{error ? <p id={`rp2-error-${n}`} role="alert" className="text-sm text-red-900">{error}</p> : null}</div>
+    </form>
+  )
+}
+
 /** NOVEDAD:contratos-adiciones — la sección «Adiciones»: número, plazo, valor (solo con montos), nuevo fin y RP 2. */
-function SeccionAdiciones({ lista, total }: { lista: AdicionFicha[]; total?: ValorContratoFicha | null }) {
+function SeccionAdiciones({ lista, total, id, puedeRp2, alCambiar }: { lista: AdicionFicha[]; total?: ValorContratoFicha | null; id: number; puedeRp2?: boolean; alCambiar: () => void }) {
+  const primeraSinNumero = lista.find((x) => !x.rp2?.numero)?.numeroAdicion
   const plazoDe = (m: number, d: number) => [m ? `${m} mes${m === 1 ? '' : 'es'}` : '', d ? `${d} día${d === 1 ? '' : 's'}` : ''].filter(Boolean).join(' y ') || '—'
   return (
     <section data-guia="ficha-adiciones" className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
@@ -222,6 +258,7 @@ function SeccionAdiciones({ lista, total }: { lista: AdicionFicha[]; total?: Val
             {a.valorContrato ? <p className="break-words text-slate-800">Valor del contrato: antes <strong>{pesos(a.valorContrato.antes)}</strong> → después <strong>{typeof a.valorContrato.despues === 'number' ? pesos(a.valorContrato.despues) : '—'}</strong></p> : null}
             <p className="text-slate-600">Plazo adicional {plazoDe(a.plazoMeses, a.plazoDias)} · el contrato pasó de terminar el {fecha(a.finAnterior)} a terminar el {fecha(a.finNuevo)}</p>
             <p className="text-slate-600">RP 2: {a.rp2?.numero || 'sin número'}{typeof a.rp2?.valor === 'number' ? ` · ${pesos(a.rp2.valor)} (aparte del valor del contrato)` : ''}{a.cdp?.numero ? ` · CDP ${a.cdp.numero}` : ''}{a.fechaSuscripcion ? ` · suscrita el ${fecha(a.fechaSuscripcion)}` : ''}</p>
+            {puedeRp2 && !a.rp2?.numero ? (a.numeroAdicion === primeraSinNumero ? <div data-guia="ficha-rp2-numero"><EscribirRp2 id={id} n={a.numeroAdicion} alCambiar={alCambiar} /></div> : <EscribirRp2 id={id} n={a.numeroAdicion} alCambiar={alCambiar} />) : null}
             {a.repartoCdp && a.repartoCdp.length > 1 ? <p className="break-words text-slate-600">El RP 2 se respalda con dos CDP (los pagos salen primero del existente): {a.repartoCdp.map((r) => `CDP ${r.numero}${typeof r.parte === 'number' ? ` ${pesos(r.parte)}` : ''}${r.nuevo ? ' (nuevo)' : ''}`).join(' + ')}</p> : null}
           </li>
         ))}
@@ -366,7 +403,7 @@ export default function FichaContrato({ id }: { id: number }) {
             {d.fechas ? <div><dt className="text-slate-500">Supervisor actual</dt><dd className="break-words">{d.supervisor?.nombre ?? 'Sin supervisor registrado'}</dd></div> : null}
           </dl>
           {d.activarCuenta?.puede ? <ActivarCuentaInactiva id={d.id} info={d.activarCuenta} alCambiar={() => void cargar()} /> : null}
-          {d.adiciones?.length ? <SeccionAdiciones lista={d.adiciones} total={d.valorContrato} /> : null}
+          {d.adiciones?.length ? <SeccionAdiciones lista={d.adiciones} total={d.valorContrato} id={d.id} puedeRp2={d.puedeEscribirRp2} alCambiar={() => void cargar()} /> : null}
           {d.activacion ? <ActivarCuenta id={d.id} cuenta={d.cuenta} act={d.activacion} alCambiar={() => void cargar()} /> : null}
           {vig?.diferencias.length ? <AvisoDiferencias lista={vig.diferencias} id={d.id} elegir={vig.puedeElegir !== undefined} puede={Boolean(vig.puedeElegir)} alCambiar={() => void cargar()} /> : null}
           {vig ? <SeccionCdp v={vig} /> : null}

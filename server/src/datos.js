@@ -1475,10 +1475,10 @@ export async function pagosDeContrato(contratoId) {
  * Idempotente: lo que ya está en ese estado no se toca. En Postgres el contrato se bloquea (FOR UPDATE) y todo queda o no queda; el archivo es síncrono.
  * → { estado: 'cambiado' | 'sin-cambio' | 'sin-pago' | 'sin-contrato' | 'cambio' | 'tope', cambiados: n, motivo? }
  */
-export async function marcarPagosDeContrato({ contratoId, item, ref, pagado, fechaPago = '', userId, rpActa = '', revisar }) {
+export async function marcarPagosDeContrato({ contratoId, item, ref, pagado, fechaPago = '', userId, rpActa = '', revisar, rellenar = false }) {
   const decidir = (filasPagos, filasAdics) => {
     const pagos = filasPagos.map(pagoContrato)
-    const lista = unirPagosAdiciones(pagos, { rpActa, saldos: true })
+    const lista = unirPagosAdiciones(pagos, { rpActa, saldos: true, ...(rellenar ? { adiciones: filasAdics.map(adicionContrato) } : {}) }) // NOVEDAD:adiciones-rp2-numero-despues: el número escrito después se lee en los pagos
     const pago = lista.find((x) => x.item === item)
     if (!pago || !pago.ids?.length) return { estado: 'sin-pago', cambiados: 0 }
     if (referenciaDePago(pago) !== ref) return { estado: 'cambio', cambiados: 0 }
@@ -1663,9 +1663,13 @@ function planAdicion({ finActual, finOriginal, previas, rpActa, a, mensualidad, 
   const calc = calcularAdicion({ finOriginal: finActual, meses: a.plazoMeses, dias: a.plazoDias, valorAdicion: a.valorAdicion, mensualidad, rp1, rp2: a.rp2?.numero ?? '', numeroAdicion: n, diaFin })
   if (!calc.ok || calc.suma !== a.valorAdicion) return { estado: 'conflicto', motivo: 'Los pagos nuevos no suman el valor de la adición: corrige el plazo o el valor.' }
   // NOVEDAD:contratos-cronograma-saldos — reglas que se revisan AQUÍ, con el contrato bloqueado: la adición exige su RP 2 con número y valor, y un pago no puede tener dos adiciones
-  if (reglas?.rp2Exigido && (!a.rp2?.numero || !(Number(a.rp2?.valor) > 0))) return { estado: 'conflicto', motivo: 'Escribe el número y el valor del RP 2: cada adición lleva su RP 2 con número y valor.' }
+  if (reglas?.rp2Exigido && ((!a.rp2?.numero && !reglas.rp2NumeroDespues) || !(Number(a.rp2?.valor) > 0))) // NOVEDAD:adiciones-rp2-numero-despues: sin número se guarda si la novedad está aprobada; el valor sigue siendo obligatorio
+    return { estado: 'conflicto', motivo: 'Escribe el número y el valor del RP 2: cada adición lleva su RP 2 con número y valor.' }
+  // NOVEDAD:adiciones-rp2-numero-despues: con ella, el número del RP 2 no puede ser el del RP del acta ni el de otra adición del contrato (la carga normal también lo revisa, con el contrato bloqueado)
+  if (reglas?.rp2NumeroDespues && a.rp2?.numero && (String(rpActa ?? '') === a.rp2.numero || previas.some((x) => String(x.rp2?.numero ?? '') === a.rp2.numero)))
+    return { estado: 'conflicto', motivo: 'Ese número de RP 2 ya es el de otro RP de este contrato (el del acta o el de otra adición). Revísalo.' }
   if (reglas?.unaPorPago) {
-    const ultimo = unirPagosAdiciones(pagos, { rpActa, saldos: true }).at(-1) ?? null
+    const ultimo = unirPagosAdiciones(pagos, { rpActa, saldos: true, ...(reglas.rp2NumeroDespues ? { adiciones: previas.map(adicionContrato) } : {}) }).at(-1) ?? null
     const unido = calcularAdicionUnida({ finOriginal: finActual, meses: a.plazoMeses, dias: a.plazoDias, valorAdicion: a.valorAdicion, mensualidad, rp1, rp2: a.rp2?.numero ?? '', numeroAdicion: n, diaFin }, ultimo)
     const mezcla = pagoMezclaDosAdiciones(ultimo, unido.filas)
     if (mezcla) return { estado: 'conflicto', motivo: MENSAJE_DOS_ADICIONES(mezcla.item) }
@@ -1779,6 +1783,58 @@ export async function guardarAdicionDeContrato({ contratoId, adicion: a, mensual
   if (que === 'reactivar') Object.assign(u, { activo: true, desactivada_por_vencimiento: null })
   escribir(d)
   return { estado: 'creado', adicion: adicionContrato(fila), contrato: contrato(c), calculo: plan.calc, reactivada: que === 'reactivar', preguntarActivar: que === 'preguntar' }
+}
+
+/**
+ * NOVEDAD:adiciones-rp2-numero-despues — escribe el número del RP 2 de una adición que se guardó sin él. SOLO se escribe una vez (si ya tiene, no se cambia nada) y no puede repetir el RP del acta ni el de otra
+ * adición del mismo contrato. Todo se revisa con el contrato bloqueado (FOR UPDATE en Postgres). Escribe únicamente el número (en la columna y en la copia de los datos de la adición): los pagos NO se tocan, porque
+ * se leen con el número ya puesto (unirPagosAdiciones con `adiciones`), así lo ya pagado queda intacto.
+ * → { estado: 'escrito' | 'sin-contrato' | 'sin-adicion' | 'ya-tiene' | 'repetido' }
+ */
+export async function escribirRp2DeAdicion({ contratoId, numeroAdicion, numero, rpActa = '' }) {
+  const decidir = (filas) => {
+    const fila = filas.find((x) => Number(x.numero_adicion) === numeroAdicion)
+    if (!fila) return { estado: 'sin-adicion' }
+    if (String(fila.rp2?.numero ?? '') !== '') return { estado: 'ya-tiene' }
+    if (numero === String(rpActa ?? '') || filas.some((x) => x !== fila && String(x.rp2?.numero ?? '') === numero)) return { estado: 'repetido' }
+    return { estado: 'escrito', fila }
+  }
+  const nuevos = (fila) => ({ rp2: { ...(fila.rp2 && typeof fila.rp2 === 'object' ? fila.rp2 : {}), numero }, datos: { ...(fila.datos && typeof fila.datos === 'object' ? fila.datos : {}), rp2: { ...(fila.datos?.rp2 && typeof fila.datos.rp2 === 'object' ? fila.datos.rp2 : {}), numero } } })
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const c = (await cli.query(`SELECT id FROM app_contratos WHERE id = $1 AND ${V()} FOR UPDATE`, [contratoId])).rows[0]
+      if (!c) {
+        await cli.query('ROLLBACK')
+        return { estado: 'sin-contrato' }
+      }
+      const filas = (await cli.query('SELECT * FROM app_contrato_adiciones WHERE contrato_id = $1 ORDER BY numero_adicion', [contratoId])).rows
+      const d = decidir(filas)
+      if (d.estado !== 'escrito') {
+        await cli.query('ROLLBACK')
+        return { estado: d.estado }
+      }
+      const n = nuevos(d.fila)
+      await cli.query('UPDATE app_contrato_adiciones SET rp2 = $2, datos = $3 WHERE id = $1', [d.fila.id, JSON.stringify(n.rp2), JSON.stringify(n.datos)])
+      await cli.query('COMMIT')
+      return { estado: 'escrito' }
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const dd = leer()
+  const c = (dd.contratos ?? []).find((x) => x.id === contratoId && vivo(x))
+  if (!c) return { estado: 'sin-contrato' }
+  const d = decidir((dd.contrato_adiciones ?? []).filter((x) => x.contrato_id === contratoId))
+  if (d.estado !== 'escrito') return { estado: d.estado }
+  Object.assign(d.fila, nuevos(d.fila))
+  escribir(dd)
+  return { estado: 'escrito' }
 }
 
 /**

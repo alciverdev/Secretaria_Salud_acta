@@ -8,9 +8,12 @@ import { actaPorId, borrarEvidencia, crearEvidencia, imagenEvidencia, listarActa
 import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
 import { imagenSana } from '../imagenes.js'
 import { datosValidados, vistaSegura } from '../datosActa.js'
-import { HttpError, rateLimit } from '../security.js'
+import { HttpError, hasDevKey, rateLimit } from '../security.js'
 import { alcance, veActa, veActasDeTodos } from '../acceso.js'
 import { rondaActiva } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
+import { conceptoDeActa } from '../conceptoActa.js' // NOVEDAD:filtro-por-concepto
+import { novedadAprobada } from '../../../shared/control.js'
+import { readContent } from '../store.js'
 
 // Evidencias de las visitas (novedad «evidencias»): fotos de cada acta con la marca de agua de la georreferencia (la pone la app al
 // tomarlas o cargarlas), guardadas cifradas. El módulo «Evidencias» las muestra por componente, subcomponente, persona, municipio y
@@ -92,11 +95,13 @@ router.get('/', requireModulo('evidencias'), requireUso('evidencias.usar'), h(as
   const fotos = new Map()
   for (const e of await listarEvidencias(actas.map((a) => a.id))) fotos.set(e.actaId, [...(fotos.get(e.actaId) ?? []), e])
   const tol = await datosValidados() // NOVEDAD:actas-datos-validados
+  const conConcepto = hasDevKey(req) || novedadAprobada(await readContent(), 'filtro-por-concepto') // NOVEDAD:filtro-por-concepto
   const visitas = new Map()
   for (const id of new Set(actas.map((a) => a.visitaId).filter(Boolean))) visitas.set(id, await visitaPorId(id))
   res.json({
     actas: actas.map((a) => {
       const def = formulario(a.tipo)
+      const concepto = conConcepto ? conceptoDeActa(def, a.datos, true) : undefined // NOVEDAD:filtro-por-concepto: se calcula con las respuestas guardadas, antes de la vista segura
       if (tol) a = { ...a, datos: vistaSegura(def, a.datos) } // NOVEDAD:actas-datos-validados
       const autor = usuarios.get(a.userId)
       const comp = componentes.get(a.componenteId)
@@ -114,6 +119,7 @@ router.get('/', requireModulo('evidencias'), requireUso('evidencias.usar'), h(as
         establecimiento: nombreDe(def, a.datos) || 'Sin nombre',
         documentos: documentosDe(a.datos),
         evidencias: fotos.get(a.id) ?? [],
+        ...(conConcepto ? { concepto } : {}),
       }
     }),
   })

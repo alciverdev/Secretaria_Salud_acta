@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NOVEDADES, esBase, novedadAprobada, type Content, type Novedad } from '../../shared/control.js'
-import { GUIA, ejemploDePaso, guiaCompleta, novedadesParaAviso, pasosDeAviso, pasosDeModulo, primeroVisible, type CtxGuia, type EjemploGuia as EjemploGuiaTipo, type ModuloGuia, type PasoVisto } from '../../shared/guia.js'
+import { ejemploDePaso, guiaCompleta, modulosDeGuia, novedadesParaAviso, pasosDeAviso, pasosDeModulo, primeroVisible, type CtxGuia, type EjemploGuia as EjemploGuiaTipo, type ModuloGuia, type PasoVisto } from '../../shared/guia.js'
 import { planificar, planificarBaja, planificarNatural, MARGEN_GUIA } from '../../shared/guia-posicion.js'
 import { rutaPermitida } from './acceso-rutas.ts'
 import { useControl } from './control.tsx'
@@ -151,7 +151,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     () => ({ aprobada: (id) => novedadAprobada(content, id), permitido: (p) => puede(usuario, p), ruta: (r) => rutaPermitida(content, usuario, r) }),
     [content, usuario],
   )
-  const modulos = useMemo(() => (porModulo ? GUIA.filter((m) => pasosDeModulo(m, ctx).length > 0) : []), [porModulo, ctx])
+  const modulos = useMemo(() => (porModulo ? modulosDeGuia(ctx).filter((m) => pasosDeModulo(m, ctx).length > 0) : []), [porModulo, ctx])
   const [invitadaYa, setInvitadaYa] = useState(false)
   const yaInvitada = useMemo(() => {
     if (!usuario) return true
@@ -495,10 +495,10 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     armarTope()
     if (llevaAlActa && paso.llevaA && !llevaFicha && paso.objetivoActa) {
       // solo lectura de la lista de actas que la persona ya ve: la más reciente en el estado que pide el paso
-      api<{ actas: { id: number; estado: string; actualizado: string }[] }>('/actas', ac ? { signal: ac.signal } : undefined)
+      api<{ actas: { id: number; estado: string; actualizado: string; propia?: boolean }[] }>('/actas', ac ? { signal: ac.signal } : undefined)
         .then((d) => {
           if (!vivo) return
-          const a = d.actas.filter((x) => x.estado === paso.llevaA).sort((x, y) => String(y.actualizado).localeCompare(String(x.actualizado)))[0]
+          const a = d.actas.filter((x) => x.estado === paso.llevaA && (!paso.soloPropia || x.propia)).sort((x, y) => String(y.actualizado).localeCompare(String(x.actualizado)))[0]
           if (!a) {
             setActaReal(false)
             rendir()
@@ -526,9 +526,26 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
         buscar()
       }
       api<{ contratos: { id: number; cuenta: string }[] }>('/contratos', ac ? { signal: ac.signal } : undefined)
-        .then((d) => {
+        .then(async (d) => {
           if (!vivo) return
-          const c = d.contratos.find((x) => paso.llevaA !== 'contrato-activable' || x.cuenta === 'completa' || x.cuenta === 'invitada')
+          let c = d.contratos.find((x) => paso.llevaA !== 'contrato-activable' || x.cuenta === 'completa' || x.cuenta === 'invitada')
+          // NOVEDAD:guia-ordenada — «fichaCon»: solo se abre una ficha que de verdad trae el control (con una adición sin número del RP 2 y permiso para escribirlo); si no hay, el paso muestra su ejemplo
+          if (paso.fichaCon === 'rp2-sin-numero') {
+            c = undefined
+            for (const x of d.contratos.slice(0, 12)) {
+              if (!vivo) return
+              try {
+                const f = await api<{ adiciones?: { rp2?: { numero?: string } }[]; puedeEscribirRp2?: boolean }>(`/contratos/${x.id}`, ac ? { signal: ac.signal } : undefined)
+                if (f.puedeEscribirRp2 && f.adiciones?.some((a) => !a.rp2?.numero)) {
+                  c = x
+                  break
+                }
+              } catch {
+                /* se sigue con el siguiente */
+              }
+            }
+          }
+          if (!vivo) return
           if (c) {
             objReal = paso.objetivoActa
             rutaActa = `/contratos/${c.id}`

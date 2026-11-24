@@ -6,8 +6,8 @@ import { hashClave, requireAuth, requireIdentidad } from '../auth.js'
 import { DIAS_ENLACE, correoListo, fechaLarga, hoyColombia, nuevoToken, sha } from '../activacion.js' // NOVEDAD:primer-ingreso-cedula
 import { enviarCorreo } from '../correo.js'
 import { sumarIntento } from '../intentos.js'
-import { actaDeContrato, activarCuentaDeContrato, adicionesDeContrato, guardarAdicionDeContrato, marcarPagosDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearActivacion, crearContratoConCuenta, fijarEleccion, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, ultimaActivacionDeUsuario, usuarioPorId, usuarioPorNombre, vigenciaDeCuenta } from '../datos.js'
-import { adicionesFechasActivo, adicionesPagoUnicoActivo, cronogramaSaldosActivo, pagosMarcadosActivo, adicionesRp2ValorActivo, alcanceContratos, contratosActasActivo, contratosAdicionesActivo, elegirDatoActivo, fichaUnicaActiva, primerIngresoActivo } from '../gestion.js'
+import { actaDeContrato, activarCuentaDeContrato, adicionesDeContrato, guardarAdicionDeContrato, escribirRp2DeAdicion, marcarPagosDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearActivacion, crearContratoConCuenta, fijarEleccion, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, ultimaActivacionDeUsuario, usuarioPorId, usuarioPorNombre, vigenciaDeCuenta } from '../datos.js'
+import { adicionesFechasActivo, adicionesPagoUnicoActivo, adicionesRp2NumeroDespuesActivo, cronogramaSaldosActivo, pagosMarcadosActivo, adicionesRp2ValorActivo, alcanceContratos, contratosActasActivo, contratosAdicionesActivo, elegirDatoActivo, fichaUnicaActiva, primerIngresoActivo } from '../gestion.js'
 import { requireNovedad } from '../guardNovedad.js'
 import { rondaActiva } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 import { hoyVentana } from '../relojVentana.js'
@@ -34,6 +34,8 @@ router.use((req, res, next) => (/^\/\d+\/eleccion\/?$/.test(req.path) ? requireN
 // NOVEDAD:contratos-pagos-marcados — marcar un pago como pagado (/:id/pagos) responde 403 NOVELTY_PENDING sin su novedad, antes de pedir sesión y sin tocar nada. Es un patrón de texto de Express (el mismo emparejamiento
 // que la ruta: sin distinguir mayúsculas y con barra final), no una expresión regular sobre req.path, que sí distingue mayúsculas y dejaba pasar /1/PAGOS.
 router.use('/:id/pagos', requireNovedad('contratos-pagos-marcados'))
+// NOVEDAD:adiciones-rp2-numero-despues — escribir el número del RP 2 después (/:id/adiciones/:n/rp2) responde 403 NOVELTY_PENDING sin su novedad, antes de pedir sesión y sin tocar nada (mismo patrón de texto de Express)
+router.use('/:id/adiciones/:n/rp2', requireNovedad('adiciones-rp2-numero-despues'))
 // NOVEDAD:seguridad-ronda-1 — las compuertas de arriba usan expresiones regulares sobre req.path, que SÍ distinguen mayúsculas, mientras Express empareja las rutas sin distinguirlas
 // (PUT /api/contratos/1/ELECCION llegaba al manejador sin pasar por la compuerta de su novedad). Con la novedad aprobada, las mismas cuatro rutas se guardan además con patrones de
 // texto de Express (mismo emparejamiento que las rutas: sin distinguir mayúsculas y con barra final), cada uno con su novedad y ANTES de la sesión. Sin ella, todo sigue como hoy.
@@ -373,8 +375,9 @@ async function cronogramaLeido(req, contratoId, rpActa, guardados) {
   const saldosOn = pagoUnico && (await cronogramaSaldosActivo(req))
   const pagosOn = saldosOn && (await pagosMarcadosActivo(req))
   const crudos = guardados ?? (await pagosDeContrato(contratoId))
+  const adics = saldosOn && (await adicionesRp2NumeroDespuesActivo(req)) ? await adicionesDeContrato(contratoId) : null // NOVEDAD:adiciones-rp2-numero-despues: solo con ella aprobada, los pagos guardados sin número de RP 2 se leen con el que se escribió después
   const pagos = pagosOn ? crudos : crudos.map(sinMarca)
-  return { adicionesOn, pagoUnico, saldosOn, pagosOn, lista: pagoUnico ? unirPagosAdiciones(pagos, { rpActa, ...(saldosOn ? { saldos: true } : {}) }) : crudos }
+  return { adicionesOn, pagoUnico, saldosOn, pagosOn, lista: pagoUnico ? unirPagosAdiciones(pagos, { rpActa, ...(saldosOn ? { saldos: true, adiciones: adics } : {}) }) : crudos }
 }
 /** Los saldos por RP y por CDP de un contrato, «según los RP cargados» en él (nunca la disponibilidad verificada de la entidad). El CDP inicial sale del MISMO CDP del acta (número y valor); ver saldosDeContrato. */
 const saldosDe = (c, datosActa, lista, adics) => saldosDeContrato({ ficha: c.ficha, datosActa, lista, adiciones: adics })
@@ -388,6 +391,7 @@ router.post('/adiciones/analizar', rateLimit({ name: 'adicion-analizar', max: 30
   // NOVEDAD:contratos-adiciones-rp2-valor: con ella, el valor del RP 2 que el anexo no trae se llena con el de la adición (editable)
   const [fechasOn, rp2On, pagoUnicoOn] = [await adicionesFechasActivo(req), await adicionesRp2ValorActivo(req), await adicionesPagoUnicoActivo(req)]
   const saldosOn = pagoUnicoOn && (await cronogramaSaldosActivo(req)) // NOVEDAD:contratos-cronograma-saldos
+  const numDespuesOn = saldosOn && (await adicionesRp2NumeroDespuesActivo(req)) // NOVEDAD:adiciones-rp2-numero-despues
   const r = analizarAdicion(texto, fechasOn || rp2On ? { ...(fechasOn ? { fechasNumericas: true } : {}), ...(rp2On ? { rp2Valor: true } : {}) } : undefined)
   const out = { ...r, advertencias: [...r.advertencias], contrato: null, calculo: null, yaCargada: false, ...(rp2On ? { rp2ValorNovedad: true } : {}) } // rp2ValorAuto (solo si se llenó solo) lo trae el lector; rp2ValorNovedad dice que la novedad está aprobada
   if (!r.ok) return res.json(out)
@@ -417,7 +421,7 @@ router.post('/adiciones/analizar', rateLimit({ name: 'adicion-analizar', max: 30
   const ultimoPago = crono ? crono.lista.at(-1) ?? null : null
   const calc = ctx && !out.yaCargada ? calcularDe(ctx, c, pagoUnicoOn ? { pagoUnico: true, ultimoPago, ...(saldosOn ? { saldos: true } : {}) } : {}) : null
   if (calc?.ok) out.calculo = { finAnterior: ctx.info.finActual, finNuevo: calc.finNuevo, totalDias: calc.totalDias, filas: calc.filas, suma: calc.suma, diferencia: calc.diferencia, formula: calc.formula, rp1: ctx.rp1, mensualidad: ctx.info.mensualidad, ...(saldosOn ? { saldos: true } : {}), ...(pagoUnicoOn ? { pagoUnico: true, ultimoPago: ultimoPago ? { item: ultimoPago.item, desde: ultimoPago.desde, hasta: ultimoPago.hasta, fecha: ultimoPago.fecha, descripcion: ultimoPago.descripcion, valor: ultimoPago.valor, ...(saldosOn ? { partes: ultimoPago.reparto?.length ?? 0 } : {}) } : null } : {}) }
-  let v = verificarAdicion(c, ctx ? ctx.info : null, calc, { yaCargada: out.yaCargada, hoy: hoyColombia(), ...(saldosOn ? { rp2Exigido: true } : {}) }) // NOVEDAD:contratos-cronograma-saldos: la adición exige su RP 2 con número y valor
+  let v = verificarAdicion(c, ctx ? ctx.info : null, calc, { yaCargada: out.yaCargada, hoy: hoyColombia(), ...(saldosOn ? { rp2Exigido: true, ...(numDespuesOn ? { rp2NumeroDespues: true } : {}) } : {}) }) // NOVEDAD:contratos-cronograma-saldos: la adición exige su RP 2 con número y valor
   // NOVEDAD:contratos-cronograma-saldos: (1) un pago no puede tener dos adiciones (error, sin cifras: lo ve quien carga adiciones); (2) los saldos «según los RP cargados», el valor del contrato antes y después y con qué CDP se
   // respalda el RP nuevo, solo para quien ve montos de ese contrato. El CDP y el RP nuevo se exigen al guardar; aquí la pantalla pregunta y avisa.
   if (saldosOn && cont && ctx?.acta && !out.yaCargada) {
@@ -432,6 +436,7 @@ router.post('/adiciones/analizar', rateLimit({ name: 'adicion-analizar', max: 30
     }
     out.saldosNovedad = true
   } else if (saldosOn) out.saldosNovedad = true
+  if (numDespuesOn) out.rp2NumeroDespues = true // NOVEDAD:adiciones-rp2-numero-despues
   if (fuera) v = [{ campo: 'numeroContrato', nivel: 'error', mensaje: OTRO_COMPONENTE_ADICION }, ...v.filter((x) => !(x.campo === 'numeroContrato' && x.nivel === 'error'))]
   out.advertencias.push(...v)
   res.json(out)
@@ -439,8 +444,8 @@ router.post('/adiciones/analizar', rateLimit({ name: 'adicion-analizar', max: 30
 
 const MOTIVO_ADICION = 'No se pudo guardar esta adición. Inténtalo de nuevo.'
 /** NOVEDAD:contratos-cronograma-saldos — con los datos leídos dentro del bloqueo: con qué CDP se respalda el RP nuevo. → { error } o { datos: { repartoCdp } }. */
-function revisarCdp({ ad, cb, pagos, adiciones, ctx }) {
-  const lista = unirPagosAdiciones(pagos, { rpActa: ctx.rpActa, saldos: true })
+function revisarCdp({ ad, cb, pagos, adiciones, ctx, rellenar = false }) {
+  const lista = unirPagosAdiciones(pagos, { rpActa: ctx.rpActa, saldos: true, ...(rellenar ? { adiciones } : {}) })
   const s = saldosDeContrato({ ficha: cb.ficha, datosActa: ctx.datosActa, lista, adiciones })
   const r = resolverCdpAdicion({ cdps: s.cdps, cdpVigente: s.cdpVigente, cdp: ad.cdp, valorRp: ad.rp2?.valor ?? ad.valorAdicion, modo: ad.cdpModo ?? '', existente: ad.cdpExistente })
   if (!r.ok) return { error: r.errores[0]?.mensaje ?? 'Revisa el CDP de la adición.' }
@@ -468,12 +473,13 @@ async function guardarAdicion(req, fila, indice) {
     const leido = await cronogramaLeido(req, cont.id, ctx.rpActa)
     const antes = leido.saldosOn ? leido.lista.at(-1) ?? null : null
     const mezcla = Boolean(antes?.pagado) && Boolean(calcularDe(ctx, ad, { pagoUnico: true, saldos: true, ultimoPago: antes })?.filas?.[0]?.pago)
-    const problemas = verificarAdicion(ad, ctx.info, calc, { hoy: hoyColombia(), ...(leido.saldosOn ? { rp2Exigido: true } : {}) }).filter((x) => x.nivel === 'error') // NOVEDAD:contratos-cronograma-saldos: RP 2 con número y valor
+    const numDespues = leido.saldosOn && (await adicionesRp2NumeroDespuesActivo(req)) // NOVEDAD:adiciones-rp2-numero-despues
+    const problemas = verificarAdicion(ad, ctx.info, calc, { hoy: hoyColombia(), ...(leido.saldosOn ? { rp2Exigido: true, ...(numDespues ? { rp2NumeroDespues: true } : {}) } : {}) }).filter((x) => x.nivel === 'error') // NOVEDAD:contratos-cronograma-saldos: RP 2 con número y valor
     if (problemas.length) return error(problemas[0].mensaje, problemas.map(({ campo, mensaje }) => ({ campo, mensaje })))
     const hoy = hoyColombia()
     // NOVEDAD:contratos-cronograma-saldos — las reglas se revisan con el contrato BLOQUEADO (dentro de la transacción): RP 2 con número y valor, un pago no puede tener dos adiciones y el RP nuevo se respalda con un CDP
     // que alcanza (si no cabe en el disponible del existente: CDP nuevo que lo cubra todo, o el gasto dividido; el reparto por CDP se guarda con la adición, existente primero y nuevo después). Sin la novedad, nada de esto.
-    const reglas = leido.saldosOn ? { rp2Exigido: true, unaPorPago: true, revisar: ({ contrato: cb, pagos, adiciones }) => revisarCdp({ ad, cb, pagos, adiciones, ctx }) } : null
+    const reglas = leido.saldosOn ? { rp2Exigido: true, rp2NumeroDespues: numDespues, unaPorPago: true, revisar: ({ contrato: cb, pagos, adiciones }) => revisarCdp({ ad, cb, pagos, adiciones, ctx, rellenar: numDespues }) } : null
     const r = await guardarAdicionDeContrato({ contratoId: cont.id, adicion: ad, mensualidad: ctx.info.mensualidad, rpActa: ctx.rpActa, cargadoPor: req.user.id, hoy, ronda: await rondaActiva(req), reglas })
     if (r.estado === 'ya-existia') return { ...base, estado: 'ya-existia', ...quien, mensaje: 'Esa adición ya estaba cargada; no se cambió nada.' }
     if (r.estado === 'conflicto' || r.estado === 'sin-acta') return error(r.motivo)
@@ -701,7 +707,7 @@ router.put('/:id/pagos', rateLimit({ name: 'contrato-pagos', max: 240, windowSec
     }
     return null
   }
-  const r = await marcarPagosDeContrato({ contratoId: c.id, item, ref, pagado, fechaPago: pagado ? fecha : '', userId: req.user.id, rpActa, revisar })
+  const r = await marcarPagosDeContrato({ contratoId: c.id, item, ref, pagado, fechaPago: pagado ? fecha : '', userId: req.user.id, rpActa, revisar, rellenar: await adicionesRp2NumeroDespuesActivo(req) })
   if (r.estado === 'sin-contrato') throw new HttpError(404, NO_ENCONTRADO)
   if (r.estado === 'sin-pago') throw new HttpError(404, 'Ese pago no existe.')
   if (r.estado === 'cambio') throw new HttpError(409, 'Este pago cambió mientras lo mirabas (por ejemplo, se cargó una adición): abre la ficha otra vez y revísalo antes de marcarlo.', { code: 'PAGO_CAMBIO' })
@@ -710,6 +716,30 @@ router.put('/:id/pagos', rateLimit({ name: 'contrato-pagos', max: 240, windowSec
     await agregarHistorial({ userId: req.user.id, nombre: req.user.nombre, rol: req.user.rol, componenteId: req.user.componenteId ?? null, objetivo: null, objetivoComponenteId: c.componenteId, modulo: 'Contratos', accion: pagado ? `Marcó como pagado el pago ${item} del contrato ${c.numero}` : `Quitó la marca de pagado del pago ${item} del contrato ${c.numero}`, detalle: {}, metodo: 'PUT', ruta: '/contratos/pagos', ip: clientIp(req).slice(0, 60) }).catch((err) => console.error('historial', err?.message))
   }
   res.json({ ok: true, estado: r.estado, pagado })
+}))
+
+// NOVEDAD:adiciones-rp2-numero-despues — escribir DESPUÉS el número del RP 2 de una adición que se guardó sin él. Mismo permiso y misma frontera de componente que cargar adiciones («contratos.adiciones» o el administrador general).
+// Cuerpo { numero }: solo dígitos (1 a 12). Se escribe UNA vez (si ya tiene número, 409 y no se cambia nada) y no puede repetir el RP del acta ni el de otra adición del contrato; se revisa con el contrato bloqueado. Solo se guarda el número:
+// los pagos se leen con él (lo ya pagado no se toca). En el Historial solo queda «Escribió el número del RP 2 de la adición N del contrato N» (nunca el número ni montos, cédulas o nombres).
+router.put('/:id/adiciones/:n/rp2', rateLimit({ name: 'contrato-rp2-numero', max: 120, windowSec: 900 }), h(async (req, res) => {
+  const alc = alcanceContratos(req.user, 'contratos.adiciones') // primero el permiso: sin él no se revela si el contrato existe
+  if (!alc) throw new HttpError(403, 'No tienes permiso para esto.', { code: 'NO_PERM' })
+  const id = /^\d{1,10}$/.test(req.params.id) ? Number(req.params.id) : 0
+  const c = id > 0 && id <= 2147483647 ? await contratoPorId(id) : null // entero positivo dentro del rango de PostgreSQL (int4)
+  if (!c || !puedeEn(alc, c.componenteId)) throw new HttpError(404, NO_ENCONTRADO)
+  const n = /^\d{1,3}$/.test(req.params.n) ? Number(req.params.n) : 0
+  if (n < 1) throw new HttpError(404, 'Esa adición no existe.')
+  const numero = req.body?.numero
+  if (typeof numero !== 'string' || !/^\d{1,12}$/.test(numero.trim())) throw new HttpError(400, 'El número del RP 2 lleva solo números (hasta 12).')
+  const acta = await actaDeContrato(c.id)
+  const rpActa = acta ? String(reconstruirActa(acta.datos, { ...c.ficha, numeroContrato: c.numero }).rp?.numero ?? '') : ''
+  const r = await escribirRp2DeAdicion({ contratoId: c.id, numeroAdicion: n, numero: numero.trim(), rpActa })
+  if (r.estado === 'sin-contrato') throw new HttpError(404, NO_ENCONTRADO)
+  if (r.estado === 'sin-adicion') throw new HttpError(404, 'Esa adición no existe.')
+  if (r.estado === 'ya-tiene') throw new HttpError(409, 'Esa adición ya tiene el número del RP 2: no se cambia desde aquí.', { code: 'RP2_YA_TIENE' })
+  if (r.estado === 'repetido') throw new HttpError(409, 'Ese número ya es el de otro RP de este contrato. Revísalo.', { code: 'RP2_REPETIDO' })
+  await agregarHistorial({ userId: req.user.id, nombre: req.user.nombre, rol: req.user.rol, componenteId: req.user.componenteId ?? null, objetivo: null, objetivoComponenteId: c.componenteId, modulo: 'Contratos', accion: `Escribió el número del RP 2 de la adición ${n} del contrato ${c.numero}`, detalle: {}, metodo: 'PUT', ruta: '/contratos/adiciones/rp2', ip: clientIp(req).slice(0, 60) }).catch((err) => console.error('historial', err?.message))
+  res.json({ ok: true, estado: r.estado })
 }))
 
 router.get('/:id', rateLimit({ name: 'contrato-ficha', max: 300, windowSec: 900 }), h(async (req, res) => {
@@ -768,6 +798,8 @@ router.get('/:id', rateLimit({ name: 'contrato-ficha', max: 300, windowSec: 900 
         }
         // la cuenta que alguien inactivó a mano y cuyo contrato sigue vigente por una adición: quien puede decide si la activa (nunca es automático)
         const alc = alcanceContratos(req.user, 'contratos.adiciones')
+        // NOVEDAD:adiciones-rp2-numero-despues: quien puede cargar adiciones en este componente puede escribir el número del RP 2 que falta (solo si hay una adición sin número)
+        if (saldosOn && alc && puedeEn(alc, c.componenteId) && adics.some((x) => !x.rp2?.numero) && (await adicionesRp2NumeroDespuesActivo(req))) ficha.puedeEscribirRp2 = true
         if (adics.length && alc && puedeEn(alc, c.componenteId) && cuenta?.acceso === 'activa' && cuenta.activo === false && c.fechaFin && c.fechaFin >= hoyColombia()) ficha.activarCuenta = { puede: true, nuevoFin: c.fechaFin, desactivadaPor: cuenta.desactivadaPorVencimiento ? 'vencimiento' : 'persona' }
       }
       if (!montos) sinMontos(ficha, (await rondaActiva(req)) || saldosOn, saldosOn) // NOVEDAD:seguridad-ronda-1 / NOVEDAD:contratos-cronograma-saldos: también sin importes en la forma de pago, el anticipo ni los textos libres del cronograma

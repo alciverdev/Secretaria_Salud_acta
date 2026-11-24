@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronRight, Search } from 'lucide-react'
 import { DatosFoto, Miniatura, VisorFoto } from '../components/Fotos.tsx'
 import Paginado from '../components/Paginado.tsx'
+import FiltroConcepto, { type Concepto } from '../components/FiltroConcepto.tsx' // NOVEDAD:filtro-por-concepto
 import BotonEliminar from '../components/Eliminar.tsx' // NOVEDAD:eliminar-logico
 import { api } from '../lib/api.ts'
 import { useNovedad } from '../lib/novedad.ts'
@@ -24,6 +25,7 @@ interface ActaEvidencias {
   establecimiento: string
   documentos: string[]
   evidencias: Evidencia[]
+  concepto?: Concepto | null // NOVEDAD:filtro-por-concepto
 }
 interface Nivel {
   titulo: string
@@ -117,6 +119,8 @@ export default function Evidencias() {
   const [error, setError] = useState('')
   const [camino, setCamino] = useState<string[]>([])
   const [buscar, setBuscar] = useState('')
+  const conFiltroConcepto = useNovedad('filtro-por-concepto') // NOVEDAD:filtro-por-concepto
+  const [concepto, setConcepto] = useState<Concepto>('')
   const porAnio = useNovedad('evidencias-por-anio')
   const NIVELES_USO = porAnio ? NIVELES_ANIO : NIVELES
 
@@ -128,7 +132,8 @@ export default function Evidencias() {
   useEffect(recargar, [recargar])
 
   // las actas del nivel donde se está (lo elegido en cada nivel anterior)
-  const enCamino = useMemo(() => (actas ?? []).filter((a) => camino.every((k, i) => NIVELES_USO[i].clave(a) === k)), [actas, camino])
+  const base = useMemo(() => (actas ?? []).filter((a) => !conFiltroConcepto || !concepto || a.concepto === concepto), [actas, conFiltroConcepto, concepto]) // NOVEDAD:filtro-por-concepto
+  const enCamino = useMemo(() => base.filter((a) => camino.every((k, i) => NIVELES_USO[i].clave(a) === k)), [base, camino])
   const nivel = camino.length < NIVELES_USO.length ? NIVELES_USO[camino.length] : null
   const opciones = useMemo(() => {
     if (!nivel) return []
@@ -175,16 +180,18 @@ export default function Evidencias() {
             </span>
           ))}
         </nav>
+        {conFiltroConcepto && <FiltroConcepto valor={concepto} alCambiar={setConcepto} />}
       </div>
 
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {!actas && !error && <p className="text-slate-500">Cargando las evidencias…</p>}
       {actas && !actas.length && <p className="text-slate-600">Todavía no hay actas finalizadas. Al finalizar un acta, carga sus fotos desde el acta.</p>}
 
+      {actas && actas.length > 0 && conFiltroConcepto && concepto && !base.length && <p className="text-slate-600">Ninguna acta tiene ese concepto.</p>}
       {actas && actas.length > 0 && !viendoActas && nivel && (
         <section data-evid-nivel={nivel.titulo} data-guia="evid-carpetas" className="space-y-2">
           <h3 className="text-xs font-semibold tracking-wider text-sky-800 uppercase">{nivel.plural}</h3>
-          <Paginado items={opciones} siempre reinicio={camino.join('/')} etiqueta={nivel.plural.toLowerCase()}>
+          <Paginado items={opciones} siempre reinicio={`${camino.join('/')}|${concepto}`} etiqueta={nivel.plural.toLowerCase()}>
             {(pagina) => (
               <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
                 {pagina.map((o) => (
@@ -211,7 +218,7 @@ export default function Evidencias() {
         <section data-evid-nivel="actas" className="space-y-2">
           <h3 className="text-xs font-semibold tracking-wider text-sky-800 uppercase">{buscar.trim() ? `Resultados · ${contar(resultados)}` : `Actas · ${contar(resultados)}`}</h3>
           {!resultados.length && <p className="text-sm text-slate-600">Ningún acta coincide con «{buscar}»{camino.length ? ' aquí. Prueba desde «Todas».' : '.'}</p>}
-          <Paginado items={resultados} siempre reinicio={`${camino.join('/')}|${buscar}`} etiqueta="actas">
+          <Paginado items={resultados} siempre reinicio={`${camino.join('/')}|${buscar}|${concepto}`} etiqueta="actas">
             {(pagina) => <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">{pagina.map((a) => <TarjetaActa key={a.id} a={a} recargar={recargar} />)}</ul>}
           </Paginado>
         </section>

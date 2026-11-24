@@ -21,6 +21,7 @@ import { FIRMA_LADO_MAX, FIRMAS_MAX_POR_ACTA, FIRMAS_PIXELES_MAX, TEXTO_MAX, CEL
 import { conPalabrasCortas, datosValidados, esErrorDeForma, problemaDeDatos, problemaDeTextoLargo, sinFirmasExternas, textoSeguro, valoresHeredados, vistaSegura } from '../datosActa.js'
 import { sumarIntento, verIntento } from '../intentos.js'
 import { alcance, equipoActivo, subsDe, veActa } from '../acceso.js'
+import { conceptoDeActa } from '../conceptoActa.js' // NOVEDAD:filtro-por-concepto
 import { formatosDeSub, formatosDelComponente } from '../../../shared/subcomponentes.js'
 
 // Actas digitales (novedad «actas-digitales»): llenar los formatos de documents/, finalizarlos con el número SSD-SIGLA-AÑO-# del componente
@@ -287,6 +288,7 @@ router.get('/', h(async (req, res) => {
   const actas = (await listarActas({ userId: alc.todas || alc.subs.size || alc.comps?.size ? undefined : req.user.id })).filter((a) => veActa(alc, req.user, a))
   const nombres = new Map((await listarUsuarios()).map((u) => [u.id, u.nombre]))
   const tol = await datosValidados() // NOVEDAD:actas-datos-validados
+  const conConcepto = hasDevKey(req) || novedadAprobada(await readContent(), 'filtro-por-concepto') // NOVEDAD:filtro-por-concepto: sin ella la lista no trae el concepto
   const fotos = new Map()
   if (v.evid) for (const e of await listarEvidencias(actas.map((a) => a.id))) fotos.set(e.actaId, (fotos.get(e.actaId) ?? 0) + 1)
   res.json({
@@ -304,6 +306,7 @@ router.get('/', h(async (req, res) => {
         finalizadoEn: a.finalizadoEn,
         enviada: a.envios.length > 0,
         propia: a.userId === req.user.id,
+        ...(conConcepto && a.estado === 'finalizada' ? { concepto: conceptoDeActa(def, a.datos, v.nueva) } : {}),
         ...(v.evid ? { evidencias: fotos.get(a.id) ?? 0, visitaId: a.visitaId } : {}),
       }
     }),

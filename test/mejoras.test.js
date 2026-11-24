@@ -706,7 +706,7 @@ test('«Guía por módulo»: novedad nueva, todas las novedades visibles traen s
   leer(fileURLToPath(new URL('../src', import.meta.url)))
   assert.deepEqual(GUIA.map((m) => m.modulo), ['inicio', 'actas', 'visitas', 'evidencias', 'usuarios', 'componentes', 'permisos', 'historial', 'contratos', 'eliminados', 'ajustes'])
   for (const m of GUIA) {
-    assert.ok(m.pasos.filter((p) => !p.conNovedad).length >= 3 && m.pasos.filter((p) => !p.conNovedad).length <= (m.modulo === 'contratos' ? 25 : 6), `${m.modulo}: de 3 a 6 pasos`)
+    assert.ok(m.pasos.filter((p) => !p.conNovedad).length >= 3 && m.pasos.filter((p) => !p.conNovedad).length <= (m.modulo === 'contratos' ? 27 : 6), `${m.modulo}: de 3 a 6 pasos`)
     for (const p of m.pasos) {
       assert.ok(p.titulo.split(/\s+/).length <= 4, `${m.modulo}/${p.titulo}: título largo`)
       assert.ok(p.texto.split(/\s+/).length <= 14, `${m.modulo}/${p.titulo}: texto largo`)
@@ -801,7 +801,7 @@ test('«guia-con-ejemplos»: cada objetivo con ejemplo está marcado con data-va
   const recorre = (d) => readdirSync(d).forEach((n) => { const p = join(d, n); if (statSync(p).isDirectory()) recorre(p); else if (/\.tsx$/.test(n)) archivos.push(readFileSync(p, 'utf8')) })
   recorre('src')
   // este elemento solo existe cuando hay datos (la guía lo busca y, si falta, muestra el ejemplo)
-  const SOLO_CON_DATOS = ['admin-permisos', 'activar-correo', 'activar-enviar', 'contrato-eliminar', 'ficha-cdp', 'ficha-elegir', 'adiciones-pagos', 'ficha-saldos', 'ficha-pagar', 'guardar-pdf'] // «guardar-pdf» (NOVEDAD:pdf-guardado-cargas): la casilla solo existe cuando ya se leyó un documento; los dos últimos viven en la ficha de un contrato real (la guía lleva a ella); «adiciones-pagos» (NOVEDAD:contratos-adiciones-pago-unico) solo existe cuando ya se leyó una adición
+  const SOLO_CON_DATOS = ['admin-permisos', 'activar-correo', 'activar-enviar', 'contrato-eliminar', 'ficha-cdp', 'ficha-elegir', 'adiciones-pagos', 'ficha-saldos', 'ficha-pagar', 'ficha-rp2-numero', 'guardar-pdf'] // «ficha-rp2-numero» (NOVEDAD:adiciones-rp2-numero-despues): el campo vive en la ficha de un contrato con una adición sin número; «guardar-pdf» (NOVEDAD:pdf-guardado-cargas): la casilla solo existe cuando ya se leyó un documento; los dos últimos viven en la ficha de un contrato real (la guía lleva a ella); «adiciones-pagos» (NOVEDAD:contratos-adiciones-pago-unico) solo existe cuando ya se leyó una adición
   for (const m of GUIA) {
     for (const p of m.pasos) {
       if (!p.ejemplo || p.conNovedad) continue
@@ -826,7 +826,7 @@ test('«guia-pasos-completos»: novedad nueva, pasos de Actas con ejemplo propio
   assert.equal(n.pasos[0].objetivo, 'boton-guia')
   const ids = NOVEDADES.map((x) => x.id)
   // las novedades de guía posteriores se insertan entre esta y «primera-apertura»; esta sigue estando antes y nada más se interpone
-  assert.ok(ids.slice(ids.indexOf('guia-pasos-completos') + 1, ids.indexOf('primera-apertura')).every((x) => x.startsWith('guia-') || x === 'historial-detalle-completo' || x === 'acta-correo-varios' || x === 'consola-limpia' || x === 'actas-datos-validados' || x === 'historial-campos-seguros' || x === 'permisos-delegados-acotados' || x === 'acceso-bloqueo-justo' || x === 'sesion-cierre-real' || x === 'csp-estricta' || x === 'consola-aviso' || x === 'arranque-recuperable' || x === 'almacen-pdf-neutro' || x === 'pdf-guardado-cargas' || x === 'contratos-carga' || x === 'contratos-actas-inicio' || x === 'primer-ingreso-cedula' || x === 'eliminar-logico' || x === 'contratos-ficha-unica' || x === 'contratos-elegir-dato' || x === 'contratos-adiciones' || x === 'contratos-adiciones-fechas' || x === 'seguridad-ronda-1' || x === 'contratos-adiciones-pago-unico' || x === 'contratos-adiciones-rp2-valor' || x === 'contratos-cronograma-saldos' || x === 'contratos-pagos-marcados' || x === 'autoguardado-reintento' || x === 'toque-44px'))
+  assert.ok(ids.slice(ids.indexOf('guia-pasos-completos') + 1, ids.indexOf('primera-apertura')).every((x) => x.startsWith('guia-') || x === 'historial-detalle-completo' || x === 'acta-correo-varios' || x === 'consola-limpia' || x === 'actas-datos-validados' || x === 'historial-campos-seguros' || x === 'permisos-delegados-acotados' || x === 'acceso-bloqueo-justo' || x === 'sesion-cierre-real' || x === 'csp-estricta' || x === 'consola-aviso' || x === 'arranque-recuperable' || x === 'almacen-pdf-neutro' || x === 'pdf-guardado-cargas' || x === 'contratos-carga' || x === 'contratos-actas-inicio' || x === 'primer-ingreso-cedula' || x === 'eliminar-logico' || x === 'contratos-ficha-unica' || x === 'contratos-elegir-dato' || x === 'contratos-adiciones' || x === 'contratos-adiciones-fechas' || x === 'seguridad-ronda-1' || x === 'contratos-adiciones-pago-unico' || x === 'contratos-adiciones-rp2-valor' || x === 'contratos-cronograma-saldos' || x === 'contratos-pagos-marcados' || x === 'autoguardado-reintento' || x === 'toque-44px' || x === 'adiciones-rp2-numero-despues' || x === 'filtro-por-concepto'))
   const actas = GUIA.find((m) => m.modulo === 'actas')
   for (const t of ['Llena y firma', 'PDF y envío']) {
     const p = actas.pasos.find((x) => x.titulo === t)
