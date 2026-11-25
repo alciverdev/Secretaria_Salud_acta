@@ -557,7 +557,7 @@ export default function EditorActa({ id }: { id: number }) {
   }
 
   return (
-    <div className="space-y-4 pb-24">
+    <div data-acta-id={id} className="space-y-4 pb-24">
       <div className="flex flex-wrap items-center gap-3">
         <a href="#/actas" className="min-h-11 py-2 text-sm text-sky-800 underline">← Actas</a>
         {editable && <span data-guia={AUTO ? 'acta-autoguardado' : undefined} className={`ml-auto text-xs ${guardado === 'rechazado' ? 'font-semibold text-red-700' : 'text-slate-500'}`} aria-live="polite">{AUTO && (guardado === 'sinconexion' || guardado === 'rechazado') ? textoGuardado(guardado, motivoGuardado) : guardado === 'guardando' ? 'Guardando…' : guardado === 'guardado' ? 'Guardado ✓' : guardado === 'error' ? 'Sin conexión: se guardará al volver' : guardado === 'pendiente' ? 'Cambios sin guardar…' : ''}</span>}

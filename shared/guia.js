@@ -12,6 +12,8 @@
 //   fijo     el objetivo es un control que siempre existe (no es de una lista de datos)
 //   ruta     opcional en el paso: otra pantalla del mismo módulo
 //   soloPropia / fichaCon  solo en GUIA_ORDENADA: soloPropia lleva a un borrador de la propia persona; fichaCon 'rp2-sin-numero' lleva a una ficha con una adición sin número del RP 2 (si no hay, el ejemplo)
+//   llevaATambien  solo en GUIA_ORDENADA: si no hay una acta en el estado de llevaA (y propia), el paso abre la acta en ese otro estado (la más reciente que la persona ve); la pantalla de una acta finalizada trae las mismas secciones, en solo lectura
+//   conNovedad puede ser una lista (deben estar todas aprobadas); formato: 'inspeccion'  solo en GUIA_ORDENADA: el paso solo abre actas de ese tipo de formato (los demás formatos no tienen esa sección)
 //   sinPerm  solo en GUIA_ORDENADA: el paso NO sale a quien tiene ese permiso (p. ej. el administrador general no ve «Tus datos»)
 //   guia-ordenada  novedad que cambia TODA la guía por GUIA_ORDENADA (hecha desde cero, módulo por módulo): sin ella se usa GUIA tal cual; con ella, solo GUIA_ORDENADA. Cada paso de GUIA_ORDENADA usa los mismos campos de arriba
 
@@ -231,16 +233,16 @@ export const GUIA_ORDENADA = [
     ruta: '/actas',
     titulo: 'Llenar un acta',
     pasos: [
-      { conNovedad: 'actas-formatos-completos', llevaA: 'borrador', soloPropia: true, objetivoActa: 'acta-datos', titulo: 'Datos de arriba', texto: 'Llena primero los datos de arriba que pide el formato.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Datos del formato', secundario: 'Lo que pida el formato', marca: 'Lleno' }] } },
-      { conNovedad: 'actas-formatos-completos', llevaA: 'borrador', soloPropia: true, objetivoActa: 'acta-aspectos', titulo: 'Califica cada aspecto', texto: 'Marca la calificación de cada aspecto; el porcentaje se calcula solo.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Aspecto 1.1', secundario: 'Aceptable · Acept. con requerim. · Inaceptable', marca: 'Marcar' }, { principal: 'Cumplimiento', secundario: 'Se calcula mientras calificas', marca: 'Ejemplo' }] } },
-      { conNovedad: 'actas-formatos-completos', llevaA: 'borrador', soloPropia: true, novedad: 'actas-ajustes', objetivoActa: 'acta-hallazgos', titulo: 'Hallazgos', texto: 'Si no es aceptable, escribe el hallazgo: es obligatorio.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Hallazgos *', secundario: 'Obligatorio si no es Aceptable', marca: 'Revisar' }] } },
-      { conNovedad: 'actas-formatos-completos', llevaA: 'borrador', soloPropia: true, objetivoActa: 'acta-medida', titulo: 'Medida sanitaria', texto: 'Responde si se aplica medida sanitaria; es obligatorio.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: '¿Se aplica medida sanitaria? *', secundario: 'Sí / No', marca: 'Ejemplo' }] } },
-      { conNovedad: 'actas-formatos-completos', llevaA: 'borrador', soloPropia: true, novedad: 'evidencias', objetivoActa: 'acta-evidencias', titulo: 'Fotos de la visita', texto: 'Al finalizar el acta, sube aquí las fotos de la visita.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Evidencias de la visita', secundario: 'Cámara o galería · con marca de agua', marca: 'Ejemplo' }] } },
-      { llevaA: 'borrador', soloPropia: true, objetivoActa: 'acta-firmas', titulo: 'Firmas', texto: 'Firman quienes pide el formato; revisa cada firma antes de finalizar.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Firmas del formato', secundario: 'Cada firmante que pida este formato', marca: 'Firmado' }] } },
-      { conNovedad: 'actas-formatos-completos', llevaA: 'borrador', soloPropia: true, objetivoActa: 'acta-finalizar', titulo: 'Finaliza el acta', texto: 'El acta recibe su número consecutivo y ya no se puede cambiar.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Finalizar', secundario: 'Recibe el siguiente número de tu componente', marca: 'Listo' }] } },
-      { llevaA: 'borrador', soloPropia: true, novedad: 'autoguardado-reintento', objetivoActa: 'acta-autoguardado', titulo: 'Se guarda solo', texto: 'Sin internet se reintenta solo; no cierres el acta hasta ver «Guardado ✓».', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Sin conexión, se guardará solo cuando vuelva', secundario: 'Deja el acta abierta hasta que vuelva', marca: 'Ejemplo' }] } },
-      { conNovedad: 'actas-formatos-completos', llevaA: 'finalizada', soloPropia: true, objetivoActa: 'acta-ver-pdf', titulo: 'PDF y envío', texto: 'Con el acta finalizada, descarga el PDF o envíala por correo.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Descargar PDF', secundario: 'Igual al formato oficial' }, { principal: 'Enviar al correo', secundario: 'persona@ejemplo.com' }] } },
-      { conNovedad: 'actas-formatos-completos', llevaA: 'finalizada', soloPropia: true, novedad: 'acta-correo-varios', objetivoActa: 'acta-enviar', titulo: 'Varios correos', texto: 'Escribe o pega hasta 5 correos; cada uno recibe el suyo.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Enviar al correo (2 de 5)', secundario: 'a@ejemplo.com × · b@ejemplo.com ×' }] } },
+      { conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'borrador', llevaATambien: 'finalizada', soloPropia: true, objetivoActa: 'acta-datos', titulo: 'Datos de arriba', texto: 'Llena primero los datos de arriba que pide el formato.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Datos de la visita', secundario: 'Fecha, ciudad y tipo de establecimiento', marca: 'Lleno' }, { principal: 'Identificación del establecimiento', secundario: 'Nombre, dirección y a quién se visita', marca: 'Lleno' }, { principal: 'Motivo de la visita', secundario: 'Una opción marcada', marca: 'Lleno' }] } },
+      { conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'borrador', llevaATambien: 'finalizada', soloPropia: true, formato: 'inspeccion', objetivoActa: 'acta-aspectos', titulo: 'Califica cada aspecto', texto: 'Marca la calificación de cada aspecto; el porcentaje se calcula solo.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Aspecto 1.1 · A (Aceptable)', secundario: 'Cumple lo que pide la norma', marca: 'Marcar' }, { principal: 'Aspecto 1.2 · AR (con requerimiento)', secundario: 'Cumple en parte: pide su hallazgo', marca: 'Marcar' }, { principal: 'Aspecto 1.3 · I (Inaceptable) o NA', secundario: 'Inaceptable o No aplica: se explica en hallazgos', marca: 'Marcar' }] } },
+      { conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'borrador', llevaATambien: 'finalizada', soloPropia: true, formato: 'inspeccion', novedad: 'actas-ajustes', objetivoActa: 'acta-hallazgos', titulo: 'Hallazgos', texto: 'Si no es aceptable, escribe el hallazgo: es obligatorio.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Hallazgos *', secundario: 'Obligatorio si el aspecto no es Aceptable', marca: 'Revisar' }, { principal: 'Hallazgos (opcional)', secundario: 'Si es Aceptable puede quedar vacío', marca: 'Ejemplo' }] } },
+      { conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'borrador', llevaATambien: 'finalizada', soloPropia: true, formato: 'inspeccion', objetivoActa: 'acta-medida', titulo: 'Medida sanitaria', texto: 'Responde si se aplica medida sanitaria; es obligatorio.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: '¿Se aplica medida sanitaria? *', secundario: 'Sí o No: hay que responder', marca: 'Ejemplo' }, { principal: 'Observaciones', secundario: 'Lo que dice la autoridad y el establecimiento', marca: 'Ejemplo' }] } },
+      { conNovedad: 'guia-lleva-al-acta', llevaA: 'borrador', llevaATambien: 'finalizada', soloPropia: true, objetivoActa: 'acta-firmas', titulo: 'Firmas', texto: 'Firman quienes pide el formato; revisa cada firma antes de finalizar.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Firmas del formato', secundario: 'Cada firmante que pida este formato', marca: 'Firmado' }, { principal: 'Datos de cada firmante', secundario: 'Nombre, cargo y firma', marca: 'Ejemplo' }] } },
+      { conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'borrador', soloPropia: true, objetivoActa: 'acta-finalizar', titulo: 'Finaliza el acta', texto: 'El acta recibe su número consecutivo y ya no se puede cambiar.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Finalizar', secundario: 'Recibe el siguiente número de tu componente', marca: 'Listo' }] } },
+      { conNovedad: 'guia-lleva-al-acta', llevaA: 'borrador', soloPropia: true, novedad: 'autoguardado-reintento', objetivoActa: 'acta-autoguardado', titulo: 'Se guarda solo', texto: 'Sin internet se reintenta solo; no cierres el acta hasta ver «Guardado ✓».', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Sin conexión, se guardará solo cuando vuelva', secundario: 'Deja el acta abierta hasta que vuelva', marca: 'Ejemplo' }] } },
+      { conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'finalizada', llevaATambien: 'borrador', soloPropia: true, novedad: 'evidencias', objetivoActa: 'acta-evidencias', titulo: 'Fotos de la visita', texto: 'Aquí se ven las fotos de la visita; las subes en tus actas finalizadas.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Evidencias de la visita', secundario: 'Cámara o galería, con marca de agua', marca: 'Ejemplo' }, { principal: 'Foto 1', secundario: 'Se puede quitar o cambiar', marca: 'Ejemplo' }] } },
+      { conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'finalizada', soloPropia: true, objetivoActa: 'acta-ver-pdf', titulo: 'PDF y envío', texto: 'Con el acta finalizada, descarga el PDF o envíala por correo.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Descargar PDF', secundario: 'Igual al formato oficial' }, { principal: 'Enviar al correo', secundario: 'persona@ejemplo.com' }] } },
+      { conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'finalizada', soloPropia: true, novedad: 'acta-correo-varios', objetivoActa: 'acta-enviar', titulo: 'Varios correos', texto: 'Escribe o pega hasta 5 correos; cada uno recibe el suyo.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Enviar al correo (2 de 5)', secundario: 'a@ejemplo.com × · b@ejemplo.com ×' }] } },
     ],
   },
   {
@@ -381,7 +383,7 @@ const lista = (x) => (Array.isArray(x) ? x : x ? [x] : [])
 export function pasosDeModulo(m, ctx) {
   return m.pasos
     .map((p) => ({ ...p, ruta: p.ruta ?? m.ruta }))
-    .filter((p) => (!p.novedad || ctx.aprobada(p.novedad)) && (!p.conNovedad || ctx.aprobada(p.conNovedad)) && (!p.sinNovedad || !ctx.aprobada(p.sinNovedad)) && (!p.perm || lista(p.perm).some((x) => ctx.permitido(x))) && (!p.sinPerm || !ctx.permitido(p.sinPerm)) && ctx.ruta(p.ruta))
+    .filter((p) => (!p.novedad || ctx.aprobada(p.novedad)) && (!p.conNovedad || lista(p.conNovedad).every((x) => ctx.aprobada(x))) && (!p.sinNovedad || !ctx.aprobada(p.sinNovedad)) && (!p.perm || lista(p.perm).some((x) => ctx.permitido(x))) && (!p.sinPerm || !ctx.permitido(p.sinPerm)) && ctx.ruta(p.ruta))
 }
 
 /** Novedad «guia-ordenada»: con ella la guía es GUIA_ORDENADA; sin ella, la de siempre. */
@@ -416,4 +418,111 @@ export function pasosDeAviso(nuevas, rutaOk) {
     // NOVEDAD:contratos-ficha-unica: si el paso vive en una ficha o detalle (llevaA/objetivoActa), el aviso lo copia con su ejemplo para poder llevar a la ficha real
     return p ? [{ ruta: p.ruta, objetivo: p.objetivo, titulo: 'Novedad', texto: n.corto, ...(p.llevaA ? { llevaA: p.llevaA, objetivoActa: p.objetivoActa, ...(p.ejemplo ? { ejemplo: p.ejemplo } : {}) } : {}) }] : []
   })
+}
+
+/**
+ * Novedad «guia-ordenada»: la lista de actas se pide UNA vez por recorrido y por persona. `memo` es un objeto mutable; `clave` = persona + número de recorrido.
+ * Con otra clave se empieza de cero; una petición vieja que falle solo borra lo suyo (nunca la del recorrido vigente).
+ */
+export function listaDeRecorrido(memo, clave, pedir) {
+  if (memo.clave !== clave) {
+    memo.clave = clave
+    memo.lista = undefined
+    memo.trabajo = undefined // la acta de trabajo vive y muere con la persona y el recorrido
+  }
+  if (!memo.lista) {
+    const p = pedir()
+    memo.lista = p
+    p.catch(() => {
+      if (memo.clave === clave && memo.lista === p) memo.lista = undefined
+    })
+  }
+  return memo.lista
+}
+
+/** Una respuesta tardía solo puede llevar a una acta si el paso sigue abierto (no se cerró ni se avanzó) y todavía no mostró su ejemplo. */
+export function puedeLlevarAlActa({ vivo, ejemploMostrado, vigente = true }) {
+  return Boolean(vivo) && !ejemploMostrado && Boolean(vigente)
+}
+
+/** Novedad «guia-ordenada»: el borrador de trabajo ya no sirve (se finalizó, se borró o cambió): se olvida y la lista se vuelve a pedir una sola vez. */
+export function descartarTrabajo(memo) {
+  memo.trabajo = undefined
+  memo.lista = undefined
+}
+
+/**
+ * Novedad «guia-ordenada»: la acta a la que lleva un paso. Solo en pasos `soloPropia` (los de la guía vieja nunca usan acta de trabajo): primero la acta de trabajo
+ * del recorrido (`preferida`) si todavía sirve; si no, la más reciente propia en el estado pedido; si no hay, la de `llevaATambien` (una finalizada puede ser ajena,
+ * porque solo se mira; un borrador, nunca). Un paso que pide `formato` y la acta de trabajo no lo tiene: no cambia de acta (devuelve nada y se muestra el ejemplo).
+ * `familiaDe(tipo)` dice la familia del formato.
+ */
+export function actaDelPaso(actas, paso, familiaDe, preferida) {
+  const sirve = (x) => !paso.formato || familiaDe(x.tipo ?? '') === paso.formato
+  const mas = (f) => actas.filter((x) => sirve(x) && f(x)).sort((x, y) => String(y.actualizado).localeCompare(String(x.actualizado)))[0]
+  const propio = (x) => !paso.soloPropia || Boolean(x.propia)
+  const pedida = (x) => x.estado === paso.llevaA && propio(x)
+  const trabajo = paso.soloPropia && preferida != null ? preferida : null
+  if (trabajo != null && paso.formato && actas.some((x) => x.id === trabajo && pedida(x) && !sirve(x))) return undefined
+  const fija = trabajo != null ? mas((x) => x.id === trabajo && pedida(x)) : undefined
+  const tambien = paso.llevaATambien
+  return fija ?? mas(pedida) ?? (tambien ? mas((x) => x.estado === tambien && Boolean(x.propia)) ?? (tambien === 'finalizada' ? mas((x) => x.estado === tambien) : undefined) : undefined)
+}
+
+/** Novedad «guia-ordenada»: un objetivo solo vale si sigue en la pantalla y está dentro de la acta abierta (no en el resto de la acta anterior). */
+export function objetivoValido({ elemento, contenedor }) {
+  return Boolean(elemento && contenedor && elemento.isConnected !== false && contenedor.contains(elemento))
+}
+
+/** Novedad «guia-ordenada»: el resaltado se da por terminado solo con dos lecturas seguidas del mismo nodo. */
+export function estable(previo, actual) {
+  return actual != null && previo === actual
+}
+
+/** Novedad «guia-ordenada»: solo los pasos sin formato fijo (no los de inspección) son dueños de la acta de trabajo: la fijan y pueden descartarla. */
+export function duenoDelTrabajo(paso) {
+  return Boolean(paso && paso.soloPropia && !paso.formato)
+}
+
+/** Novedad «guia-ordenada»: antes de abrir la acta de trabajo (venga como primera opción o como respaldo) se comprueba en el servidor que sigue siendo borrador. */
+export function debeValidarTrabajo({ paso, acta, trabajo }) {
+  return Boolean(paso && paso.soloPropia && acta && trabajo != null && acta.id === trabajo)
+}
+
+/**
+ * Novedad «guia-ordenada»: una lectura del objetivo en la acta abierta. Cada lectura se revalida: sin nodo válido (la acta se fue, el nodo se desconectó o salió de ella)
+ * se olvida el nodo anterior; solo dos lecturas válidas seguidas del MISMO nodo cuentan como estables.
+ */
+export function siguienteLectura({ previo, actual }) {
+  if (actual == null) return { visto: null, estable: false }
+  return { visto: actual, estable: previo === actual }
+}
+
+/** Novedad «guia-ordenada»: al vencer el tope duro del recorrido de una acta, con un nodo válido (aunque no esté estable) se resalta; si no, se muestra el ejemplo. */
+export function decidirTrasTope({ nodoValido }) {
+  return nodoValido ? 'resaltar' : 'ejemplo'
+}
+
+/** Milisegundos máximos que un paso de acta puede esperar a que su pantalla se estabilice desde que se abre. */
+export const TOPE_DURO_ACTA = 6000
+
+/** Novedad «guia-ordenada»: cada paso lleva un número (token); toda respuesta o temporizador tardío compara el suyo con el vigente antes de actuar. */
+export function tokenVigente(actual, mio) {
+  return actual === mio
+}
+
+/** Novedad «guia-ordenada»: el tope duro actúa UNA sola vez: ni si el paso ya se resolvió, ni si se cerró o se avanzó (token distinto). */
+export function decidirDuro({ resuelto, vigente, vivo }) {
+  return !resuelto && Boolean(vigente) && Boolean(vivo)
+}
+
+/**
+ * Novedad «guia-ordenada»: REGLA DE TERMINACIÓN. Un paso de una acta termina siempre en exactamente uno de tres estados: 'resaltar' (hay un nodo válido), 'ejemplo'
+ * (tiene ejemplo o ejemploPasos) o 'texto' (solo el texto del paso). Nunca se salta un paso de acta ni uno con ejemplo. Los demás pasos sin ejemplo y sin su control
+ * siguen como hoy: 'segun-acceso' (se saltan para quien no tiene ese control).
+ */
+export function decidirTerminacion({ nodoValido, tieneEjemplo, esDeActa }) {
+  if (nodoValido) return 'resaltar'
+  if (tieneEjemplo) return 'ejemplo'
+  return esDeActa ? 'texto' : 'segun-acceso'
 }

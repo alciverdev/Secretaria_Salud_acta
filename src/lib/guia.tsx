@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NOVEDADES, esBase, novedadAprobada, type Content, type Novedad } from '../../shared/control.js'
-import { ejemploDePaso, guiaCompleta, modulosDeGuia, novedadesParaAviso, pasosDeAviso, pasosDeModulo, primeroVisible, type CtxGuia, type EjemploGuia as EjemploGuiaTipo, type ModuloGuia, type PasoVisto } from '../../shared/guia.js'
+import { ejemploDePaso, actaDelPaso, debeValidarTrabajo, decidirDuro, decidirTerminacion, descartarTrabajo, duenoDelTrabajo, objetivoValido, siguienteLectura, TOPE_DURO_ACTA, guiaCompleta, listaDeRecorrido, modulosDeGuia, puedeLlevarAlActa, novedadesParaAviso, pasosDeAviso, pasosDeModulo, primeroVisible, type CtxGuia, type EjemploGuia as EjemploGuiaTipo, type ModuloGuia, type PasoVisto } from '../../shared/guia.js'
 import { planificar, planificarBaja, planificarNatural, MARGEN_GUIA } from '../../shared/guia-posicion.js'
+import { formulario } from '../../shared/formularios/index.js'
 import { rutaPermitida } from './acceso-rutas.ts'
 import { useControl } from './control.tsx'
 import { navegar, rutaActual, useRuta } from './ruta.ts'
@@ -170,6 +171,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     const base = '/' + (ruta.split('/')[1] ?? '')
     const actual = modulo ? undefined : modulos.find((m) => m.ruta === base)
     const desde = actual ? pasosDeModulo(actual, ctx)[0] : undefined
+    recorrido.current++
     setPasos(todos)
     setI(desde ? Math.max(0, todos.findIndex((p) => p.titulo === desde.titulo && p.ruta === desde.ruta)) : 0)
     setAtras(false)
@@ -184,6 +186,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     }
     setInvitadaYa(true)
     if (ver) {
+      recorrido.current++
       setPasos(guiaCompleta(ctx))
       setI(0)
       setAtras(false)
@@ -207,6 +210,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
   )
   const verAviso = () => {
     marcarVistas(avisadas.map((n) => n.id))
+    recorrido.current++
     setPasos(pasosDeAviso(avisadas, ctx.ruta))
     setI(0)
     setAtras(false)
@@ -215,6 +219,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
 
   const iniciar = (novedades: Novedad[]) => {
     marcarVistas(novedades.map((n) => n.id))
+    recorrido.current++
     setPasos(novedades.flatMap((n) => pasosDe(n, content, usuario, segunAcceso)))
     setI(0)
     setAtras(false)
@@ -223,6 +228,10 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
   const cerrar = () => setPasos([])
 
   const paso = pasos[i]
+  // NOVEDAD:guia-ordenada — una sola consulta de la lista de actas por recorrido (se borra al cerrar la guía)
+  const pasoToken = useRef(0) // NOVEDAD:guia-ordenada — número del paso vigente: toda respuesta o temporizador tardío lo compara antes de actuar
+  const recorrido = useRef(0) // NOVEDAD:guia-ordenada — número del recorrido vigente (sube cada vez que se abre la guía)
+  const memoActas = useRef<{ clave?: string; trabajo?: number; lista?: Promise<{ actas: { id: number; tipo?: string; estado: string; actualizado: string; propia?: boolean }[] }> }>({})
   const [atras, setAtras] = useState(false)
   // «guia-con-ejemplos»: si lo que explica el paso no existe, se queda en la pantalla y muestra su ejemplo (sin resaltar nada)
   const conEjemplos = novedadAprobada(content, 'guia-con-ejemplos')
@@ -241,6 +250,8 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
   // NOVEDAD:guia-contratos — los pasos de la ficha de un contrato (correo, envío) llevan a la ficha REAL del primer contrato que la persona ve (el primero con cuenta lista para activar si el paso lo pide)
   const llevaFicha = paso?.llevaA === 'contrato' || paso?.llevaA === 'contrato-activable'
   const esperaActa = llevaFicha || (llevaAlActa && Boolean(paso?.llevaA))
+  // NOVEDAD:guia-ordenada — el paso tiene algo que enseñar aunque no se encuentre su control: un ejemplo (con «guia-con-ejemplos») o un ejemploPasos (con «guia-pasos-completos»)
+  const tieneEjemplo = Boolean((conEjemplos && ejemplo) || (completos && paso?.ejemploPasos))
   const ejemploPaso = esperaActa && actaReal !== false ? null : ejemploDePaso(paso, completos)
   // «guia-no-tapa»: el cuadro va arriba o abajo según dónde está lo señalado, y si aun así se solapan, la pantalla se desplaza
   const noTapa = novedadAprobada(content, 'guia-no-tapa')
@@ -277,14 +288,23 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
       // NOVEDAD:guia-movimiento-natural — al cerrar se quita el resaltado que se había dejado para no parpadear entre pasos
       focoAnterior.current?.classList.remove('guia-foco', 'guia-foco-entra')
       focoAnterior.current = null
+      memoActas.current = {}
+      pasoToken.current++
       return
     }
-    navegar(paso.ruta)
+    const miToken = ++pasoToken.current
+    const vigente = () => pasoToken.current === miToken
+    // NOVEDAD:guia-ordenada — un paso que lleva a una acta no vuelve a /actas si ya está dentro de una (se decide en cuanto llega la lista); los demás, como siempre
+    if (!(paso.soloPropia && rutaActual().startsWith('/actas/'))) navegar(paso.ruta)
     let objReal: string | string[] | undefined
     let rutaActa = ''
     let reseteado = false
     let abandonar = false
     let vivo = true
+    let rendido = false // NOVEDAD:guia-ordenada — rendir() se ejecuta una sola vez
+    let resaltado = false
+    let resuelto = false // NOVEDAD:guia-ordenada — el paso ya terminó (resaltado, ejemplo o cerrado): el tope duro ya no actúa
+    let ejemploMostrado = false // NOVEDAD:guia-ordenada — el tope ya mostró el ejemplo: una respuesta tardía de la lista no navega
     // NOVEDAD:guia-movimiento-natural — no se toca el mismo botón dos veces seguidas mientras se espera (antes se pulsaba la pestaña o la carpeta en cada reintento)
     const tocar = (b: HTMLElement | null | undefined) => {
       if (!b) return
@@ -345,6 +365,11 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     let el: Element | null = null
     let intentos = 0
     let t = 0
+    let prorrogado = false
+    let visto: Element | null = null // NOVEDAD:guia-ordenada — último nodo encontrado en una acta (el resaltado se da por hecho con dos lecturas seguidas del mismo nodo)
+    let duro = false // NOVEDAD:guia-ordenada — venció el tope duro del recorrido de la acta: ya no se espera más
+    let duroT = 0
+    let sondeo = 0 // NOVEDAD:guia-ordenada — tras abrir otra acta se vuelve a buscar cada 250 ms (hasta el tope) por si la acta aún se está pintando
     // NOVEDAD:guia-movimiento-natural — espera activa: se vuelve a buscar cuando la pantalla cambia (MutationObserver), no cada 250 ms; tope de 2,5 s
     let armado = !natural
     let agotado = false
@@ -361,7 +386,21 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
       })
     }) : null
     // el paso llegó a un estado final sin señalar nada (ejemplo o salto): se cierra la espera y se quita el resaltado anterior
+    // NOVEDAD:guia-ordenada — UNA sola función cancela todo lo del paso (sondeo, observador, temporizadores y lectura previa); la llaman todas las salidas: terminar, tope duro, avanzar, retroceder, cerrar y desmontar
+    const limpiarPasoActa = () => {
+      window.clearTimeout(t)
+      window.clearTimeout(tardoT)
+      window.clearTimeout(topeT)
+      window.clearTimeout(duroT)
+      window.clearInterval(sondeo)
+      mo?.disconnect()
+      visto = null
+    }
     const rendir = () => {
+      if (rendido) return
+      rendido = true
+      resuelto = true
+      limpiarPasoActa()
       if (!natural) return
       terminado = true
       mo?.disconnect()
@@ -376,11 +415,21 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     const armarTope = () => {
       if (!natural) return
       topeT = window.setTimeout(() => {
+        // NOVEDAD:guia-ordenada — con una acta ya abierta se espera hasta 4 s en total a que termine de pintarse antes de pasar al ejemplo
+        if (paso.soloPropia && armado && !prorrogado) {
+          prorrogado = true
+          topeT = window.setTimeout(() => {
+            agotado = true
+            if (vivo && !terminado) buscar()
+          }, 1500)
+          return
+        }
         agotado = true
         if (!vivo || terminado) return
         if (!armado) {
           // la lista de actas no llegó a tiempo: se sigue sin acta real (ejemplo o salto)
           ac?.abort()
+          ejemploMostrado = true
           setActaReal(false)
           armado = true
           buscar()
@@ -397,8 +446,12 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     if (natural) tardoT = window.setTimeout(() => { if (vivo && !terminado) setPreparando(true) }, 500)
     const buscar = () => {
       if (terminado || !armado) return
+      // NOVEDAD:guia-ordenada — en una acta abierta cada lectura empieza de cero: nada de la lectura anterior sirve si la acta cambió
+      if (objReal && paso.soloPropia) el = null
+      let lecturaEstable = false
       // NOVEDAD:guia-movimiento-natural — no se busca en la pantalla anterior: se espera a que la ruta del paso ya esté puesta
       // (con el tope agotado ya no se espera la ruta: se cae al ejemplo o al salto del paso, sin señalar nada de otra pantalla)
+      visto = natural && rutaActual() !== (objReal ? rutaActa : paso.ruta) ? null : visto // NOVEDAD:guia-ordenada — al cambiar de ruta o de acta se pierde la lectura previa
       const rutaMala = natural && rutaActual() !== (objReal ? rutaActa : paso.ruta)
       if (rutaMala && !agotado) return
       if (!rutaMala && exacto && paso.preparar && !abandonar && !preparar(paso.preparar) && (natural ? !agotado : ++intentosR < 24)) {
@@ -410,15 +463,26 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
         return
       }
       const objs = objetivos(objReal ? { objetivo: objReal } : exacto && paso.objetivoExacto && !abandonar ? { objetivo: paso.objetivoExacto } : recorre && paso.objetivoRecorre ? { objetivo: paso.objetivoRecorre } : !paso.objetivo && conEjemplos && paso.objetivoConEjemplos ? { objetivo: paso.objetivoConEjemplos } : paso)
+      // NOVEDAD:guia-ordenada — en una acta abierta solo se busca dentro de ESA acta (data-acta-id): nunca se marca algo de la acta anterior que aún no se ha ido
+      const enActa = Boolean(objReal && paso.soloPropia)
+      const raiz: ParentNode | null = enActa ? document.querySelector(`[data-acta-id="${rutaActa.split('/')[2]}"]`) : document
       for (const o of rutaMala ? [] : objs) {
+        if (!raiz) break // la acta nueva aún no se pintó: se espera
         // El hash cambia antes que el DOM: la vista previa confirma que ya se montó la pantalla del paso.
         if (o === 'guardar-pdf' && objs[1] && !document.querySelector(`[data-guia="${objs[1]}"]`)) continue
         el = completos
-          ? primeroVisible(document.querySelectorAll(`[data-guia="${o}"]`), (x) => x.getClientRects().length > 0 && x.getBoundingClientRect().height > 0)
-          : document.querySelector(`[data-guia="${o}"]`)
+          ? primeroVisible(raiz.querySelectorAll(`[data-guia="${o}"]`), (x) => x.getClientRects().length > 0 && x.getBoundingClientRect().height > 0)
+          : raiz.querySelector(`[data-guia="${o}"]`)
+        if (el && enActa && !objetivoValido({ elemento: el, contenedor: raiz as Element })) el = null
         // NOVEDAD:guia-cubre-todo — un paso «solo visible» no señala el elemento oculto (p. ej. el del menú de escritorio en el celular): sin elemento visible, se salta
         if (el && cubreTodo && paso.soloVisible && !(el.getClientRects().length > 0 && el.getBoundingClientRect().height > 0)) el = null
         if (el) break
+      }
+      // NOVEDAD:guia-ordenada — cada lectura se revalida; la estabilidad pide dos lecturas válidas seguidas del mismo nodo (con o sin movimiento natural)
+      if (enActa) {
+        const lectura = siguienteLectura({ previo: visto, actual: el })
+        visto = lectura.visto
+        lecturaEstable = lectura.estable
       }
       // «Pestañas»: si lo que señala el paso está en otra pestaña, se abre esa pestaña
       if (!el && !rutaMala) {
@@ -438,8 +502,14 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
           // NOVEDAD:pdf-guardado-cargas — «¿Guardar el PDF?» solo aparece al elegir un PDF: si por ahora se señaló el otro objetivo, se sigue vigilando y, cuando la casilla aparece, se pasa a resaltarla
           const esperaCasilla = objs[0] === 'guardar-pdf' && el?.getAttribute('data-guia') !== 'guardar-pdf'
           if (esperaCasilla && el && elGuia.current === el) return // ya está resaltado ese: seguir esperando sin repetir la animación
+          // NOVEDAD:guia-ordenada — en una acta abierta el paso no se da por terminado hasta que el nodo sea estable (dos lecturas seguidas): si la pantalla se repinta, se vuelve a buscar
+          if (enActa && el && !duro && !lecturaEstable) return
           terminado = !esperaCasilla
-          if (!esperaCasilla) mo?.disconnect()
+          if (!esperaCasilla) {
+            resuelto = true
+            resaltado = true
+            limpiarPasoActa()
+          }
           if (elGuia.current && elGuia.current !== el) elGuia.current.classList.remove('guia-foco', 'guia-foco-entra')
           if (focoAnterior.current && focoAnterior.current !== el) focoAnterior.current.classList.remove('guia-foco', 'guia-foco-entra')
           if (el && focoAnterior.current !== el) {
@@ -454,6 +524,13 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
           if (el) setEncontrado((k) => k + 1)
           return
         }
+        if (enActa && el && !duro && !lecturaEstable) {
+          t = window.setTimeout(buscar, 250) // otra lectura para confirmar que el nodo es el mismo
+          return
+        }
+        resuelto = true
+        resaltado = true
+        limpiarPasoActa()
         el?.classList.add('guia-foco')
         elGuia.current = el
         el?.scrollIntoView({ behavior: noTapa && sinMovimiento() ? 'auto' : 'smooth', block: baja ? 'nearest' : 'center' })
@@ -481,7 +558,12 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
       } else if (conEjemplos && ejemplo) {
         setSinEl(true)
         rendir()
-      } else if (segunAcceso) {
+      } else if (paso.soloPropia && completos && paso.ejemploPasos) {
+        // NOVEDAD:guia-ordenada — un paso de acta con ejemploPasos nunca se salta: termina en su ejemplo
+        setActaReal(false)
+        ejemploMostrado = true
+        rendir()
+      } else if (segunAcceso && !paso.soloPropia) {
         // el paso saltado se quita de la lista: el contador («Paso i de N») cuenta solo lo que sí se ve
         rendir()
         const resto = pasos.filter((_, k) => k !== i)
@@ -492,25 +574,73 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
         } else setPasos([])
       } else rendir()
     }
+    // NOVEDAD:guia-ordenada — tope DURO del recorrido de una acta: al vencer se resalta el nodo válido que haya (aunque no esté estable) o se muestra el ejemplo; sin reintentos infinitos
     armarTope()
+    if (llevaAlActa && paso.soloPropia && paso.llevaA && !llevaFicha && paso.objetivoActa) {
+      duroT = window.setTimeout(() => {
+        if (terminado || !decidirDuro({ resuelto, vigente: vigente(), vivo })) return
+        resuelto = true
+        duro = true
+        agotado = true
+        intentos = 99
+        // se bloquea la navegación tardía de /actas y /actas/:id (token + ejemploMostrado) y, si aún no había acta elegida, se pasa al ejemplo
+        ejemploMostrado = true
+        if (!objReal) {
+          ac?.abort()
+          setActaReal(false)
+          armado = true
+        }
+        buscar()
+        // regla de terminación: resaltado, ejemplo o solo el texto; nunca queda sin estado (con o sin movimiento natural)
+        if (decidirTerminacion({ nodoValido: resaltado, tieneEjemplo, esDeActa: true }) !== 'resaltar') rendir()
+        limpiarPasoActa()
+      }, TOPE_DURO_ACTA)
+    }
     if (llevaAlActa && paso.llevaA && !llevaFicha && paso.objetivoActa) {
       // solo lectura de la lista de actas que la persona ya ve: la más reciente en el estado que pide el paso
-      api<{ actas: { id: number; estado: string; actualizado: string; propia?: boolean }[] }>('/actas', ac ? { signal: ac.signal } : undefined)
-        .then((d) => {
-          if (!vivo) return
-          const a = d.actas.filter((x) => x.estado === paso.llevaA && (!paso.soloPropia || x.propia)).sort((x, y) => String(y.actualizado).localeCompare(String(x.actualizado)))[0]
+      const pedir = () => api<{ actas: { id: number; tipo?: string; estado: string; actualizado: string; propia?: boolean }[] }>('/actas', ac ? { signal: ac.signal } : undefined)
+      // NOVEDAD:guia-ordenada — la lista se pide una vez por recorrido y se reutiliza (sin señal de cancelación, para que otro paso pueda usarla)
+      const clave = `${usuario?.id ?? ''}|${recorrido.current}`
+      const pedirLista = () => api<{ actas: { id: number; tipo?: string; estado: string; actualizado: string; propia?: boolean }[] }>('/actas')
+      const lista = paso.soloPropia ? listaDeRecorrido(memoActas.current, clave, pedirLista) : pedir()
+      lista
+        .then(async (d) => {
+          if (!puedeLlevarAlActa({ vivo, ejemploMostrado, vigente: vigente() })) return
+          // NOVEDAD:guia-ordenada — la acta de trabajo del recorrido se elige una vez (la propia que sirve) y los pasos seguidos siguen en ella; «formato»: solo sirven las de un formato con esa sección
+          const familiaDe = (tipo: string) => formulario(tipo)?.familia
+          let a = actaDelPaso(d.actas, paso, familiaDe, memoActas.current.trabajo)
+          // el borrador de trabajo pudo finalizarse o borrarse durante el recorrido: se comprueba SIEMPRE en el servidor antes de abrirlo (también si llega como respaldo);
+          // solo los pasos dueños de la acta de trabajo (sin formato fijo) la descartan; uno de inspección que no la encuentra vigente solo muestra su ejemplo
+          if (a && debeValidarTrabajo({ paso, acta: a, trabajo: memoActas.current.trabajo })) {
+            const sigueBorrador = await api<{ acta?: { estado?: string } }>(`/actas/${a.id}`, ac ? { signal: ac.signal } : undefined).then((r) => r.acta?.estado === 'borrador').catch(() => false)
+            if (!puedeLlevarAlActa({ vivo, ejemploMostrado, vigente: vigente() })) return
+            if (!sigueBorrador) {
+              if (!duenoDelTrabajo(paso)) a = undefined
+              else {
+                descartarTrabajo(memoActas.current)
+                const nueva = await listaDeRecorrido(memoActas.current, clave, pedirLista)
+                if (!puedeLlevarAlActa({ vivo, ejemploMostrado, vigente: vigente() })) return
+                a = actaDelPaso(nueva.actas, paso, familiaDe, undefined)
+              }
+            }
+          }
+          // solo los pasos de la guía nueva (soloPropia) y sin exigir formato fijan la acta de trabajo; los viejos nunca la usan ni la escriben
+          if (duenoDelTrabajo(paso) && a && a.estado === 'borrador' && a.propia) memoActas.current.trabajo = a.id
           if (!a) {
             setActaReal(false)
+            // sin ninguna acta que sirva se muestra el ejemplo sin abrir nada: si el paso ya había salido de /actas, vuelve a su lista
+            if (paso.soloPropia && rutaActual() !== paso.ruta) navegar(paso.ruta)
             rendir()
             return
           }
           objReal = paso.objetivoActa
           rutaActa = `/actas/${a.id}`
           setActaReal(true)
-          navegar(rutaActa)
+          if (rutaActual() !== rutaActa) navegar(rutaActa)
           if (natural) {
             armarBusqueda()
             buscar()
+            if (paso.soloPropia) sondeo = window.setInterval(() => { if (!vivo || terminado) window.clearInterval(sondeo); else buscar() }, 250)
           } else t = window.setTimeout(buscar, 250)
         })
         .catch(() => {
@@ -566,10 +696,8 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     return () => {
       vivo = false
       ac?.abort()
-      window.clearTimeout(t)
-      window.clearTimeout(tardoT)
-      window.clearTimeout(topeT)
-      mo?.disconnect()
+      pasoToken.current++
+      limpiarPasoActa()
       if (natural) {
         // NOVEDAD:guia-movimiento-natural — el resaltado se queda hasta que el paso siguiente señale otra cosa (o se cierre la guía): así no parpadea
         el?.classList.remove('guia-foco-entra')
