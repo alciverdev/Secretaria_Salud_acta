@@ -819,6 +819,8 @@ router.get('/:id', rateLimit({ name: 'contrato-ficha', max: 300, windowSec: 900 
         if (saldosOn && alc && puedeEn(alc, c.componenteId) && adics.some((x) => !x.rp2?.numero) && (await adicionesRp2NumeroDespuesActivo(req))) ficha.puedeEscribirRp2 = true
         if (adics.length && alc && puedeEn(alc, c.componenteId) && cuenta?.acceso === 'activa' && cuenta.activo === false && c.fechaFin && c.fechaFin >= hoyColombia()) ficha.activarCuenta = { puede: true, nuevoFin: c.fechaFin, desactivadaPor: cuenta.desactivadaPorVencimiento ? 'vencimiento' : 'persona' }
       }
+      // NOVEDAD:mi-contrato-mas-claro: a la persona titular que no puede elegir el dato no le llegan las diferencias entre el contrato y el acta (es una revisión interna)
+      if (c.userId === req.user.id && !puedeElegir(req.user, c) && (await novedadActiva('mi-contrato-mas-claro'))) ficha.vigente.diferencias = []
       if (!montos) sinMontos(ficha, (await rondaActiva(req)) || saldosOn, saldosOn) // NOVEDAD:seguridad-ronda-1 / NOVEDAD:contratos-cronograma-saldos: también sin importes en la forma de pago, el anticipo ni los textos libres del cronograma
     }
   } else if (await fichaUnicaActiva(req) && !puedeMontos(req.user, c)) sinMontos(ficha, await rondaActiva(req))

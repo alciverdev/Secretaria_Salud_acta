@@ -3,6 +3,7 @@ import { api, ApiError } from '../../lib/api.ts'
 import { CUENTA, pesos } from '../../lib/contratos/formato.ts'
 import BotonEliminar from '../../components/Eliminar.tsx' // NOVEDAD:eliminar-logico
 import { navegar } from '../../lib/ruta.ts'
+import { useNovedad } from '../../lib/novedad.ts' // NOVEDAD:mi-contrato-mas-claro
 import type { SaldosContrato } from '../../../shared/contratos/index.js'
 
 // NOVEDAD:contratos-carga — ficha del contrato, solo lectura.
@@ -44,7 +45,7 @@ const GRUPOS: { titulo: string; campos: [string, string][] }[] = [
 
 /** NOVEDAD:contratos-ficha-unica — la sección «CDP y rubro» con los datos vigentes (los del acta si hay acta). */
 const CAMPOS_CDP: [string, string][] = [['cdpNumero', 'Número del CDP'], ['cdpFecha', 'Fecha del CDP'], ['cdpValor', 'Valor del CDP'], ['rpNumero', 'Número del RP'], ['rpValor', 'Valor del RP'], ['rpFecha', 'Fecha del RP'], ['rubro', 'Rubro'], ['concepto', 'Concepto'], ['formaPago', 'Forma de pago']]
-function SeccionCdp({ v }: { v: Vigente }) {
+function SeccionCdp({ v, claro }: { v: Vigente; claro?: boolean }) {
   const filas = CAMPOS_CDP.filter(([k]) => v.campos[k])
   return (
     <section data-guia="ficha-cdp" className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
@@ -52,7 +53,7 @@ function SeccionCdp({ v }: { v: Vigente }) {
       {filas.length ? (
         <dl className="grid gap-2 text-sm sm:grid-cols-2">
           {filas.map(([k, r]) => (
-            <div key={k}><dt className="text-slate-500">{r}{v.campos[k].origen !== v.origen ? <Origen o={v.campos[k].origen} /> : null}</dt><dd className="break-words">{ver(v.campos[k].valor)}</dd></div>
+            <div key={k} className={claro && ver(v.campos[k].valor).length > LARGO ? 'sm:col-span-2' : undefined}><dt className="text-slate-500">{r}{v.campos[k].origen !== v.origen ? <Origen o={v.campos[k].origen} /> : null}</dt><dd className="break-words">{claro ? <TextoLargo t={ver(v.campos[k].valor)} nombre={r} /> : ver(v.campos[k].valor)}</dd></div>
           ))}
         </dl>
       ) : <p className="text-sm text-slate-600">Todavía no hay datos de CDP.</p>}
@@ -61,6 +62,17 @@ function SeccionCdp({ v }: { v: Vigente }) {
 }
 
 const LARGO = 160
+/** NOVEDAD:mi-contrato-mas-claro — un texto largo sale recortado con «Ver todo»; abierto, cada PARÁGRAFO va en su propio párrafo. */
+function TextoLargo({ t, nombre }: { t: string; nombre: string }) {
+  const [abierto, setAbierto] = useState(false)
+  if (t.length <= LARGO) return <>{t}</>
+  return (
+    <div className="max-w-prose space-y-2">
+      {abierto ? t.split(/(?=PAR[AÁ]GRAFO\s)/i).map((p, i) => <p key={i}>{p.trim()}</p>) : <p>{t.slice(0, t.lastIndexOf(' ', LARGO) || LARGO)}…</p>}
+      <button type="button" aria-expanded={abierto} aria-label={`${abierto ? 'Ver menos' : 'Ver todo'}: ${nombre}`} onClick={() => setAbierto(!abierto)} className="min-h-[44px] min-w-[44px] font-semibold text-sky-800 underline">{abierto ? 'Ver menos' : 'Ver todo'}</button>
+    </div>
+  )
+}
 /** NOVEDAD:contratos-elegir-dato — un texto; si pasa de ~160 caracteres se pliega con «Ver más». */
 function TextoDato({ rotulo, v }: { rotulo: string; v: string | number }) {
   const t = ver(v)
@@ -374,6 +386,7 @@ function ActivarCuentaInactiva({ id, info, alCambiar }: { id: number; info: Acti
 export default function FichaContrato({ id, propia = false }: { id: number; propia?: boolean }) {
   const [d, setD] = useState<Detalle | null>(null)
   const [error, setError] = useState('')
+  const claro = useNovedad('mi-contrato-mas-claro') && propia // NOVEDAD:mi-contrato-mas-claro: en «Mi contrato» no sale ese aviso (aunque la persona tenga permisos) y los textos largos van recogidos
   const cargar = useCallback(() => api<{ contrato: Detalle }>(`/contratos/${id}`).then((r) => setD(r.contrato)).catch((e) => setError(e instanceof ApiError ? e.message : 'No se pudo cargar la ficha.')), [id])
   useEffect(() => {
     void cargar()
@@ -406,14 +419,14 @@ export default function FichaContrato({ id, propia = false }: { id: number; prop
           {!propia && d.activarCuenta?.puede ? <ActivarCuentaInactiva id={d.id} info={d.activarCuenta} alCambiar={() => void cargar()} /> : null}
           {d.adiciones?.length ? <SeccionAdiciones lista={d.adiciones} total={d.valorContrato} id={d.id} puedeRp2={!propia && d.puedeEscribirRp2} alCambiar={() => void cargar()} /> : null}
           {!propia && d.activacion ? <ActivarCuenta id={d.id} cuenta={d.cuenta} act={d.activacion} alCambiar={() => void cargar()} /> : null}
-          {vig?.diferencias.length ? <AvisoDiferencias lista={vig.diferencias} id={d.id} elegir={vig.puedeElegir !== undefined} puede={!propia && Boolean(vig.puedeElegir)} alCambiar={() => void cargar()} /> : null}
-          {vig ? <SeccionCdp v={vig} /> : null}
+          {!claro && vig?.diferencias.length ? <AvisoDiferencias lista={vig.diferencias} id={d.id} elegir={vig.puedeElegir !== undefined} puede={!propia && Boolean(vig.puedeElegir)} alCambiar={() => void cargar()} /> : null}
+          {vig ? <SeccionCdp v={vig} claro={claro} /> : null}
           {GRUPOS.filter((g) => !(vig && g.titulo === 'CDP y rubro')).map((g) => (
             <section key={g.titulo} className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
               <h3 className="font-bold">{g.titulo}</h3>
               <dl className="grid gap-2 text-sm sm:grid-cols-2">
                 {g.campos.filter(([k]) => f[k] !== undefined && f[k] !== '' && f[k] !== null).map(([k, r]) => (
-                  <div key={k} className={k === 'objeto' ? 'sm:col-span-2' : ''}><dt className="text-slate-500">{r}{vig?.campos[k] ? <Origen o={vig.campos[k].origen} /> : null}</dt><dd className="break-words">{vig?.campos[k] ? String(vig.campos[k].valor) : String(f[k])}</dd></div>
+                  <div key={k} className={k === 'objeto' || (claro && String(vig?.campos[k]?.valor ?? f[k]).length > LARGO) ? 'sm:col-span-2' : ''}><dt className="text-slate-500">{r}{vig?.campos[k] ? <Origen o={vig.campos[k].origen} /> : null}</dt><dd className="break-words">{claro ? <TextoLargo t={String(vig?.campos[k]?.valor ?? f[k])} nombre={r} /> : vig?.campos[k] ? String(vig.campos[k].valor) : String(f[k])}</dd></div>
                 ))}
               </dl>
             </section>

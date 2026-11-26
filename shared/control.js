@@ -1288,6 +1288,27 @@ export const NOVEDADES = [
     requiere: ['guia-ordenada', 'guia-segun-acceso', 'actas-formatos-completos'],
     pasos: [{ ruta: '/actas/practica', objetivo: 'acta-practica', titulo: 'Acta de práctica', texto: 'Es de mentira: toca lo que quieras, nada se guarda.' }],
   },
+  // NOVEDAD:mi-contrato-mas-claro
+  {
+    id: 'mi-contrato-mas-claro',
+    modulo: 'Usuarios',
+    titulo: 'Mi contrato más claro: sin avisos internos y con los textos largos recogidos',
+    corto: 'Mi contrato más claro y corto',
+    desc: 'En «Mi contrato» la persona contratista ya no ve el recuadro «El contrato y el acta no coinciden»: es una revisión interna de quien carga los documentos. Sigue viendo el dato que vale. Además, los textos largos (como la forma de pago) salen a todo lo ancho, recortados, con el botón «Ver todo», y al abrirlos van separados por párrafos. Quienes cargan contratos o actas lo siguen viendo igual en «Contratos». Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-mi-ficha'],
+    pasos: [{ ruta: '/mi-contrato', objetivo: 'mi-contrato-ficha', titulo: 'Tu contrato, más claro', texto: 'Ves solo los datos que valen de tu contrato.' }],
+  },
+  // NOVEDAD:acta-general-opcional
+  {
+    id: 'acta-general-opcional',
+    modulo: 'Usuarios',
+    titulo: 'El acta general se puede quitar de un subcomponente',
+    corto: 'Acta general: ahora se puede quitar',
+    desc: 'En Componentes, el «Acta general de IVC» ya no sale marcada y bloqueada con «(va en todos)»: se puede quitar o volver a poner en cada subcomponente. Sigue marcada en todos mientras nadie la quite. Quien la tenga quitada no la ve al crear un acta de ese subcomponente; las actas ya hechas no cambian. Sin esta novedad vuelve a ir en todos, como hoy.',
+    requiere: ['actas-salud-ambiental', 'guia-segun-acceso'],
+    perm: 'usuarios.admin',
+    pasos: [{ ruta: '/componentes', objetivo: 'subcomponentes', titulo: 'Acta general', texto: 'En los formatos de cada subcomponente puedes quitarla o ponerla.' }],
+  },
 ]
 
 export const esBase = (content, id) => Array.isArray(content?.devBase) && content.devBase.includes(id)

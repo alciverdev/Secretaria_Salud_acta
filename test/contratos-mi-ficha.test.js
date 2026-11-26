@@ -22,6 +22,16 @@ test('«Mi contrato»: el servidor la exige antes de pedir sesión y solo entreg
   assert.match(leer('server/src/miFicha.js'), /novedadActiva\('contratos-mi-ficha'\)/)
 })
 
+test('«Mi contrato» más claro: novedad aparte, en pantalla y servidor, sin quitar el aviso a quien puede elegir', async () => {
+  const { NOVEDADES } = await import('../shared/control.js')
+  const n = NOVEDADES.find((x) => x.id === 'mi-contrato-mas-claro')
+  assert.deepEqual(n.requiere, ['contratos-mi-ficha'])
+  assert.ok(n.pasos.length === 1 && n.corto.split(/\s+/).length <= 8)
+  assert.ok(leer('server/src/routes/contratos.js').includes("c.userId === req.user.id && !puedeElegir(req.user, c) && (await novedadActiva('mi-contrato-mas-claro'))"))
+  const ficha = leer('src/pages/contratos/Ficha.tsx')
+  assert.ok(ficha.includes("useNovedad('mi-contrato-mas-claro') && propia") && ficha.includes('!claro && vig?.diferencias.length') && ficha.includes('claro ? <TextoLargo'))
+})
+
 test('«Mi contrato»: la ficha propia no trae botones de gestión', () => {
   const ficha = leer('src/pages/contratos/Ficha.tsx')
   for (const trozo of ['{propia ? null : <BotonEliminar', '!propia && d.activarCuenta', '!propia && d.puedeEscribirRp2', '!propia && d.activacion', '!propia && Boolean(vig.puedeElegir)', '!propia && d.puedePagos']) assert.ok(ficha.includes(trozo), trozo)

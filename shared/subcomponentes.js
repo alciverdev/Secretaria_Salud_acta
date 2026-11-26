@@ -20,7 +20,10 @@ export function formatosDelComponente(c, ambiental = false, muestras = false) {
   return /ambiental/.test(sinTildes(c?.nombre)) ? validos : []
 }
 
-export function formatosDeSub(s, ambiental = false, muestras = false) {
+// NOVEDAD:acta-general-opcional — marca guardada en el subcomponente cuando se le QUITÓ el acta general. No es un formato (nunca sale en las listas) y sin la novedad se ignora.
+export const SIN_ACTA_GENERAL = '-acta-general'
+
+export function formatosDeSub(s, ambiental = false, muestras = false, opcional = false) {
   const validos = formatosValidos(ambiental, muestras)
   const nombre = sinTildes(s?.nombre)
   const guardados = Array.isArray(s?.formatos) ? s.formatos.filter((id) => validos.includes(id)) : null
@@ -30,5 +33,7 @@ export function formatosDeSub(s, ambiental = false, muestras = false) {
   if (!ambiental) return conMuestras.length ? [...base, ...conMuestras] : base
   // el acta general es de todos los subcomponentes; la de vivienda transitoria, de Respel mientras no se elija otra cosa
   const extra = guardados ? [] : /respel/.test(nombre) ? ['vivienda-transitoria'] : []
+  // NOVEDAD:acta-general-opcional: quitada a propósito en este subcomponente
+  if (opcional && Array.isArray(s?.formatos) && s.formatos.includes(SIN_ACTA_GENERAL)) return [...new Set([...base, ...conMuestras, ...extra])].filter((id) => id !== 'acta-general')
   return [...new Set([...base, ...conMuestras, ...extra, 'acta-general'])]
 }

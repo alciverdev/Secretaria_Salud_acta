@@ -92,12 +92,13 @@ const formatosOfrecidos = (ambiental: boolean, muestras: boolean) => ({
 // «Formatos por componente» (delComponente): solo los formatos que tiene su componente
 function Formatos({ s, guardar, ambiental, delComponente }: { s: Subcomponente; guardar: (formatos: string[]) => Promise<void>; ambiental: boolean; delComponente?: string[] }) {
   const elegidos = s.formatos ?? []
+  const opcional = useNovedad('acta-general-opcional') // NOVEDAD:acta-general-opcional: con ella el acta general se puede quitar
   const ofrecidos = formatosOfrecidos(ambiental, useContext(MuestrasContext))
   const lista = ofrecidos.lista.filter((f) => !delComponente || delComponente.includes(f.id))
   if (delComponente && !delComponente.length)
     return <p className="mt-2 rounded-lg bg-white px-3 py-2 text-sm text-slate-600 ring-1 ring-black/5">Este componente todavía no tiene formatos de actas. Usa «Migrar formatos» del componente.</p>
   const grupos = ofrecidos.grupos
-  const fijo = (id: string) => ambiental && id === 'acta-general' && lista.some((f) => f.id === id)
+  const fijo = (id: string) => ambiental && !opcional && id === 'acta-general' && lista.some((f) => f.id === id)
   const poner = (id: string, si: boolean) => guardar(si ? [...elegidos, id] : elegidos.filter((x) => x !== id))
   return (
     <details className="group/f mt-2 rounded-lg bg-white ring-1 ring-black/5">

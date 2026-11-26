@@ -43,8 +43,9 @@ async function misSubcomponentes(req, ambiental = false, muestras = false) {
   // «Formatos por componente»: dentro de los formatos que tiene su componente
   const porComp = hasDevKey(req) || novedadAprobada(await readContent(), 'formatos-por-componente')
   const comps = porComp ? await listarComponentes() : []
+  const opcional = ambiental && (hasDevKey(req) || novedadAprobada(await readContent(), 'acta-general-opcional')) // NOVEDAD:acta-general-opcional
   const delComp = (s) => (porComp ? formatosDelComponente(comps.find((c) => c.id === s.componenteId), ambiental, muestras) : null)
-  return ids.map((id) => todos.find((s) => s.id === id && s.activo)).filter(Boolean).map((s) => ({ id: s.id, nombre: s.nombre, principal: s.id === req.user.subcomponenteId, formatos: formatosDeSub(s, ambiental, muestras).filter((f) => !delComp(s) || delComp(s).includes(f)) }))
+  return ids.map((id) => todos.find((s) => s.id === id && s.activo)).filter(Boolean).map((s) => ({ id: s.id, nombre: s.nombre, principal: s.id === req.user.subcomponenteId, formatos: formatosDeSub(s, ambiental, muestras, opcional).filter((f) => !delComp(s) || delComp(s).includes(f)) }))
 }
 /** Máximo de actas que cada persona envía por correo en un día. */
 export const ENVIOS_POR_DIA = 40

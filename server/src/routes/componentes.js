@@ -8,7 +8,7 @@ import { gestion, gestiona, liderAdminActivo } from '../gestion.js'
 import { PERMISO_LIDERES, tiene } from '../../../shared/visitas.js'
 import { HttpError, hasDevKey } from '../security.js'
 import { readContent } from '../store.js'
-import { formatosDeSub, formatosDelComponente, formatosValidos } from '../../../shared/subcomponentes.js'
+import { SIN_ACTA_GENERAL, formatosDeSub, formatosDelComponente, formatosValidos } from '../../../shared/subcomponentes.js'
 
 // Componentes (novedad «componentes»): el administrador los crea —nombre y la sigla que sale en el número del acta (SSD-SA-2026-01)—
 // y asigna a qué componente pertenece cada persona. El consecutivo de las actas es de cada componente.
@@ -46,8 +46,10 @@ const conAmbiental = async (req) => hasDevKey(req) || novedadAprobada(await read
 const conMuestras = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'acta-toma-muestras-alimentos')
 // «Formatos por componente»: cada componente usa solo los formatos que se le migraron
 const conPorComponente = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'formatos-por-componente')
+// «El acta general se puede quitar»
+const conGeneralOpcional = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), 'acta-general-opcional') // NOVEDAD:acta-general-opcional
 /** Los formatos de un subcomponente, dentro de los de su componente (con la novedad). */
-const formatosSub = (s, comp, ambiental, porComp, muestras = false) => (porComp ? formatosDeSub(s, ambiental, muestras).filter((f) => formatosDelComponente(comp, ambiental, muestras).includes(f)) : formatosDeSub(s, ambiental, muestras))
+const formatosSub = (s, comp, ambiental, porComp, muestras = false, opcional = false) => (porComp ? formatosDeSub(s, ambiental, muestras, opcional).filter((f) => formatosDelComponente(comp, ambiental, muestras).includes(f)) : formatosDeSub(s, ambiental, muestras, opcional))
 const exigirEquipo = async (req) => {
   if (!(await conEquipo(req))) throw new HttpError(403, 'Esta opción no está disponible.', { code: 'NOVELTY_PENDING' })
 }
@@ -61,9 +63,10 @@ router.get('/', h(async (req, res) => {
   const ambiental = equipo && (await conAmbiental(req))
   const muestras = equipo && (await conMuestras(req))
   const porComp = equipo && (await conPorComponente(req))
+  const opcional = ambiental && (await conGeneralOpcional(req)) // NOVEDAD:acta-general-opcional
   const comps = await listarComponentes()
   const usuarios = (await listarUsuarios()).map((u) => ({ id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol, activo: u.activo, componenteId: u.componenteId, ...(sub ? { subcomponenteId: u.subcomponenteId } : {}), ...(equipo ? { apoyo: u.apoyo, lider: u.lider } : {}) }))
-  const subs = sub ? (await listarSubcomponentes()).map((s) => (equipo ? { ...s, formatos: formatosSub(s, comps.find((c) => c.id === s.componenteId), ambiental, porComp, muestras) } : { id: s.id, componenteId: s.componenteId, nombre: s.nombre, activo: s.activo, creado: s.creado })) : null
+  const subs = sub ? (await listarSubcomponentes()).map((s) => (equipo ? { ...s, formatos: formatosSub(s, comps.find((c) => c.id === s.componenteId), ambiental, porComp, muestras, opcional) } : { id: s.id, componenteId: s.componenteId, nombre: s.nombre, activo: s.activo, creado: s.creado })) : null
   res.json({ componentes: porComp ? comps.map((c) => ({ ...c, formatos: formatosDelComponente(c, ambiental, muestras) })) : comps.map(({ formatos: _f, ...c }) => c), usuarios, ...(subs ? { subcomponentes: subs } : {}), ...(equipo ? { equipo: true } : {}), ...(ambiental ? { ambiental: true } : {}), ...(muestras ? { muestras: true } : {}), ...(porComp ? { porComponente: true } : {}) })
 }))
 
@@ -94,10 +97,12 @@ router.put('/subcomponentes/:id', h(async (req, res) => {
     const permitidos = porComp ? formatosDelComponente(await componentePorId(s.componenteId), ambiental, muestras) : formatosValidos(ambiental, muestras)
     if (!Array.isArray(b.formatos) || b.formatos.some((f) => !permitidos.includes(f))) throw new HttpError(400, porComp ? 'Ese formato no es de este componente. Migra primero el formato al componente.' : 'Formatos: alguno no existe.')
     formatos = [...new Set(b.formatos)]
+    // NOVEDAD:acta-general-opcional: si se guarda sin el acta general pudiendo tenerla, se anota que se quitó (si no, volvería sola)
+    if (ambiental && permitidos.includes('acta-general') && !formatos.includes('acta-general') && (await conGeneralOpcional(req))) formatos.push(SIN_ACTA_GENERAL)
   }
   if (nombre !== undefined && (nombre.length < 2 || nombre.length > 80)) throw new HttpError(400, 'Escribe el nombre del subcomponente (2 a 80 caracteres).')
   const n = await actualizarSubcomponente(s.id, { nombre, activo: b.activo, formatos })
-  res.json({ subcomponente: { ...n, formatos: formatosSub(n, await componentePorId(n.componenteId), ambiental, await conPorComponente(req), muestras) } })
+  res.json({ subcomponente: { ...n, formatos: formatosSub(n, await componentePorId(n.componenteId), ambiental, await conPorComponente(req), muestras, ambiental && (await conGeneralOpcional(req))) } })
 }))
 
 router.post('/', h(async (req, res) => {

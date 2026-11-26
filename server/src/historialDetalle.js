@@ -142,7 +142,7 @@ export async function instantanea(ref) {
     leyo()
     const s = await subcomponentePorId(ref.id)
     if (!s) return null
-    return { objeto: { tipo: 'Subcomponente', id: s.id, nombre: s.nombre, descripcion: C(s.componenteId) }, componenteId: s.componenteId ?? null, campos: { Nombre: s.nombre, Activo: sino(s.activo !== false), Formatos: (s.formatos ?? []).map(formatoNombre) } }
+    return { objeto: { tipo: 'Subcomponente', id: s.id, nombre: s.nombre, descripcion: C(s.componenteId) }, componenteId: s.componenteId ?? null, campos: { Nombre: s.nombre, Activo: sino(s.activo !== false), Formatos: (s.formatos ?? []).filter((f) => f !== '-acta-general' /* NOVEDAD:acta-general-opcional: marca interna, no es un formato */).map(formatoNombre) } }
   }
   if (ref.tipo === 'acta') {
     leyo()
