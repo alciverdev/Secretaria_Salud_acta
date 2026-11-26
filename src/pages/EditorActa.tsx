@@ -21,6 +21,7 @@ import { useSucio } from '../lib/consolaLimpia.tsx'
 import { clasificarFallo, motivoRechazo, textoGuardado } from '../../shared/autoguardado.js'
 import { useReintentoAutoguardado } from '../lib/autoguardado.ts'
 import { useNovedad } from '../lib/novedad.ts'
+import { actaPractica, anotarPractica } from '../lib/actaPractica.ts' // NOVEDAD:guia-acta-practica
 
 // Editor de un documento: se llena en la visita, se guarda solo mientras se escribe, calcula la calificación en vivo (inspección),
 // recoge las firmas de cada formato y, al finalizar, recibe el número SSD-SIGLA-AÑO-#. Después: PDF igual al formato oficial y envío por correo.
@@ -331,13 +332,14 @@ async function abrirPdf(id: number, numero: string | null, nativo = false) {
   setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
-export default function EditorActa({ id }: { id: number }) {
-  const [acta, setActa] = useState<Acta | null>(null)
-  const [propia, setPropia] = useState(false)
-  const [datos, setDatos] = useState<Datos>({})
-  const [guardado, setGuardado] = useState<'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error' | 'sinconexion' | 'rechazado'>('listo')
+// NOVEDAD:guia-acta-practica — `practica`: el acta de práctica de la guía (ver lib/actaPractica.ts). Con ella NINGUNA acción llega al servidor.
+export default function EditorActa({ id, practica }: { id: number; practica?: 'borrador' | 'finalizada' }) {
+  const [acta, setActa] = useState<Acta | null>(() => (practica ? (actaPractica(practica === 'finalizada') as Acta) : null))
+  const [propia, setPropia] = useState(Boolean(practica))
+  const [datos, setDatos] = useState<Datos>(() => (practica ? actaPractica(false).datos : {}))
+  const [guardado, setGuardado] = useState<'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error' | 'sinconexion' | 'rechazado'>(practica ? 'guardado' : 'listo')
   const [error, setError] = useState('')
-  useSucio('acta', guardado === 'pendiente' || guardado === 'guardando' || guardado === 'error' || guardado === 'sinconexion' || guardado === 'rechazado') // NOVEDAD:consola-limpia (y autoguardado-reintento)
+  useSucio('acta', !practica && (guardado === 'pendiente' || guardado === 'guardando' || guardado === 'error' || guardado === 'sinconexion' || guardado === 'rechazado')) // NOVEDAD:consola-limpia (y autoguardado-reintento)
   const [firmando, setFirmando] = useState<null | { grupo: string; i: number }>(null)
   const [confirmar, setConfirmar] = useState(false)
   const [ocupado, setOcupado] = useState('')
@@ -358,7 +360,7 @@ export default function EditorActa({ id }: { id: number }) {
   // «Sin notas sobre la raya del PDF»: no se explica en pantalla que lo vacío se anula con una raya (el PDF lo sigue haciendo)
   const sinNotas = novedadAprobada(content, 'actas-sin-nota-raya')
   // «Eliminar borradores»: con el permiso, y confirmando dos veces
-  const puedeBorrar = novedadAprobada(content, 'actas-borrar-borradores') && puede(usuario, 'actas.borrar')
+  const puedeBorrar = !practica && novedadAprobada(content, 'actas-borrar-borradores') && puede(usuario, 'actas.borrar')
   // «Política de tratamiento de datos»: aviso de privacidad antes de que firme quien atiende la visita
   const conPrivacidad = novedadAprobada(content, 'legal-privacidad')
   // «Correo del acta: aceptación y baja»: el correo solo sale si quien atiende aceptó recibirlo
@@ -372,6 +374,7 @@ export default function EditorActa({ id }: { id: number }) {
   const datosValidados = novedadAprobada(content, 'actas-datos-validados') // NOVEDAD:actas-datos-validados
 
   useEffect(() => {
+    if (practica) return
     api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[] }>(`/actas/${id}`)
       .then((d) => {
         setActa(d.acta)
@@ -382,18 +385,18 @@ export default function EditorActa({ id }: { id: number }) {
         setEvidencias(Array.isArray(d.evidencias) ? d.evidencias : null)
       })
       .catch((e) => setError(e.message))
-  }, [id])
+  }, [id, practica])
 
   const def: Formulario | null = acta ? formulario(acta.tipo) : null
   const editable = Boolean(acta && acta.estado === 'borrador' && propia)
   // números de otras actas para sugerir (p. ej. el acta de aplicación de medida en el levantamiento o el anexo de congelamiento)
   const pideSugerencias = Boolean(def?.secciones?.some((s) => s.campos.some((c) => c.sugerir)))
   useEffect(() => {
-    if (!pideSugerencias) return
+    if (!pideSugerencias || practica) return
     api<{ actas: { tipo: string; numero: string | null; estado: string }[] }>('/actas')
       .then((d) => setOtras(d.actas))
       .catch(() => {})
-  }, [pideSugerencias])
+  }, [pideSugerencias, practica])
   const sugerenciasDe = (c: Campo) => (c.sugerir ? otras.filter((a) => a.tipo === c.sugerir && a.numero).map((a) => a.numero as string) : undefined)
 
   const [motivoGuardado, setMotivoGuardado] = useState('')
@@ -416,6 +419,10 @@ export default function EditorActa({ id }: { id: number }) {
       reintentoYa.current = false
       const enviar = ultimo.current
       if (!enviar) return
+      if (practica) {
+        anotarPractica(enviar)
+        return setGuardado('guardado')
+      }
       setGuardado('guardando')
       try {
         await api(`/actas/${id}`, { method: 'PUT', body: { datos: enviar } })
@@ -430,8 +437,19 @@ export default function EditorActa({ id }: { id: number }) {
       }
     }, inmediato ? 0 : 1500)
     return () => window.clearTimeout(t)
-  }, [datos, guardado, editable, id, AUTO])
+  }, [datos, guardado, editable, id, AUTO, practica])
   useReintentoAutoguardado(AUTO, guardado, () => { reintentoYa.current = true; setGuardado('pendiente') }) // NOVEDAD:autoguardado-reintento
+
+  // NOVEDAD:guia-acta-practica — la práctica se anota en memoria en cada cambio: la guía puede pasar de vista antes del guardado
+  useEffect(() => {
+    if (practica) anotarPractica(datos)
+  }, [datos, practica])
+  // NOVEDAD:guia-acta-practica — el aviso de la práctica sale flotando (se ve desde donde se tocó) y se quita solo
+  useEffect(() => {
+    if (!practica || !aviso) return
+    const t = window.setTimeout(() => setAviso(null), 6000)
+    return () => window.clearTimeout(t)
+  }, [practica, aviso])
 
   // «App accesible»: la confirmación de finalizar se cierra con Esc
   useEscape(confirmar, () => setConfirmar(false))
@@ -478,6 +496,12 @@ export default function EditorActa({ id }: { id: number }) {
 
   const finalizar = async () => {
     setConfirmar(false)
+    if (practica) {
+      anotarPractica(datos)
+      navegar('/actas/practica/final')
+      window.scrollTo({ top: 0 })
+      return
+    }
     setOcupado('Finalizando…')
     setError('')
     try {
@@ -495,6 +519,7 @@ export default function EditorActa({ id }: { id: number }) {
     }
   }
   const enviarCorreo = async () => {
+    if (practica) return setAviso({ ok: true, t: 'Es una práctica: no se envió ningún correo.' })
     if (variosCorreos && conAceptacion && !acepta) {
       // NOVEDAD:acta-correo-varios — el botón no queda apagado: se dice por qué no se envía y se lleva el foco a la casilla
       setFaltaAcepta(true)
@@ -548,6 +573,7 @@ export default function EditorActa({ id }: { id: number }) {
     }
   }
   const verPdf = async () => {
+    if (practica) return setAviso({ ok: true, t: 'Es una práctica: no se genera el PDF. En un acta real, aquí se descarga.' })
     setAviso(null)
     try {
       await abrirPdf(id, acta.numero, novedadAprobada(content, 'app-abrir-archivos'))
@@ -568,7 +594,13 @@ export default function EditorActa({ id }: { id: number }) {
         <p className="text-sm text-slate-600">{def.titulo}</p>
       </div>
 
-      {aviso && <p role="status" className={`rounded-xl p-3 text-sm ${aviso.ok ? 'bg-green-50 text-green-900' : 'bg-red-50 text-red-800'}`}>{aviso.t}</p>}
+      {practica && (
+        <p data-guia="acta-practica" role="note" className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <span className="mr-auto"><strong>Acta de práctica.</strong> No se guarda ni se envía nada.</span>
+          <a href="#/actas" className="inline-flex min-h-[44px] min-w-[44px] items-center rounded-lg border border-amber-700 bg-white px-3 font-semibold">Salir de la práctica</a>
+        </p>
+      )}
+      {aviso && <p role="status" className={`${practica ? `fixed inset-x-3 bottom-40 z-[1200] mx-auto max-w-md shadow-xl ${editable ? 'md:bottom-24' : 'md:bottom-auto md:top-20'} ` : ''}rounded-xl p-3 text-sm ${aviso.ok ? 'bg-green-50 text-green-900' : 'bg-red-50 text-red-800'}`}>{aviso.t}</p>}
 
       {acta.estado === 'finalizada' && (
         <section data-guia="acta-ver-pdf" className="space-y-3 rounded-2xl border border-green-200 bg-green-50 p-4">
@@ -610,6 +642,13 @@ export default function EditorActa({ id }: { id: number }) {
 
       {evidencias && (
         <EvidenciasActa acta={acta} def={def} propia={propia} visita={visita} evidencias={evidencias} cambiarVisita={setVisita} cambiarEvidencias={setEvidencias} />
+      )}
+
+      {practica && novedadAprobada(content, 'evidencias') && (
+        <section data-guia="acta-evidencias" className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <h3 className="font-bold">Evidencias de la visita</h3>
+          <p className="text-sm text-slate-600">En un acta real, al finalizarla cargas aquí las fotos de la visita: llevan solas la marca de agua. En la práctica no se suben fotos.</p>
+        </section>
       )}
 
       <fieldset disabled={!editable} className="space-y-4">
@@ -797,7 +836,7 @@ export default function EditorActa({ id }: { id: number }) {
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
       {editable && (
-        <div className="pb-safe fixed inset-x-0 bottom-[4.5rem] z-[950] border-t border-slate-200 bg-white/95 p-3 backdrop-blur md:bottom-0 md:left-72">
+        <div data-barra-fija={practica ? '' : undefined} className="pb-safe fixed inset-x-0 bottom-[4.5rem] z-[950] border-t border-slate-200 bg-white/95 p-3 backdrop-blur md:bottom-0 md:left-72">
           <div className="mx-auto flex max-w-6xl flex-wrap justify-end gap-2">
             {puedeBorrar && (
               <button type="button" disabled={Boolean(ocupado)} onClick={() => setBorrar(1)} className="mr-auto min-h-12 rounded-xl border border-red-300 px-4 font-medium text-red-800 disabled:opacity-60">Eliminar</button>

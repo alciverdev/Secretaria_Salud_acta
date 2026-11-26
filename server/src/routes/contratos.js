@@ -6,14 +6,16 @@ import { hashClave, requireAuth, requireIdentidad } from '../auth.js'
 import { DIAS_ENLACE, correoListo, fechaLarga, hoyColombia, nuevoToken, sha } from '../activacion.js' // NOVEDAD:primer-ingreso-cedula
 import { enviarCorreo } from '../correo.js'
 import { sumarIntento } from '../intentos.js'
-import { actaDeContrato, activarCuentaDeContrato, adicionesDeContrato, guardarAdicionDeContrato, escribirRp2DeAdicion, marcarPagosDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearActivacion, crearContratoConCuenta, fijarEleccion, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, ultimaActivacionDeUsuario, usuarioPorId, usuarioPorNombre, vigenciaDeCuenta } from '../datos.js'
+import { pdfsDeContrato } from '../almacen.js' // NOVEDAD:contratos-mi-ficha
+import { actaDeContrato, contratosDeUsuario, activarCuentaDeContrato, adicionesDeContrato, guardarAdicionDeContrato, escribirRp2DeAdicion, marcarPagosDeContrato, agregarHistorial, contratoPorId, contratoPorNumero, crearActivacion, crearContratoConCuenta, fijarEleccion, guardarActaDeContrato, listarComponentes, listarContratos, pagosDeContrato, supervisoresDeContrato, ultimaActivacionDeUsuario, usuarioPorId, usuarioPorNombre, vigenciaDeCuenta } from '../datos.js'
 import { adicionesFechasActivo, adicionesPagoUnicoActivo, adicionesRp2NumeroDespuesActivo, cronogramaSaldosActivo, pagosMarcadosActivo, adicionesRp2ValorActivo, alcanceContratos, contratosActasActivo, contratosAdicionesActivo, elegirDatoActivo, fichaUnicaActiva, primerIngresoActivo } from '../gestion.js'
 import { requireNovedad } from '../guardNovedad.js'
 import { rondaActiva } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 import { hoyVentana } from '../relojVentana.js'
 import { referenciaDePago } from '../referenciaPago.js' // NOVEDAD:contratos-pagos-marcados
 import { esAdminComponente } from '../../../shared/visitas.js'
-import { clientIp, HttpError, rateLimit } from '../security.js'
+import { clientIp, hasDevKey, HttpError, rateLimit } from '../security.js'
+import { novedadActiva } from '../novedadCache.js' // NOVEDAD:contratos-mi-ficha
 
 // NOVEDAD:contratos-carga — carga de contratos iniciales. El PDF nunca llega aquí: la web manda solo su TEXTO, y el servidor lo vuelve a leer
 // (analizar) y revisa TODO otra vez al guardar (guardar), sin confiar en lo que diga el cliente. Cada contrato crea la ficha y la cuenta
@@ -51,6 +53,8 @@ router.use('/:id/activar-cuenta', compuerta('contratos-adiciones'))
 router.use('/activacion', compuerta('primer-ingreso-cedula'))
 router.use('/:id/activacion', compuerta('primer-ingreso-cedula'))
 router.use('/:id/eleccion', compuerta('contratos-elegir-dato'))
+// NOVEDAD:contratos-mi-ficha — /mios (lo propio de quien entra) responde 403 NOVELTY_PENDING sin su novedad, antes de pedir sesión
+router.use('/mios', requireNovedad('contratos-mi-ficha'))
 router.use(requireNovedad('contratos-carga'), requireAuth, requireIdentidad)
 
 /** Exige el permiso (el general o quien lo tiene) y deja su alcance en req.alcance. */
@@ -644,6 +648,19 @@ router.get('/', rateLimit({ name: 'contrato-lista', max: 300, windowSec: 900 }),
   // NOVEDAD:primer-ingreso-cedula: solo con la novedad aprobada y el permiso; sin ella la respuesta es idéntica a hoy
   const activar = (await primerIngresoActivo(req)) && alcanceContratos(req.user, 'contratos.activar') ? { puedeActivar: true } : {}
   res.json({ contratos, ...activar, puedeCargar: Boolean(cargar), puedeVer: Boolean(ver), general: Boolean(cargar?.todo), componentes: cargar ? comps.filter((c) => c.activo && puedeEn(cargar, c.id)).map(sinComp) : [] })
+}))
+
+// NOVEDAD:contratos-mi-ficha — «Mi contrato»: los contratos de quien entra (solo los suyos, sea cual sea su rol) con sus PDF guardados. La ficha se lee con GET /:id y cada PDF con
+// GET /api/archivos-pdf/:id, que ya revisan que sea la persona titular. Los PDF solo salen con el almacén de PDF aprobado (sin él, `pdfs` no existe).
+router.get('/mios', rateLimit({ name: 'contrato-mios', max: 300, windowSec: 900 }), h(async (req, res) => {
+  const comps = await listarComponentes()
+  const conPdf = hasDevKey(req) || (await novedadActiva('almacen-pdf-neutro')) // la misma condición con la que existe la descarga
+  const contratos = []
+  for (const c of await contratosDeUsuario(req.user.id)) {
+    const pdfs = conPdf ? (await pdfsDeContrato(c.id)).map((x) => ({ id: x.id, tipo: x.tipo, adicion: x.tipo === 'adicion' ? Number(x.referencia.split(':')[1]) || null : null, nombre: x.nombre, tamano: x.tamano, guardado: x.subidoEn })) : null
+    contratos.push({ id: c.id, numeroContrato: c.numero, componente: nombreComp(comps, c.componenteId), ...(pdfs ? { pdfs } : {}) })
+  }
+  res.json({ contratos })
 }))
 
 // NOVEDAD:contratos-elegir-dato — elegir (o quitar la elección de) cuál dato vale cuando el contrato y el acta difieren. Solo guarda la elección: el dato del contrato y el del acta no se tocan.

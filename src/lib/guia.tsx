@@ -761,7 +761,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
       const pantalla = window.innerHeight
       // zona libre: sin el encabezado fijo de arriba ni la barra de abajo (celular)
       const encabezado = document.querySelector('header')?.getBoundingClientRect()
-      const barra = document.querySelector('nav.fixed')?.getBoundingClientRect()
+      const barra = (document.querySelector('[data-barra-fija]') ?? document.querySelector('nav.fixed'))?.getBoundingClientRect() // NOVEDAD:guia-acta-practica: la barra de botones del acta de práctica
       const zonaArriba = encabezado && encabezado.height > 0 ? Math.max(0, encabezado.bottom) : 0
       const zonaAbajo = barra && barra.height > 0 ? Math.min(pantalla, barra.top) : pantalla
       const maximo = Math.max(0, document.documentElement.scrollHeight - c.extra - pantalla)
@@ -918,7 +918,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
       const alto = caja.offsetHeight
       // zona libre: sin el encabezado fijo de arriba ni la barra de abajo (celular)
       const encabezado = document.querySelector('header')?.getBoundingClientRect()
-      const barra = document.querySelector('nav.fixed')?.getBoundingClientRect()
+      const barra = (document.querySelector('[data-barra-fija]') ?? document.querySelector('nav.fixed'))?.getBoundingClientRect() // NOVEDAD:guia-acta-practica: la barra de botones del acta de práctica
       const zonaArriba = encabezado && encabezado.height > 0 ? Math.max(0, encabezado.bottom) : 0
       const zonaAbajo = barra && barra.height > 0 ? Math.min(pantalla, barra.top) : pantalla
       const raiz = document.documentElement

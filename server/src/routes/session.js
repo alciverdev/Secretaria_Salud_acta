@@ -7,6 +7,7 @@ import { novedadAprobada } from '../../../shared/control.js'
 import { requireNovedad } from '../guardNovedad.js'
 import { readContent } from '../store.js'
 import { novedadActiva } from '../novedadCache.js'
+import { conContrato } from '../miFicha.js' // NOVEDAD:contratos-mi-ficha
 import { rondaActiva } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 import { actualizarPropio } from '../escrituraPropia.js' // NOVEDAD:seguridad-ronda-1
 import { clientIp, HttpError, rateLimit, redDe } from '../security.js'
@@ -76,7 +77,7 @@ router.post('/', rateLimit({ name: 'login', max: 10, windowSec: 900, origen: ori
   req.user = u // para el historial: quién entró
   await readContent() // al administrador de componente se le muestran sus permisos según lo aprobado en el Centro
   const entro = (await registrarSesion(u.id)) ?? u
-  res.json({ token: crearToken(u), usuario: deSesion(await comoAntigua(entro)) })
+  res.json({ token: crearToken(u), usuario: await conContrato(deSesion(await comoAntigua(entro))) })
 }))
 
 /**
@@ -91,14 +92,14 @@ async function comoAntigua(u) {
   return fecha && u.creado && Date.parse(u.creado) < Date.parse(fecha) ? { ...u, sesionPrevia: fecha } : u
 }
 
-router.get('/', requireAuth, h(async (req, res) => res.json({ usuario: deSesion(await comoAntigua(req.user)) })))
+router.get('/', requireAuth, h(async (req, res) => res.json({ usuario: await conContrato(deSesion(await comoAntigua(req.user))) })))
 
 router.put('/clave', requireAuth, rateLimit({ name: 'clave', max: 10, windowSec: 900 }), h(async (req, res) => {
   if (!(await claveCorrecta(String(req.body?.actual ?? ''), req.user.hash))) throw new HttpError(400, 'La contraseña actual no es correcta.')
   const nueva = validarClave(req.body?.nueva, { usuario: req.user.usuario, nombre: req.user.nombre })
   const u = await actualizarPropio(req, req.user.id, { hash: await hashClave(nueva) })
   // la sesión anterior deja de servir: se entrega una nueva
-  res.json({ token: crearToken(u), usuario: deSesion(await comoAntigua(u)) })
+  res.json({ token: crearToken(u), usuario: await conContrato(deSesion(await comoAntigua(u))) })
 }))
 
 // NOVEDAD:sesion-cierre-real — cerrar sesión revoca ese token en el servidor (ya no sirve aunque alguien lo haya copiado). La web nueva lo llama al salir;

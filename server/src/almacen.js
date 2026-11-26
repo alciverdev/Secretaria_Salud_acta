@@ -118,6 +118,17 @@ export async function versionesDe(tipo, referencia) {
   return (leerLocal().archivos_pdf ?? []).filter((x) => x.tipo === tipo && x.referencia === String(referencia)).sort((a, b) => b.id - a.id).map(meta)
 }
 
+/** NOVEDAD:contratos-mi-ficha — los PDF vigentes de un contrato (contrato, acta de inicio y cada adición): solo la versión más nueva de cada uno, sin los bytes. */
+export async function pdfsDeContrato(contratoId) {
+  await asegurarTablaPdf()
+  const db = await pg()
+  const todos = db
+    ? (await db.query(`SELECT ${COLUMNAS} FROM app_archivos_pdf WHERE contrato_id = $1 ORDER BY id DESC`, [contratoId])).rows.map(meta)
+    : (leerLocal().archivos_pdf ?? []).filter((x) => x.contrato_id === contratoId).sort((a, b) => b.id - a.id).map(meta)
+  const vistos = new Set()
+  return todos.filter((x) => !vistos.has(`${x.tipo}|${x.referencia}`) && vistos.add(`${x.tipo}|${x.referencia}`)).reverse()
+}
+
 /** La versión vigente (la más nueva) de un registro, o null. Solo datos: quien quiera los bytes llama a `leer(meta.id)` DESPUÉS de comprobar el acceso. */
 export const vigentePdf = async (tipo, referencia) => (await versionesDe(tipo, referencia))[0] ?? null
 /** El PDF vigente de un CDP por su NÚMERO (varios contratos comparten el mismo: se guarda una sola vez). Listo aunque la carga de CDP aún no exista. */

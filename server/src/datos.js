@@ -1326,6 +1326,12 @@ export async function listarContratos() {
   const rows = db ? (await db.query(`SELECT * FROM app_contratos WHERE ${V()} ORDER BY id DESC`)).rows : (leer().contratos ?? []).filter(vivo).sort((a, b) => b.id - a.id)
   return rows.map(contrato)
 }
+/** NOVEDAD:contratos-mi-ficha — los contratos (vivos) de los que esta persona es titular, del más nuevo al más viejo. */
+export async function contratosDeUsuario(userId) {
+  const db = await pg()
+  const rows = db ? (await db.query(`SELECT * FROM app_contratos WHERE user_id = $1 AND ${V()} ORDER BY id DESC`, [userId])).rows : (leer().contratos ?? []).filter((c) => c.user_id === userId && vivo(c)).sort((a, b) => b.id - a.id)
+  return rows.map(contrato)
+}
 export async function contratoPorId(id) {
   const db = await pg()
   return contrato(db ? (await db.query(`SELECT * FROM app_contratos WHERE id = $1 AND ${V()}`, [id])).rows[0] : (leer().contratos ?? []).find((c) => c.id === id && vivo(c)))

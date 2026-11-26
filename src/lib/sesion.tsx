@@ -21,6 +21,8 @@ export interface Usuario {
   adminComponentes?: number[]
   /** Cuándo entró la vez anterior (null = es la primera vez, o sea una persona nueva). Solo viene al entrar y al preguntar quién soy. */
   anterior?: string | null
+  /** NOVEDAD:contratos-mi-ficha — es titular de un contrato (solo viene con la novedad aprobada) */
+  tieneContrato?: boolean
 }
 
 interface Sesion {
@@ -89,7 +91,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   }
   const renovar = (token: string, u: Usuario) => {
     guardarToken(token)
-    setUsuario((antes) => ({ ...u, anterior: u.anterior !== undefined ? u.anterior : antes?.anterior }))
+    setUsuario((antes) => ({ ...u, anterior: u.anterior !== undefined ? u.anterior : antes?.anterior, tieneContrato: u.tieneContrato ?? (antes?.id === u.id ? antes?.tieneContrato : undefined) /* NOVEDAD:contratos-mi-ficha */ }))
   }
 
   const refrescar = useCallback(async () => {

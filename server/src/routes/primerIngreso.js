@@ -9,6 +9,7 @@ import { sumarIntento, borrarIntento } from '../intentos.js'
 import { readContent } from '../store.js'
 import { clientIp, HttpError, rateLimit } from '../security.js'
 import { mandarEnlace } from './identidad.js'
+import { conContrato } from '../miFicha.js' // NOVEDAD:contratos-mi-ficha
 import { rondaActiva } from '../rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 
 // NOVEDAD:primer-ingreso-cedula — página pública del enlace de primer ingreso (no pide sesión). El enlace es de UN SOLO USO: solo se guarda su hash.
@@ -104,7 +105,7 @@ router.post('/completar', h(async (req) => {
   // Historial: solo «Activó su cuenta» (nunca la cédula, el correo ni el enlace)
   await agregarHistorial({ userId: nueva.id, nombre: nueva.nombre, rol: nueva.rol, componenteId: nueva.componenteId ?? null, objetivo: null, objetivoComponenteId: nueva.componenteId ?? null, modulo: 'Contratos', accion: 'Activó su cuenta', detalle: {}, metodo: 'POST', ruta: '/primer-ingreso/completar', ip: clientIp(req).slice(0, 60) }).catch((err) => console.error('historial', err?.message))
   const entro = (await registrarSesion(nueva.id)) ?? nueva
-  return { token: crearToken(entro), usuario: deSesion(entro) }
+  return { token: crearToken(entro), usuario: await conContrato(deSesion(entro)) }
 }))
 
 export default router

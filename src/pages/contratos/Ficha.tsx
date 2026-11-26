@@ -370,7 +370,8 @@ function ActivarCuentaInactiva({ id, info, alCambiar }: { id: number; info: Acti
   )
 }
 
-export default function FichaContrato({ id }: { id: number }) {
+// NOVEDAD:contratos-mi-ficha — `propia`: la ficha dentro de «Mi contrato», solo para consultar (sin volver a Contratos ni botones de gestión, aunque la persona tenga permisos)
+export default function FichaContrato({ id, propia = false }: { id: number; propia?: boolean }) {
   const [d, setD] = useState<Detalle | null>(null)
   const [error, setError] = useState('')
   const cargar = useCallback(() => api<{ contrato: Detalle }>(`/contratos/${id}`).then((r) => setD(r.contrato)).catch((e) => setError(e instanceof ApiError ? e.message : 'No se pudo cargar la ficha.')), [id])
@@ -385,13 +386,13 @@ export default function FichaContrato({ id }: { id: number }) {
   const vig = d?.vigente // NOVEDAD:contratos-ficha-unica
   return (
     <div className="space-y-4">
-      <a href="#/contratos" className="inline-flex min-h-[44px] min-w-[44px] items-center text-sky-800 underline">← Contratos</a>
+      {propia ? null : <a href="#/contratos" className="inline-flex min-h-[44px] min-w-[44px] items-center text-sky-800 underline">← Contratos</a>}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900">{error}</p> : null}
       {!d && !error ? <p className="text-slate-500">Cargando…</p> : null}
       {d ? (
         <>
           <h2 className="text-xl font-bold break-words sm:text-2xl">Contrato {d.numeroContrato} · {`${f.nombres ?? ''} ${f.apellidos ?? ''}`.trim()}</h2>
-          <BotonEliminar tipo="contrato" id={d.id} nombre={`el contrato ${d.numeroContrato}`} etiqueta="Eliminar contrato" data-guia="contrato-eliminar" alHecho={() => navegar('/contratos')} />
+          {propia ? null : <BotonEliminar tipo="contrato" id={d.id} nombre={`el contrato ${d.numeroContrato}`} etiqueta="Eliminar contrato" data-guia="contrato-eliminar" alHecho={() => navegar('/contratos')} />}
           <dl className="grid gap-2 rounded-2xl bg-white p-4 text-sm ring-1 ring-black/5 sm:grid-cols-2">
             <div><dt className="text-slate-500">Componente</dt><dd>{d.componente ?? 'Sin componente'}</dd></div>
             <div><dt className="text-slate-500">Cuenta</dt><dd>{CUENTA[d.cuenta] ?? d.cuenta}{d.usuario ? ` · usuario ${d.usuario}` : ''}</dd></div>
@@ -402,10 +403,10 @@ export default function FichaContrato({ id }: { id: number }) {
             {d.fechas ? <><div><dt className="text-slate-500">Inicio{vig ? <Origen o="acta" /> : null}</dt><dd>{fecha(d.fechas.inicio)}</dd></div>{d.fechas.finOriginal ? <div><dt className="text-slate-500">Fin original{vig ? <Origen o="acta" /> : null}</dt><dd>{fecha(d.fechas.finOriginal)}</dd></div> : null}<div><dt className="text-slate-500">{d.fechas.finOriginal ? 'Fin vigente' : 'Fin'}{vig ? <Origen o={d.fechas.finOriginal ? 'adicion' : 'acta'} /> : null}</dt><dd>{fecha(d.fechas.fin)}</dd></div></> : null}
             {d.fechas ? <div><dt className="text-slate-500">Supervisor actual</dt><dd className="break-words">{d.supervisor?.nombre ?? 'Sin supervisor registrado'}</dd></div> : null}
           </dl>
-          {d.activarCuenta?.puede ? <ActivarCuentaInactiva id={d.id} info={d.activarCuenta} alCambiar={() => void cargar()} /> : null}
-          {d.adiciones?.length ? <SeccionAdiciones lista={d.adiciones} total={d.valorContrato} id={d.id} puedeRp2={d.puedeEscribirRp2} alCambiar={() => void cargar()} /> : null}
-          {d.activacion ? <ActivarCuenta id={d.id} cuenta={d.cuenta} act={d.activacion} alCambiar={() => void cargar()} /> : null}
-          {vig?.diferencias.length ? <AvisoDiferencias lista={vig.diferencias} id={d.id} elegir={vig.puedeElegir !== undefined} puede={Boolean(vig.puedeElegir)} alCambiar={() => void cargar()} /> : null}
+          {!propia && d.activarCuenta?.puede ? <ActivarCuentaInactiva id={d.id} info={d.activarCuenta} alCambiar={() => void cargar()} /> : null}
+          {d.adiciones?.length ? <SeccionAdiciones lista={d.adiciones} total={d.valorContrato} id={d.id} puedeRp2={!propia && d.puedeEscribirRp2} alCambiar={() => void cargar()} /> : null}
+          {!propia && d.activacion ? <ActivarCuenta id={d.id} cuenta={d.cuenta} act={d.activacion} alCambiar={() => void cargar()} /> : null}
+          {vig?.diferencias.length ? <AvisoDiferencias lista={vig.diferencias} id={d.id} elegir={vig.puedeElegir !== undefined} puede={!propia && Boolean(vig.puedeElegir)} alCambiar={() => void cargar()} /> : null}
           {vig ? <SeccionCdp v={vig} /> : null}
           {GRUPOS.filter((g) => !(vig && g.titulo === 'CDP y rubro')).map((g) => (
             <section key={g.titulo} className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
@@ -445,7 +446,7 @@ export default function FichaContrato({ id }: { id: number }) {
                       {/* NOVEDAD:contratos-pagos-marcados: quien tiene «contratos.pagos» marca o desmarca el pago; los demás solo ven si está pagado */}
                       {p.pagadoParcial ? <p role="note" className="mt-1 text-amber-900"><strong>Revisar:</strong> una parte de este pago ya estaba pagada y la otra no. Marca el pago para completarlo.</p> : null}
                       {p.pagado ? <p className="mt-1 font-semibold text-emerald-900">Pagado{p.fechaPagoReal ? ` · fecha de pago real ${fecha(p.fechaPagoReal)}` : ''}{p.pagadoPor ? ` · lo marcó ${p.pagadoPor}` : ''}</p> : null}
-                      {d.puedePagos ? <MarcaPago id={d.id} p={p} alCambiar={() => void cargar()} /> : null}
+                      {!propia && d.puedePagos ? <MarcaPago id={d.id} p={p} alCambiar={() => void cargar()} /> : null}
                     </li>
                   ))}
                 </ul>

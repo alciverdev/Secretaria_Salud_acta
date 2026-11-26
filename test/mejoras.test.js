@@ -704,7 +704,7 @@ test('«Guía por módulo»: novedad nueva, todas las novedades visibles traen s
     }
   }
   leer(fileURLToPath(new URL('../src', import.meta.url)))
-  assert.deepEqual(GUIA.map((m) => m.modulo), ['inicio', 'actas', 'visitas', 'evidencias', 'usuarios', 'componentes', 'permisos', 'historial', 'contratos', 'eliminados', 'ajustes'])
+  assert.deepEqual(GUIA.map((m) => m.modulo), ['inicio', 'actas', 'visitas', 'evidencias', 'usuarios', 'componentes', 'permisos', 'historial', 'mi-contrato', 'contratos', 'eliminados', 'ajustes'])
   for (const m of GUIA) {
     assert.ok(m.pasos.filter((p) => !p.conNovedad).length >= 3 && m.pasos.filter((p) => !p.conNovedad).length <= (m.modulo === 'contratos' ? 27 : 6), `${m.modulo}: de 3 a 6 pasos`)
     for (const p of m.pasos) {

@@ -69,7 +69,7 @@ test('revisión acotada del PDF, nombres con emojis y Content-Disposition que nu
 test('la interfaz del almacén NO tiene ninguna operación de borrar ni de cambiar contenido', async () => {
   const al = await import('../server/src/almacen.js')
   const nombres = Object.keys(al)
-  assert.deepEqual(nombres.sort(), ['asegurarTablaPdf', 'existe', 'guardar', 'leer', 'metadatos', 'pdfDeCdp', 'pdfDeRp', 'versionesDe', 'vigentePdf'])
+  assert.deepEqual(nombres.sort(), ['asegurarTablaPdf', 'existe', 'guardar', 'leer', 'metadatos', 'pdfDeCdp', 'pdfDeRp', 'pdfsDeContrato', 'versionesDe', 'vigentePdf'])
   assert.ok(!nombres.some((n) => /borr|elimin|delete|remove|actualiz|update|purg/i.test(n)))
   const src = fs.readFileSync('server/src/almacen.js', 'utf8')
   assert.ok(!/\b(DELETE|UPDATE|DROP|TRUNCATE)\b/.test(src.replace(/\/\/.*$/gm, '').replace(/\/\*\*[\s\S]*?\*\//g, '')), 'ninguna sentencia de borrado o cambio')

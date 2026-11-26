@@ -1264,6 +1264,30 @@ export const NOVEDADES = [
     perm: 'usuarios.admin',
     pasos: [{ ruta: '/usuarios', objetivo: 'admin-permisos', titulo: 'Qué puede hacer cada administrador de componente', texto: 'En su tarjeta marca lo que puede hacer: administrar a su gente, su propio trabajo y ver todo lo de sus componentes. Se guarda al instante.' }],
   },
+  // NOVEDAD:contratos-mi-ficha
+  {
+    id: 'contratos-mi-ficha',
+    modulo: 'Usuarios',
+    titulo: 'Mi contrato: cada contratista ve su ficha y descarga sus documentos',
+    corto: 'Mi contrato: tu ficha y documentos',
+    desc: 'A quien es titular de un contrato le sale la sección «Mi contrato»: su ficha (valor, plazo, fechas, supervisor, CDP y RP, adiciones, cronograma de pagos y obligaciones, según lo que ya esté aprobado) solo para consultar, sin botones de gestión; y, si se guardaron los PDF al cargarlos, puede descargarlos. Cada persona ve únicamente lo suyo. Quien no tiene contrato no ve la sección. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-ficha-unica', 'guia-segun-acceso', 'almacen-pdf-neutro'],
+    pasos: [
+      { ruta: '/mi-contrato', objetivo: 'mi-contrato-ficha', titulo: 'Mi contrato', texto: 'Esta es tu sección: es solo para consultar.' },
+      { ruta: '/mi-contrato', objetivo: 'mi-contrato-pdfs', titulo: 'Mis documentos', texto: 'Si hay PDF guardados, tócalos para descargarlos.' },
+      { ruta: '/mi-contrato', objetivo: 'ficha-cronograma', titulo: 'Tus pagos', texto: 'Revisa cada pago de tu contrato y su periodo.' },
+    ],
+  },
+  // NOVEDAD:guia-acta-practica
+  {
+    id: 'guia-acta-practica',
+    modulo: 'Diseño',
+    titulo: 'La guía de «Llenar un acta» usa un acta de práctica: no hace falta crear ninguna',
+    corto: 'Guía con un acta de práctica',
+    desc: 'En la guía nueva, el módulo «Llenar un acta» ya no salta a tus actas ni exige tener una creada: abre un acta de práctica, igual a la real, donde puedes escribir, calificar, firmar y finalizar. No se guarda ni se envía nada, no usa números consecutivos y lo escrito se borra al salir. Descargar el PDF, enviar el correo y subir fotos solo se explican. Sin esta novedad la guía sigue como hoy.',
+    requiere: ['guia-ordenada', 'guia-segun-acceso', 'actas-formatos-completos'],
+    pasos: [{ ruta: '/actas/practica', objetivo: 'acta-practica', titulo: 'Acta de práctica', texto: 'Es de mentira: toca lo que quieras, nada se guarda.' }],
+  },
 ]
 
 export const esBase = (content, id) => Array.isArray(content?.devBase) && content.devBase.includes(id)

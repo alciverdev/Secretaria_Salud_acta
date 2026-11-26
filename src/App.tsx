@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { Camera, Trash2, FilePlus2, FileText, FileSignature, History, House, Layers, MapPin, Settings, ShieldCheck, Users } from 'lucide-react'
+import { Camera, Trash2, FilePlus2, FileText, FileSignature, History, House, Layers, MapPin, ScrollText, Settings, ShieldCheck, Users } from 'lucide-react'
 import { moduloEncendido, novedadAprobada, type Content } from '../shared/control.js'
 import Layout from './components/Layout'
 import LayoutEscudo, { type ItemEscudo } from './components/LayoutEscudo.tsx'
@@ -25,6 +25,8 @@ import ValidarIdentidad from './pages/ValidarIdentidad.tsx'
 import Visitas from './pages/Visitas.tsx'
 import Historial from './pages/Historial.tsx'
 import Contratos from './pages/Contratos.tsx' // NOVEDAD:contratos-carga
+import MiContrato from './pages/MiContrato.tsx' // NOVEDAD:contratos-mi-ficha
+import { olvidarPractica } from './lib/actaPractica.ts' // NOVEDAD:guia-acta-practica
 import PrimerIngreso from './pages/PrimerIngreso.tsx' // NOVEDAD:primer-ingreso-cedula
 import Eliminados from './pages/Eliminados.tsx' // NOVEDAD:eliminar-logico
 
@@ -72,6 +74,8 @@ const SECCIONES: Seccion[] = ([
   { ruta: '/componentes', modulo: 'componentes', grupo: 'admin', label: 'Componentes', icon: '🧩', Icono: Layers, desc: 'Componentes y la sigla del número de las actas.', pagina: () => <Componentes /> },
   { ruta: '/permisos', modulo: 'permisos', grupo: 'admin', label: 'Permisos', icon: '🔐', Icono: ShieldCheck, desc: 'Qué puede hacer cada persona.', pagina: () => <Permisos /> },
   { ruta: '/historial', modulo: 'historial', grupo: 'admin', label: 'Historial', icon: '🕘', Icono: History, desc: 'Todos los movimientos de la app.', pagina: () => <Historial /> },
+  // NOVEDAD:contratos-mi-ficha: solo existe con la novedad aprobada y para quien es titular de un contrato (ver ACCESO)
+  { ruta: '/mi-contrato', modulo: 'contratos', grupo: 'documentos', label: 'Mi contrato', icon: '🧾', Icono: ScrollText, desc: 'Consultar tu contrato y tus documentos.', pagina: () => <MiContrato /> },
   // NOVEDAD:contratos-carga: solo existe con la novedad aprobada y para quien tiene contratos.ver o contratos.cargar (ver ACCESO)
   { ruta: '/contratos', modulo: 'contratos', grupo: 'admin', label: 'Contratos', icon: '📑', Icono: FileSignature, desc: 'Cargar contratos iniciales y ver sus fichas.', pagina: () => <Contratos /> },
   // NOVEDAD:eliminar-logico: solo existe con la novedad aprobada y para el administrador general (ver ACCESO)
@@ -167,6 +171,13 @@ export default function App() {
     else delete document.documentElement.dataset.accesible
   }, [accesible])
 
+  // NOVEDAD:guia-acta-practica — al salir del acta de práctica no queda nada de lo escrito
+  const enPractica = ruta === '/actas/practica' || ruta === '/actas/practica/final'
+  useEffect(() => {
+    if (!enPractica) olvidarPractica()
+  }, [enPractica])
+  useEffect(() => () => olvidarPractica(), [usuario?.id])
+
   // «Primera apertura sin la pantalla de antes» (primera-apertura): la primera vez que se abre la app (o la web en un equipo nuevo)
   // aún no se sabe qué está aprobado en el Centro; en vez de mostrar la app «de fábrica» se espera la respuesta del servidor.
   // No puede esperar la aprobación: es justo lo que todavía no se sabe en ese momento.
@@ -197,7 +208,9 @@ export default function App() {
   const idActa = Number(ruta.split('/')[2])
   const paginaDe = (s: Seccion) =>
     digitales && s.ruta === '/actas'
-      ? idActa
+      ? enPractica && completos && novedadAprobada(content, 'guia-acta-practica') // NOVEDAD:guia-acta-practica
+        ? <EditorActa key={ruta} id={0} practica={ruta.endsWith('/final') ? 'finalizada' : 'borrador'} />
+        : idActa
         ? completos ? <EditorActa key={idActa} id={idActa} /> : <EditorActaV1 key={idActa} id={idActa} />
         : completos ? <ActasDigitales /> : <ActasDigitalesV1 />
       : digitales && s.ruta === '/nueva'
