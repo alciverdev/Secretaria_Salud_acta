@@ -11,6 +11,8 @@ export interface Novedad {
   funcional?: boolean
   retro?: boolean
   interna?: boolean
+  /** NOVEDAD:sin-senal-lectura — solo existe en la app instalada en Android: su guía no se enseña en la web */
+  soloAndroid?: boolean
   perm?: string | string[]
   pasos: Paso[]
 }

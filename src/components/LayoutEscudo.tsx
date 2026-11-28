@@ -7,6 +7,7 @@ import { useSesion } from '../lib/sesion.tsx'
 import Campana from './Campana.tsx'
 import { AvisoAlmacenamiento, SaltarAlContenido } from './Legales.tsx'
 import ActualizarApp from './ActualizarApp.tsx'
+import AvisoSinSenal from './AvisoSinSenal.tsx' // NOVEDAD:sin-senal-lectura
 import DescargarApk from './DescargarApk.tsx'
 import type { ItemMenu } from './Layout.tsx'
 
@@ -301,6 +302,7 @@ export default function LayoutEscudo({ items, ruta, children }: { items: ItemEsc
         </div>
 
         <main id="contenido" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-28 outline-none sm:px-8 sm:py-8 md:pb-10">
+          <AvisoSinSenal className="mb-5" />
           <ActualizarApp className="mb-5" />
           <AvisoAlmacenamiento className="mb-5" />
           <AvisoNovedades />

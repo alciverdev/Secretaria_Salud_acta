@@ -2,6 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { novedadAprobada } from '../../shared/control.js'
 import { API, api, guardarToken, leerToken, SESION_TERMINADA } from './api.ts'
 import { useControl } from './control.tsx'
+import { precargar } from './precarga.ts' // NOVEDAD:sin-senal-lectura
+import { borrarCopias, esCopia, motor, sinSenalActivo } from './sinSenal.ts' // NOVEDAD:sin-senal-lectura
+import { useSinSenalActivo } from './sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
 
 export interface Usuario {
   id: number
@@ -30,6 +33,8 @@ interface Sesion {
   conAcceso: boolean
   usuario: Usuario | null
   cargando: boolean
+  /** NOVEDAD:sin-senal-lectura — hay sesión en el teléfono pero para entrar hace falta señal (más de un día sin contacto, o nada guardado) */
+  pideConexion?: string
   /** admin: true si se entra por /admin (el servidor solo deja entrar al administrador) */
   entrar: (usuario: string, clave: string, admin?: boolean) => Promise<void>
   salir: () => void
@@ -46,9 +51,13 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null)
   const [cargando, setCargando] = useState(() => Boolean(leerToken()))
 
+  const [pideConexion, setPideConexion] = useState('') // NOVEDAD:sin-senal-lectura
+
   // la sesión ya no sirve (el servidor la rechazó): solo se limpia aquí, sin avisar al servidor
   const salir = useCallback(() => {
     guardarToken('')
+    borrarCopias() // NOVEDAD:sin-senal-lectura: al salir o al revocar la sesión se borra lo guardado, haya señal o no
+    setPideConexion('')
     setUsuario(null)
   }, [])
 
@@ -66,12 +75,14 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   }, [salir, cierreReal])
 
   useEffect(() => {
+    if (!leerToken()) borrarCopias() // NOVEDAD:sin-senal-lectura: sin sesión no queda nada guardado
     if (!conAcceso || !leerToken()) return
     let vivo = true
     api<{ usuario: Usuario }>('/session')
       .then((d) => vivo && setUsuario(d.usuario))
       .catch((e) => {
         if (vivo && (e.status === 401 || e.status === 403)) salir()
+        else if (vivo && sinSenalActivo() && (e.code === 'SIN_SENAL_VENCIDA' || !e.status)) setPideConexion(e.message) // NOVEDAD:sin-senal-lectura: no se borra nada
       })
       .finally(() => vivo && setCargando(false))
     return () => {
@@ -87,19 +98,53 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   const entrar = async (u: string, clave: string, admin = false) => {
     const d = await api<{ token: string; usuario: Usuario }>('/session', { method: 'POST', body: { usuario: u, clave, ...(admin ? { admin: true } : {}) } })
     guardarToken(d.token)
+    if (sinSenalActivo()) void motor.guardarSesion(d.usuario, d.token, Date.now()) // NOVEDAD:sin-senal-lectura: la cuenta queda puesta antes de pintar
     setUsuario(d.usuario)
   }
   const renovar = (token: string, u: Usuario) => {
     guardarToken(token)
+    if (sinSenalActivo()) void motor.guardarSesion(u, token) // NOVEDAD:sin-senal-lectura
     setUsuario((antes) => ({ ...u, anterior: u.anterior !== undefined ? u.anterior : antes?.anterior, tieneContrato: u.tieneContrato ?? (antes?.id === u.id ? antes?.tieneContrato : undefined) /* NOVEDAD:contratos-mi-ficha */ }))
   }
 
   const refrescar = useCallback(async () => {
     const d = await api<{ usuario: Usuario }>('/session')
-    setUsuario(d.usuario)
+    if (!esCopia(d)) setUsuario(d.usuario) // NOVEDAD:sin-senal-lectura: lo guardado no reemplaza lo que ya está en pantalla
   }, [])
 
-  return <Ctx.Provider value={{ conAcceso, usuario, cargando, entrar, salir: cerrarSesion, renovar, refrescar }}>{children}</Ctx.Provider>
+  // NOVEDAD:sin-senal-lectura — guarda la cuenta, precarga en segundo plano y, sin señal, prueba cada 20 s hasta que vuelva
+  const sinSenal = useSinSenalActivo()
+  useEffect(() => {
+    if (!sinSenal || !usuario) return
+    void motor.guardarSesion(usuario, leerToken()).then(() => precargar(usuario, content))
+    // quién soy y mis permisos, tal como están en el servidor
+    const alDia = () =>
+      void refrescar().catch((e) => {
+        if (e.status === 403 && e.code !== 'PAUSED') salir()
+      })
+    const probar = () => {
+      if (document.visibilityState === 'visible' && motor.estado().sin) alDia()
+    }
+    const caida = () => motor.fallo()
+    const t = window.setInterval(probar, 20000)
+    // si otra consulta respondió antes (o el /session del arranque tardó), la cuenta de la copia también se refresca
+    const quitar = motor.alVolver(() => {
+      alDia()
+      void precargar(usuario, content)
+    })
+    window.addEventListener('online', probar)
+    window.addEventListener('offline', caida)
+    document.addEventListener('visibilitychange', probar)
+    return () => {
+      window.clearInterval(t)
+      quitar()
+      window.removeEventListener('online', probar)
+      window.removeEventListener('offline', caida)
+      document.removeEventListener('visibilitychange', probar)
+    }
+  }, [sinSenal, usuario, content, refrescar, salir])
+
+  return <Ctx.Provider value={{ conAcceso, usuario, cargando, pideConexion, entrar, salir: cerrarSesion, renovar, refrescar }}>{children}</Ctx.Provider>
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

@@ -5,6 +5,7 @@ import Campana from './Campana.tsx'
 import DescargarApk from './DescargarApk.tsx'
 import { AvisoAlmacenamiento, SaltarAlContenido } from './Legales.tsx'
 import ActualizarApp from './ActualizarApp.tsx'
+import AvisoSinSenal from './AvisoSinSenal.tsx' // NOVEDAD:sin-senal-lectura
 
 export interface ItemMenu {
   ruta: string
@@ -49,6 +50,7 @@ export default function Layout({ items, ruta, children }: { items: ItemMenu[]; r
         <DescargarApk className="mx-4 mt-4 md:hidden" />
 
         <main id="contenido" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 pb-24 outline-none sm:px-6 sm:py-6 md:pb-6">
+          <AvisoSinSenal className="mb-4" />
           <ActualizarApp className="mb-4" />
           <AvisoAlmacenamiento className="mb-4" />
           <AvisoNovedades />

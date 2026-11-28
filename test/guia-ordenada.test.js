@@ -25,7 +25,7 @@ const hay = (o) => existentes.has(o) || DINAMICOS.includes(o)
 
 // pantalla (archivos) de cada ruta de la guía, y de las pantallas a las que «llevaA» abre
 const src = (...f) => f.map((x) => fs.readFileSync(new URL(`../src/${x}`, import.meta.url), 'utf8'))
-const GLOBAL = src('components/LayoutEscudo.tsx', 'components/Campana.tsx', 'components/DescargarApk.tsx', 'lib/guia.tsx')
+const GLOBAL = src('components/LayoutEscudo.tsx', 'components/AvisoSinSenal.tsx', 'components/Campana.tsx', 'components/DescargarApk.tsx', 'lib/guia.tsx')
 const ARCHIVOS = {
   '/inicio': [...src('pages/InicioEscudo.tsx', 'pages/InicioResumen.tsx'), ...GLOBAL],
   '/nueva': src('pages/ActasDigitales.tsx', 'components/MarcarVisita.tsx'),
@@ -69,7 +69,8 @@ test('registro: nueva, con guía de 1 paso, justo después de «filtro-por-conce
   const n = NOVEDADES.find((x) => x.id === 'guia-ordenada')
   assert.ok(n && !n.interna)
   assert.equal(ids.indexOf('guia-ordenada'), ids.indexOf('filtro-por-concepto') + 1)
-  assert.equal(ids.indexOf('guia-ordenada') + 1, ids.indexOf('primera-apertura'))
+  assert.equal(ids.indexOf('guia-ordenada') + 1, ids.indexOf('sin-senal-lectura')) // «sin-senal-lectura» va entre ella y «primera-apertura»
+  assert.equal(ids.indexOf('sin-senal-lectura') + 1, ids.indexOf('primera-apertura'))
   assert.ok(n.corto.split(/\s+/).length <= 8)
   assert.equal(n.pasos.length, 1)
   assert.ok(existentes.has(n.pasos[0].objetivo))
@@ -91,7 +92,8 @@ test('guía nueva: módulos en orden, topes de pasos y límites de título y tex
   const { GUIA_ORDENADA } = await import('../shared/guia.js')
   assert.deepEqual(GUIA_ORDENADA.map((m) => m.modulo), ORDEN)
   for (const m of [...GUIA_ORDENADA.filter((x) => x.modulo !== 'llenar'), sinPractica(GUIA_ORDENADA)]) {
-    assert.ok(m.pasos.length >= 3 && m.pasos.length <= (({ contratos: 16, llenar: 10, ajustes: 7 })[m.modulo] ?? 6), `${m.modulo}: ${m.pasos.length} pasos`)
+    const cuantos = m.pasos.filter((p) => p.novedad !== 'sin-senal-lectura').length // el de «sin-senal-lectura» solo sale en Android
+    assert.ok(cuantos >= 3 && cuantos <= (({ contratos: 16, llenar: 10, ajustes: 7 })[m.modulo] ?? 6), `${m.modulo}: ${cuantos} pasos`)
     for (const p of m.pasos) {
       assert.ok(p.titulo.split(/\s+/).length <= 4, `${m.modulo}/${p.titulo}: título largo`)
       assert.ok(p.texto.split(/\s+/).length <= 14, `${m.modulo}/${p.titulo}: texto largo`)

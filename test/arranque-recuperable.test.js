@@ -26,7 +26,7 @@ test('la novedad está registrada: interna, sin guía, entre autoguardado-reinte
   assert.ok(i > 0)
   assert.equal(ids[i - 1], 'autoguardado-reintento')
   assert.equal(ids[i + 1], 'almacen-pdf-neutro') // las dos novedades del almacén de PDF van entre ella y «primera-apertura»
-  assert.equal(ids[i + 7], 'primera-apertura')
+  assert.equal(ids[i + 8], 'primera-apertura')
   assert.equal(NOVEDADES[i].interna, true)
   assert.ok(!NOVEDADES[i].pasos, 'sin guía')
 })

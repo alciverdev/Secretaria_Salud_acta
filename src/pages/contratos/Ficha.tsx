@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../../lib/api.ts'
+import { useSinSenalActivo, useVueltaDeSenal } from '../../lib/sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
 import { CUENTA, pesos } from '../../lib/contratos/formato.ts'
 import BotonEliminar from '../../components/Eliminar.tsx' // NOVEDAD:eliminar-logico
 import { navegar } from '../../lib/ruta.ts'
@@ -387,10 +388,12 @@ export default function FichaContrato({ id, propia = false }: { id: number; prop
   const [d, setD] = useState<Detalle | null>(null)
   const [error, setError] = useState('')
   const claro = useNovedad('mi-contrato-mas-claro') && propia // NOVEDAD:mi-contrato-mas-claro: en «Mi contrato» no sale ese aviso (aunque la persona tenga permisos) y los textos largos van recogidos
-  const cargar = useCallback(() => api<{ contrato: Detalle }>(`/contratos/${id}`).then((r) => setD(r.contrato)).catch((e) => setError(e instanceof ApiError ? e.message : 'No se pudo cargar la ficha.')), [id])
+  const sinSenal = useSinSenalActivo() // NOVEDAD:sin-senal-lectura: al cargar bien se quita el aviso de fallo anterior (solo en Android con la novedad)
+  const cargar = useCallback(() => api<{ contrato: Detalle }>(`/contratos/${id}`).then((r) => { if (sinSenal) setError(''); setD(r.contrato) }).catch((e) => setError(e instanceof ApiError ? e.message : 'No se pudo cargar la ficha.')), [id, sinSenal])
+  const vuelta = useVueltaDeSenal(propia) // NOVEDAD:sin-senal-lectura: «Mi contrato» se refresca al volver la señal
   useEffect(() => {
     void cargar()
-  }, [cargar])
+  }, [cargar, vuelta])
   const f = d?.ficha ?? {}
   const meses = Number(f.plazoMeses) || 0
   const dias = Number(f.plazoDias) || 0

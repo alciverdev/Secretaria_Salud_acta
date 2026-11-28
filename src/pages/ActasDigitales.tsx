@@ -8,6 +8,7 @@ import MarcarVisita, { type EleccionVisita } from '../components/MarcarVisita.ts
 import Paginado, { usePaginadas } from '../components/Paginado.tsx'
 import { api } from '../lib/api.ts'
 import { useNovedad } from '../lib/novedad.ts'
+import { useSinSenalActivo, useVueltaDeSenal } from '../lib/sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
 import { navegar } from '../lib/ruta.ts'
 import { puede, useSesion } from '../lib/sesion.tsx'
 
@@ -189,11 +190,20 @@ export default function ActasDigitales() {
   const [borrar, setBorrar] = useState<{ a: Resumen; paso: 1 | 2 } | null>(null)
   const [aviso, setAviso] = useState('')
 
+  const vuelta = useVueltaDeSenal() // NOVEDAD:sin-senal-lectura
+  // NOVEDAD:sin-senal-lectura: mientras llega la lista no se marca vacía (la guía mostraría el ejemplo aunque haya actas)
+  const [cargada, setCargada] = useState(false)
+  const sinSenal = useSinSenalActivo()
+  const cargando = sinSenal && !cargada
   const cargar = useCallback(() => {
     api<{ actas: Resumen[] }>('/actas')
-      .then((d) => setActas(d.actas))
+      .then((d) => {
+        if (vuelta) setError('') // NOVEDAD:sin-senal-lectura
+        setActas(d.actas)
+      })
       .catch((e) => setError(e.message))
-  }, [])
+      .finally(() => setCargada(true))
+  }, [vuelta])
   useEffect(cargar, [cargar])
 
   const eliminar = async (a: Resumen) => {
@@ -246,7 +256,7 @@ export default function ActasDigitales() {
         )}
       </div>
       {conFiltroConcepto && <FiltroConcepto valor={concepto} alCambiar={setConcepto} />}
-      <div data-guia="actas-lista" data-vacio={!actas.length ? '' : undefined}>
+      <div data-guia="actas-lista" data-vacio={!actas.length && !cargando ? '' : undefined} data-cargando={cargando ? '' : undefined}>
         <Paginado items={visibles} reinicio={`${filtro}|${persona}|${qa}|${concepto}`} etiqueta="actas">
           {(pagina) => (
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">

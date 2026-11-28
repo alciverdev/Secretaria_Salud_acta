@@ -16,9 +16,12 @@ import type { Evidencia } from '../lib/evidencias.ts'
 import { navegar } from '../lib/ruta.ts'
 import { puede, useSesion } from '../lib/sesion.tsx'
 import { useEscape } from '../lib/teclado.ts'
-import { abrirArchivo } from '../lib/archivos.ts'
+import { abrirArchivo, traerArchivo } from '../lib/archivos.ts'
 import { useSucio } from '../lib/consolaLimpia.tsx'
+import { esCopia, sinSenalActivo } from '../lib/sinSenal.ts' // NOVEDAD:sin-senal-lectura
+import { useVueltaDeSenal } from '../lib/sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
 import { clasificarFallo, motivoRechazo, textoGuardado } from '../../shared/autoguardado.js'
+import { ES_COPIA_PDF } from '../../shared/sinSenal.js' // NOVEDAD:sin-senal-lectura
 import { useReintentoAutoguardado } from '../lib/autoguardado.ts'
 import { useNovedad } from '../lib/novedad.ts'
 import { actaPractica, anotarPractica } from '../lib/actaPractica.ts' // NOVEDAD:guia-acta-practica
@@ -316,6 +319,13 @@ function Firmante({ titulo, p, campos, cambiar, nota, alFirmar, soloImagen }: { 
 }
 
 async function abrirPdf(id: number, numero: string | null, nativo = false) {
+  // NOVEDAD:sin-senal-lectura: el PDF descargado queda en el teléfono para verlo sin señal
+  if (sinSenalActivo()) {
+    const blob = await traerArchivo(`/actas/${id}/pdf`)
+    if (!blob) throw new Error('No se pudo traer el PDF. Necesita conexión si no lo habías descargado en este teléfono.')
+    await abrirArchivo(blob, `${numero ?? `borrador-${id}`}.pdf`, { descargar: true, nativo })
+    return esCopia(blob) // para avisar que se abrió la copia guardada
+  }
   const r = await fetch(`${API}/api/actas/${id}/pdf`, { headers: { authorization: `Bearer ${leerToken()}` } })
   if (!r.ok) throw new Error('No se pudo generar el PDF.')
   // «Ver y descargar archivos en la app del celular»: en el celular se guarda y se abre con su lector de PDF
@@ -373,10 +383,17 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
   const variosCorreos = novedadAprobada(content, 'acta-correo-varios')
   const datosValidados = novedadAprobada(content, 'actas-datos-validados') // NOVEDAD:actas-datos-validados
 
+  // NOVEDAD:sin-senal-lectura: un acta abierta desde lo guardado es solo para ver (así nunca pisa lo del servidor); se refresca al volver la señal
+  const [copia, setCopia] = useState(false)
+  const [otraVez, setOtraVez] = useState(0)
+  const vuelta = useVueltaDeSenal(copia || Boolean(error && !acta))
+
   useEffect(() => {
     if (practica) return
     api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[] }>(`/actas/${id}`)
       .then((d) => {
+        setCopia(esCopia(d))
+        if (vuelta || otraVez) setError('')
         setActa(d.acta)
         setPropia(d.propia)
         setDatos(d.acta.datos)
@@ -385,10 +402,10 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
         setEvidencias(Array.isArray(d.evidencias) ? d.evidencias : null)
       })
       .catch((e) => setError(e.message))
-  }, [id, practica])
+  }, [id, practica, vuelta, otraVez])
 
   const def: Formulario | null = acta ? formulario(acta.tipo) : null
-  const editable = Boolean(acta && acta.estado === 'borrador' && propia)
+  const editable = Boolean(acta && acta.estado === 'borrador' && propia && !copia)
   // números de otras actas para sugerir (p. ej. el acta de aplicación de medida en el levantamiento o el anexo de congelamiento)
   const pideSugerencias = Boolean(def?.secciones?.some((s) => s.campos.some((c) => c.sugerir)))
   useEffect(() => {
@@ -576,11 +593,14 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
     if (practica) return setAviso({ ok: true, t: 'Es una práctica: no se genera el PDF. En un acta real, aquí se descarga.' })
     setAviso(null)
     try {
-      await abrirPdf(id, acta.numero, novedadAprobada(content, 'app-abrir-archivos'))
+      if (await abrirPdf(id, acta.numero, novedadAprobada(content, 'app-abrir-archivos'))) setAviso({ ok: true, t: ES_COPIA_PDF }) // NOVEDAD:sin-senal-lectura
     } catch (e) {
       setAviso({ ok: false, t: (e as Error).message })
     }
   }
+
+  // NOVEDAD:sin-senal-lectura: en un acta abierta desde la copia, el envío por correo queda apagado (un fieldset apaga todo lo de dentro)
+  const Envio = copia ? 'fieldset' : 'div'
 
   return (
     <div data-acta-id={id} className="space-y-4 pb-24">
@@ -593,6 +613,13 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
         <h2 className="text-xl font-bold sm:text-2xl">{acta.numero ?? def.corto}</h2>
         <p className="text-sm text-slate-600">{def.titulo}</p>
       </div>
+
+      {copia && (
+        <div role="note" className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <p className="mr-auto min-w-0 basis-full sm:basis-0 sm:grow"><strong>Copia guardada en este teléfono.</strong> Solo para ver: para escribir, finalizar, enviar, subir fotos o eliminar necesita conexión.</p>
+          <button type="button" onClick={() => setOtraVez((n) => n + 1)} className="min-h-[44px] min-w-[44px] rounded-lg border border-amber-700 bg-white px-3 font-semibold">Actualizar</button>
+        </div>
+      )}
 
       {practica && (
         <p data-guia="acta-practica" role="note" className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
@@ -608,7 +635,7 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={verPdf} className="min-h-11 rounded-xl bg-sky-700 px-4 font-semibold text-white">Descargar PDF</button>
           </div>
-          <div className="space-y-2" data-guia={variosCorreos ? 'acta-enviar' : undefined}>
+          <Envio className={copia ? 'min-w-0 space-y-2' : 'space-y-2'} data-guia={variosCorreos ? 'acta-enviar' : undefined} {...(copia ? { disabled: true } : {})}>
             {variosCorreos ? (
               <CampoDestinatarios valor={para} cambiar={setPara} confirmarRef={confirmarRef} />
             ) : (
@@ -636,12 +663,12 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
                 ))}
               </ul>
             )}
-          </div>
+          </Envio>
         </section>
       )}
 
       {evidencias && (
-        <EvidenciasActa acta={acta} def={def} propia={propia} visita={visita} evidencias={evidencias} cambiarVisita={setVisita} cambiarEvidencias={setEvidencias} />
+        <EvidenciasActa soloVer={copia} acta={acta} def={def} propia={propia} visita={visita} evidencias={evidencias} cambiarVisita={setVisita} cambiarEvidencias={setEvidencias} />
       )}
 
       {practica && novedadAprobada(content, 'evidencias') && (

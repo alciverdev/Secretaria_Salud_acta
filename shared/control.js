@@ -1207,6 +1207,21 @@ export const NOVEDADES = [
     // NOVEDAD:guia-ordenada: un solo paso que explica cómo abrir la guía; los pasos de cada módulo están en shared/guia.js (GUIA_ORDENADA)
     pasos: [{ ruta: '/inicio', objetivo: 'boton-guia', titulo: 'Guía nueva', texto: 'Toca «?» y verás la guía nueva, corta y por módulo.' }],
   },
+  // NOVEDAD:sin-senal-lectura
+  {
+    id: 'sin-senal-lectura',
+    modulo: 'App móvil',
+    titulo: 'La app del celular Android abre sin señal y muestra lo último guardado',
+    corto: 'Sin señal: ves lo guardado',
+    desc: 'Parte 1 del trabajo sin señal, solo para la app instalada en Android (en la web, el computador y iPhone la app funciona igual; lo único que cambia al aprobarla es el texto de las páginas de privacidad y de cookies, que también se ve en la web y menciona esa copia). Quien ya había entrado en ese celular puede abrir la app sin señal o con señal débil y entrar, hasta un día después de la última vez que el celular se comunicó con el servidor; pasado ese día pide conexión para entrar, sin borrar nada. Puede ver lo que ya había consultado y lo propio que la app va guardando sola: la lista de actas, sus actas más recientes, los PDF que haya descargado, «Mi contrato», las visitas y la guía. Un aviso dice «Sin conexión: ves lo último guardado» con la fecha y la hora, y se quita solo al volver la señal. Todo lo guardado es solo para ver: guardar, crear, finalizar, enviar, subir fotos o administrar dice «Necesita conexión». Lo guardado es de cada cuenta y se borra al cerrar la sesión, si se revoca la sesión, al pedir borrar los datos personales o si esta novedad se retira. No se guardan contraseñas. Sin esta novedad todo sigue como hoy.',
+    requiere: ['usuarios-acceso', 'actas-formatos-completos', 'app-abrir-archivos'],
+    soloAndroid: true,
+    // NOVEDAD:sin-senal-lectura: la guía solo sale en la app para Android (ver lib/guia.tsx); el aviso solo existe sin señal, por eso lleva ejemplo
+    pasos: [
+      { ruta: '/inicio', objetivo: 'aviso-sin-senal', titulo: 'Entra sin señal', texto: 'Sin señal la app abre y este aviso dice de cuándo es.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un aviso real', filas: [{ principal: 'Sin conexión: ves lo último guardado', secundario: '05/11/2026 9:30 a. m.', marca: 'Ejemplo' }] } },
+      { ruta: '/actas', objetivo: 'actas-lista', titulo: 'Lo ya guardado', texto: 'Sin señal puedes ver tus actas; para cambiarlas necesita conexión.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Acta 000 · Establecimiento de Ejemplo', secundario: 'Copia guardada en este teléfono', marca: 'Ejemplo' }] } },
+    ],
+  },
   {
     id: 'primera-apertura',
     modulo: 'App móvil',

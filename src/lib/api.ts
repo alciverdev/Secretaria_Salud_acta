@@ -1,3 +1,6 @@
+import { NECESITA_CONEXION } from '../../shared/sinSenal.js' // NOVEDAD:sin-senal-lectura
+import { marcarCopia, motor, sinSenalActivo } from './sinSenal.ts' // NOVEDAD:sin-senal-lectura
+
 // Llamadas a la API. En la web se usa el mismo dominio; en la app móvil, la dirección del servidor del cliente (VITE_API_URL al construirla).
 export const API = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
@@ -33,7 +36,40 @@ export const SESION_TERMINADA = 'sesion-terminada'
 /** El servidor contestó que la app está en pausa (Centro de control). */
 export const APP_EN_PAUSA = 'app-en-pausa'
 
-export async function api<T>(ruta: string, { method = 'GET', body, crudo, headers, signal }: { method?: string; body?: unknown; crudo?: Blob; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T> {
+type Opciones = { method?: string; body?: unknown; crudo?: Blob; headers?: Record<string, string>; signal?: AbortSignal }
+
+export async function api<T>(ruta: string, opciones: Opciones = {}): Promise<T> {
+  // NOVEDAD:sin-senal-lectura: sin la novedad (y en la web) la llamada es la de siempre
+  if (!sinSenalActivo()) return pedirRed<T>(ruta, opciones)
+  const { method = 'GET', body, signal } = opciones
+  const token = leerToken()
+  if (method === 'GET') {
+    // las consultas tienen tiempo límite y, si falla la señal, salen de lo guardado en el teléfono
+    try {
+      const r = await motor.pedir<T>(ruta, token, (s) => pedirRed<T>(ruta, { ...opciones, signal: s }, true), { senal: signal })
+      if (r.copia) marcarCopia(r.datos)
+      return r.datos
+    } catch (e) {
+      if (e instanceof ApiError) throw e
+      const x = e as { status?: number; message: string; code?: string }
+      throw new ApiError(x.status ?? 0, x.message, x.code)
+    }
+  }
+  // los cambios nunca se fingen: sin respuesta del servidor se dice «Necesita conexión»
+  try {
+    const r = await pedirRed<T>(ruta, opciones, true)
+    await motor.escrito(ruta, method, body, r, token)
+    return r
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 0 && !signal?.aborted) {
+      motor.fallo()
+      throw new ApiError(0, NECESITA_CONEXION, 'SIN_CONEXION')
+    }
+    throw e
+  }
+}
+
+async function pedirRed<T>(ruta: string, { method = 'GET', body, crudo, headers, signal }: Opciones, completa = false): Promise<T> {
   const token = leerToken()
   let r: Response
   try {
@@ -53,6 +89,8 @@ export async function api<T>(ruta: string, { method = 'GET', body, crudo, header
     if (r.status === 503 && data?.code === 'PAUSED') window.dispatchEvent(new Event(APP_EN_PAUSA))
     throw new ApiError(r.status, data?.error || 'Algo salió mal. Inténtalo de nuevo.', data?.code)
   }
+  // NOVEDAD:sin-senal-lectura: una respuesta cortada a la mitad no es una respuesta (ni se guarda ni se da por hecha)
+  if (completa && data === null && r.status !== 204) throw new ApiError(0, 'Sin conexión con el servidor. Revisa tu internet e inténtalo de nuevo.')
   return data as T
 }
 

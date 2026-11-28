@@ -7,6 +7,7 @@ import { rutaPermitida } from './acceso-rutas.ts'
 import { useControl } from './control.tsx'
 import { navegar, rutaActual, useRuta } from './ruta.ts'
 import { api } from './api.ts'
+import { esAndroid } from './sinSenal.ts' // NOVEDAD:sin-senal-lectura
 import { puede, useSesion, type Usuario } from './sesion.tsx'
 
 // Guía de pasos («Acompáñame a verlo»): sale de las novedades aprobadas en el Centro de control. Cada novedad trae sus pasos
@@ -16,6 +17,9 @@ import { puede, useSesion, type Usuario } from './sesion.tsx'
 
 // un paso puede traer varios data-guia como alternativas (la guía por módulo): se señala el primero que exista
 const objetivos = (p: { objetivo?: string | string[] }) => (Array.isArray(p.objetivo) ? p.objetivo : p.objetivo ? [p.objetivo] : [])
+
+// NOVEDAD:sin-senal-lectura — lo que es solo de la app para Android no se enseña en la web ni en iPhone
+const deEstaApp = (id: string) => esAndroid() || !NOVEDADES.some((n) => n.id === id && n.soloAndroid)
 
 const permitida = (n: Novedad, u: Usuario | null) => {
   const perms = Array.isArray(n.perm) ? n.perm : n.perm ? [n.perm] : []
@@ -126,7 +130,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
   // con la guía por módulo, un paso cuya pantalla o cuyo objetivo la persona no tiene siempre se salta
   const segunAcceso = novedadAprobada(content, 'guia-segun-acceso') || porModulo
   const disponibles = useMemo(
-    () => NOVEDADES.filter((n) => !n.interna && novedadAprobada(content, n.id) && permitida(n, usuario) && (!segunAcceso || pasosDe(n, content, usuario, true).length > 0)),
+    () => NOVEDADES.filter((n) => !n.interna && deEstaApp(n.id) && novedadAprobada(content, n.id) && permitida(n, usuario) && (!segunAcceso || pasosDe(n, content, usuario, true).length > 0)),
     [content, usuario, segunAcceso],
   )
   // las que trae un proyecto nuevo de base no son «algo nuevo»
@@ -149,7 +153,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
 
   // ---- guía por módulo ----
   const ctx: CtxGuia = useMemo(
-    () => ({ aprobada: (id) => novedadAprobada(content, id), permitido: (p) => puede(usuario, p), ruta: (r) => rutaPermitida(content, usuario, r) }),
+    () => ({ aprobada: (id) => deEstaApp(id) && novedadAprobada(content, id), permitido: (p) => puede(usuario, p), ruta: (r) => rutaPermitida(content, usuario, r) }),
     [content, usuario],
   )
   const modulos = useMemo(() => (porModulo ? modulosDeGuia(ctx).filter((m) => pasosDeModulo(m, ctx).length > 0) : []), [porModulo, ctx])
@@ -441,7 +445,7 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
     const armarBusqueda = () => {
       if (!natural) return
       armado = true
-      mo?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-current', 'aria-selected', 'aria-expanded', 'data-evid-nivel', 'data-vacio', 'class', 'hidden', 'open'] })
+      mo?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-current', 'aria-selected', 'aria-expanded', 'data-evid-nivel', 'data-vacio', 'data-cargando', 'class', 'hidden', 'open'] })
     }
     if (natural) tardoT = window.setTimeout(() => { if (vivo && !terminado) setPreparando(true) }, 500)
     const buscar = () => {
@@ -493,6 +497,11 @@ export function GuiaProvider({ children }: { children: ReactNode }) {
             break
           }
         }
+      }
+      // NOVEDAD:sin-senal-lectura — una lista que aún carga se espera: así se sabe si de verdad está vacía antes de decidir el ejemplo
+      if (el?.hasAttribute('data-cargando') && (natural ? !agotado : ++intentos < 8)) {
+        if (!natural) t = window.setTimeout(buscar, 250)
+        return
       }
       if (el || (!objs.length && !rutaMala)) {
         // «guia-con-ejemplos»: el elemento existe pero sin datos (data-vacio): se muestra el ejemplo y se resalta el real

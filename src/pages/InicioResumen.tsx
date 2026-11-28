@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, FilePlus2 } from 'lucide-react'
 import { api } from '../lib/api.ts'
+import { useVueltaDeSenal } from '../lib/sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
 import { rutaPermitida, visitasVisible } from '../lib/acceso-rutas.ts'
 import { useControl } from '../lib/control.tsx'
 import { useSesion } from '../lib/sesion.tsx'
@@ -44,12 +45,17 @@ export default function InicioResumen({ tieneNueva, tieneActas }: { tieneNueva: 
   const [actas, setActas] = useState<ActaResumen[] | null>(null)
   const [visitasHoy, setVisitasHoy] = useState<number | null>(null)
   const [error, setError] = useState('')
+  const vuelta = useVueltaDeSenal() // NOVEDAD:sin-senal-lectura
 
   useEffect(() => {
     let vivo = true
     if (verActas) {
       api<{ actas: ActaResumen[] }>('/actas')
-        .then((d) => vivo && setActas(d.actas))
+        .then((d) => {
+          if (!vivo) return
+          if (vuelta) setError('') // NOVEDAD:sin-senal-lectura
+          setActas(d.actas)
+        })
         .catch((e: Error) => vivo && setError(e.message))
     }
     if (verVisitas) {
@@ -60,7 +66,7 @@ export default function InicioResumen({ tieneNueva, tieneActas }: { tieneNueva: 
     return () => {
       vivo = false
     }
-  }, [verActas, verVisitas])
+  }, [verActas, verVisitas, vuelta])
 
   const mes = hoyCO().slice(0, 7)
   const finMes = actas?.filter((a) => a.estado === 'finalizada' && mesDe(a.finalizadoEn ?? a.actualizado) === mes).length ?? null

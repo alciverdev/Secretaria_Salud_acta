@@ -5,6 +5,7 @@ import InicioResumen from './InicioResumen.tsx'
 import DescargarApk from '../components/DescargarApk.tsx'
 import type { ItemEscudo } from '../components/LayoutEscudo.tsx'
 import { api } from '../lib/api.ts'
+import { useVueltaDeSenal } from '../lib/sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
 import { useNovedad } from '../lib/novedad.ts'
 import { useSesion } from '../lib/sesion.tsx'
 
@@ -26,6 +27,7 @@ function InicioClasico({ accesos, conVisitas }: { accesos: Acceso[]; conVisitas:
   const h = horaCO()
   const saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'
   const [resumen, setResumen] = useState<{ hoy: number; total: number; ultima: string | null } | null>(null)
+  const vuelta = useVueltaDeSenal() // NOVEDAD:sin-senal-lectura
 
   useEffect(() => {
     if (!conVisitas) return
@@ -36,7 +38,7 @@ function InicioClasico({ accesos, conVisitas }: { accesos: Acceso[]; conVisitas:
     return () => {
       vivo = false
     }
-  }, [conVisitas])
+  }, [conVisitas, vuelta])
 
   // «Inicio con Nueva acta»: Visitas ya es solo de consulta (la visita se marca al crear el acta), así que el acceso grande lleva a crear el acta
   const conActa = useNovedad('inicio-nueva-acta')

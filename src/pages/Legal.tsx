@@ -53,7 +53,7 @@ function DatosEntidad({ e }: { e: Entidad }) {
   )
 }
 
-function Privacidad({ e, conBorrado }: { e: Entidad; conBorrado: boolean }) {
+function Privacidad({ e, conBorrado, conSinSenal }: { e: Entidad; conBorrado: boolean; conSinSenal: boolean }) {
   const canal = e.correo ? <>al correo <Enlace href={`mailto:${e.correo}`}>{e.correo}</Enlace></> : <>en la sede y por los canales oficiales de atención de la entidad</>
   return (
     <>
@@ -104,6 +104,8 @@ function Privacidad({ e, conBorrado }: { e: Entidad; conBorrado: boolean }) {
       </Seccion>
       <Seccion titulo="7. Seguridad">
         <p>Conexión cifrada, acceso con usuario, contraseña y permisos por persona, y los archivos de identidad, las firmas y las fotos de evidencia guardados cifrados.</p>
+        {/* NOVEDAD:sin-senal-lectura */}
+        {conSinSenal && <p>La app para Android guarda en el teléfono una copia de lo que cada persona consulta (su cuenta sin la contraseña, actas, su contrato y visitas) para verlo sin señal. Es de esa cuenta, se borra al cerrar la sesión y sin conexión sirve máximo un día.</p>}
       </Seccion>
       <Seccion titulo="8. Cuánto tiempo se guardan">
         <p>Los datos de la cuenta, mientras la persona use la app. Las actas, las visitas y sus evidencias, el tiempo que fijen las tablas de retención documental de la entidad, por ser documentos públicos.</p>
@@ -156,8 +158,10 @@ function Terminos({ e }: { e: Entidad }) {
   )
 }
 
-function Cookies() {
+function Cookies({ conSinSenal }: { conSinSenal: boolean }) {
   const filas: [string, string, string][] = [
+    // NOVEDAD:sin-senal-lectura
+    ...(conSinSenal ? [['sin-senal (solo en la app para Android)', 'Ver sin señal lo que ya consultaste: tu cuenta (sin la contraseña), actas, tu contrato y sus documentos descargados, y visitas.', 'Hasta cerrar la sesión. Sin conectarte, sirve máximo 1 día.'] as [string, string, string]] : []),
     ['sesion-token', 'Mantener tu sesión abierta para no pedirte la contraseña a cada rato.', 'Hasta que cierres la sesión.'],
     ['control-estado', 'Recordar qué partes de la app están activas, para que abra más rápido.', 'Se actualiza sola.'],
     ['guia-vistas-…', 'Recordar qué guías ya viste, para no repetirlas.', 'Hasta que borres los datos del navegador.'],
@@ -199,6 +203,7 @@ function Cookies() {
         <p>Como todo lo que se guarda es necesario para que la app funcione, no se pide aceptar ni rechazar nada. Si algún día se agrega algo opcional, como analítica, la app pedirá permiso antes, con «Aceptar» y «Rechazar» del mismo tamaño.</p>
       </Seccion>
       <Seccion titulo="5. Cómo borrarlo">
+        {conSinSenal && <p>En la app para Android, la copia para ver sin señal queda en el espacio privado de la app y se borra al cerrar la sesión, si se revoca tu sesión o si pides borrar tus datos personales.</p>}
         <p>Al cerrar la sesión se borra la sesión. El resto se borra desde la configuración del navegador o del celular (borrar los datos del sitio o de la app).</p>
       </Seccion>
     </>
@@ -336,9 +341,9 @@ export default function PaginaLegal({ ruta }: { ruta: string }) {
   const p = PAGINAS_LEGALES.find((x) => x.ruta === ruta)!
   return (
     <Marco titulo={p.titulo} conVigencia>
-      {ruta === '/privacidad' && <Privacidad e={e} conBorrado={novedadAprobada(content, 'borrar-mis-datos')} />}
+      {ruta === '/privacidad' && <Privacidad e={e} conBorrado={novedadAprobada(content, 'borrar-mis-datos')} conSinSenal={novedadAprobada(content, 'sin-senal-lectura')} />}
       {ruta === '/terminos' && <Terminos e={e} />}
-      {ruta === '/cookies' && <Cookies />}
+      {ruta === '/cookies' && <Cookies conSinSenal={novedadAprobada(content, 'sin-senal-lectura')} />}
       {ruta === '/licencias' && <Licencias />}
     </Marco>
   )

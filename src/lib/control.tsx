@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { enPausa, novedadAprobada, type Content } from '../../shared/control.js'
 import { APP_EN_PAUSA } from './api.ts'
+import { esAndroid, fijarAprobacion, motor, sinSenalActivo } from './sinSenal.ts' // NOVEDAD:sin-senal-lectura
 
 // Estado del Centro de control para la pantalla: se pide a /api/config al abrir y se guarda la última respuesta para cuando no hay red.
 // Sin respuesta (ni guardada) la app se muestra completa: el servidor es quien manda de verdad, la pantalla solo refleja.
@@ -31,10 +32,19 @@ export function ControlProvider({ children }: { children: ReactNode }) {
   const [estado, setEstado] = useState<Estado>(guardado)
 
   const pedir = useCallback((signal?: AbortSignal) => {
-    fetch(`${API}/api/config`, { signal, cache: 'no-store' })
+    // NOVEDAD:sin-senal-lectura: con señal débil no se queda esperando; sigue con lo último recibido
+    let limite = signal
+    if (sinSenalActivo()) {
+      const ac = new AbortController()
+      signal?.addEventListener('abort', () => ac.abort())
+      window.setTimeout(() => ac.abort(), 10000)
+      limite = ac.signal
+    }
+    fetch(`${API}/api/config`, { signal: limite, cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((d: { name: string; content: Content; apk?: Estado['apk'] }) => {
         const nuevo = { name: d.name, content: d.content ?? {}, listo: true, apk: d.apk ?? null }
+        fijarAprobacion(nuevo.content) // NOVEDAD:sin-senal-lectura: antes de pintar; si se desaprobó, se borra lo guardado
         setEstado(nuevo)
         try {
           localStorage.setItem(CACHE, JSON.stringify(nuevo))
@@ -68,6 +78,19 @@ export function ControlProvider({ children }: { children: ReactNode }) {
       window.removeEventListener(APP_EN_PAUSA, revisar)
     }
   }, [vigilar, pedir])
+
+  // NOVEDAD:sin-senal-lectura: al volver la señal se vuelve a pedir lo del Centro
+  const sinSenal = esAndroid() && novedadAprobada(estado.content, 'sin-senal-lectura')
+  useEffect(() => {
+    if (!sinSenal) return
+    const otra = () => pedir()
+    const quitar = motor.alVolver(otra)
+    window.addEventListener('online', otra)
+    return () => {
+      quitar()
+      window.removeEventListener('online', otra)
+    }
+  }, [sinSenal, pedir])
 
   return <Ctx.Provider value={estado}>{children}</Ctx.Provider>
 }

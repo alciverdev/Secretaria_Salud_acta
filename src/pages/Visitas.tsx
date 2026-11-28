@@ -11,6 +11,7 @@ import { api } from '../lib/api.ts'
 import type { Evidencia } from '../lib/evidencias.ts'
 import { puede, useSesion } from '../lib/sesion.tsx'
 import { useUbicacion } from '../lib/ubicacion.ts'
+import { useVueltaDeSenal } from '../lib/sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
 
 interface Visita {
   id: number
@@ -155,13 +156,14 @@ export default function Visitas() {
     }
   }, [todos, filtroPersona, filtroTipo])
 
+  const vuelta = useVueltaDeSenal() // NOVEDAD:sin-senal-lectura
   // la lista se actualiza sola cada 20 segundos
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- trae la lista del servidor (sistema externo)
     cargar()
     const t = window.setInterval(cargar, 20000)
     return () => window.clearInterval(t)
-  }, [cargar])
+  }, [cargar, vuelta])
 
   const personas = useMemo(() => {
     const m = new Map<number, string>()

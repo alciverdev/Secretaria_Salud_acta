@@ -31,7 +31,7 @@ interface ActaBase {
 const MAX_FOTOS = 20
 const municipioValido = (v: unknown) => (NOMBRES_MUNICIPIOS.includes(String(v ?? '')) ? String(v) : '')
 
-export default function EvidenciasActa({ acta, def, propia, visita, evidencias, cambiarVisita, cambiarEvidencias }: {
+export default function EvidenciasActa({ acta, def, propia, visita, evidencias, cambiarVisita, cambiarEvidencias, soloVer = false }: {
   acta: ActaBase
   def: Formulario
   propia: boolean
@@ -39,6 +39,8 @@ export default function EvidenciasActa({ acta, def, propia, visita, evidencias, 
   evidencias: Evidencia[]
   cambiarVisita: (v: VisitaActa) => void
   cambiarEvidencias: (e: Evidencia[]) => void
+  /** NOVEDAD:sin-senal-lectura — acta abierta desde la copia guardada: nada que cambie algo queda activo */
+  soloVer?: boolean
 }) {
   const { usuario } = useSesion()
   const [marcando, setMarcando] = useState(false)
@@ -148,7 +150,7 @@ export default function EvidenciasActa({ acta, def, propia, visita, evidencias, 
       ) : propia && !marcando ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
           <span className="mr-auto">Esta acta todavía no tiene la visita marcada en el mapa.</span>
-          <button type="button" onClick={() => setMarcando(true)} className="min-h-11 rounded-lg border border-amber-700 bg-white px-4 font-medium text-amber-900">Marcar la visita</button>
+          <button type="button" disabled={soloVer} onClick={() => setMarcando(true)} className="min-h-11 rounded-lg border border-amber-700 bg-white px-4 font-medium text-amber-900">Marcar la visita</button>
         </div>
       ) : (
         !propia && <p className="text-sm text-slate-600">Sin visita marcada.</p>
@@ -164,10 +166,10 @@ export default function EvidenciasActa({ acta, def, propia, visita, evidencias, 
       {finalizada && propia && (
         <div className="space-y-2">
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={Boolean(estado) || evidencias.length >= MAX_FOTOS} onClick={() => camara.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-sky-700 px-4 font-semibold text-white disabled:opacity-60">
+            <button type="button" disabled={soloVer || Boolean(estado) || evidencias.length >= MAX_FOTOS} onClick={() => camara.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-sky-700 px-4 font-semibold text-white disabled:opacity-60">
               <Camera aria-hidden className="size-5" /> Tomar foto
             </button>
-            <button type="button" disabled={Boolean(estado) || evidencias.length >= MAX_FOTOS} onClick={() => galeria.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">
+            <button type="button" disabled={soloVer || Boolean(estado) || evidencias.length >= MAX_FOTOS} onClick={() => galeria.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">
               <ImagePlus aria-hidden className="size-5" /> Cargar fotos
             </button>
           </div>
@@ -194,7 +196,7 @@ export default function EvidenciasActa({ acta, def, propia, visita, evidencias, 
                         <DatosFoto e={e} />
                       </div>
                       {propia && quitar !== e.id && (
-                        <button type="button" onClick={() => setQuitar(e.id)} className="min-h-11 px-2 text-sm text-red-800 underline">Quitar</button>
+                        <button type="button" disabled={soloVer} onClick={() => setQuitar(e.id)} className="min-h-11 px-2 text-sm text-red-800 underline">Quitar</button>
                       )}
                       {propia && quitar === e.id && (
                         <span className="flex items-center gap-2 text-sm">

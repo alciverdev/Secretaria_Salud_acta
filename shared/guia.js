@@ -27,6 +27,8 @@ export const GUIA = [
       { conNovedad: 'guia-cubre-todo', fijo: true, novedad: 'notificaciones', objetivo: 'campana', titulo: 'Tus avisos', texto: 'La campana te avisa de lo pendiente; toca un aviso para ir a él.' },
       { conNovedad: 'guia-cubre-todo', fijo: true, soloVisible: true, objetivo: 'descargar-app', titulo: 'Descargar la app', texto: 'Instala la app en tu celular Android.' },
       { objetivoExacto: ['inicio-cifras'], objetivo: 'inicio-resumen', novedad: 'inicio-dashboard', titulo: 'Tu resumen', texto: 'Tus actas y visitas de un vistazo.', ejemplo: { filas: [{ principal: 'Actas este mes: 12', secundario: 'Finalizadas 9 · Borradores 3' }, { principal: 'Visitas este mes: 7', secundario: 'Última: Valledupar, 05/11/2026' }] } },
+      // NOVEDAD:sin-senal-lectura — solo sale en la app para Android
+      { conNovedad: 'sin-senal-lectura', novedad: 'sin-senal-lectura', objetivo: 'aviso-sin-senal', titulo: 'Entra sin señal', texto: 'Sin señal la app abre y este aviso dice de cuándo es.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un aviso real', filas: [{ principal: 'Sin conexión: ves lo último guardado', secundario: '05/11/2026 9:30 a. m.', marca: 'Ejemplo' }] } },
       { fijo: true, objetivo: 'menu-cuenta', titulo: 'Tu cuenta', texto: 'Aquí ves con qué usuario estás y cierras la sesión.' },
     ],
   },
@@ -46,6 +48,8 @@ export const GUIA = [
       { objetivoExacto: ['actas-fila'], objetivo: 'actas-lista', titulo: 'Tus actas', texto: 'Toca una acta para abrirla. Los borradores se siguen llenando.', ejemplo: { filas: [{ principal: 'SSD-SA-2026-014 · Restaurante El Fogón', secundario: 'Valledupar, 05/11/2026', marca: 'Finalizada' }, { principal: 'SSD-SA-2026-015 · Tienda La Esperanza', secundario: 'Aguachica, 06/11/2026', marca: 'Borrador' }] } },
       // NOVEDAD:autoguardado-reintento
       { novedad: 'autoguardado-reintento', llevaA: 'borrador', objetivoActa: 'acta-autoguardado', titulo: 'Se guarda solo', texto: 'Sin internet se reintenta solo; si el servidor la rechaza, dice por qué.', ejemploPasos: { etiqueta: 'Dentro de un acta abierta', filas: [{ principal: 'Sin conexión, se guardará solo cuando vuelva', secundario: 'Lo escrito no se pierde', marca: 'Ejemplo' }] } },
+      // NOVEDAD:sin-senal-lectura — solo sale en la app para Android
+      { conNovedad: 'sin-senal-lectura', novedad: 'sin-senal-lectura', objetivo: 'actas-lista', titulo: 'Actas sin señal', texto: 'Sin señal puedes verlas; para cambiarlas necesita conexión.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Acta 000 · Establecimiento de Ejemplo', secundario: 'Copia guardada en este teléfono', marca: 'Ejemplo' }] } },
     ],
   },
   {
@@ -224,6 +228,8 @@ export const GUIA_ORDENADA = [
       { fijo: true, novedad: 'notificaciones', objetivo: 'campana', titulo: 'La campana', texto: 'Muestra lo pendiente; toca un aviso para ir directo a él.' },
       { fijo: true, soloVisible: true, objetivo: 'descargar-app', titulo: 'Instala la app', texto: 'Descárgala en tu celular Android para usarla en terreno.' },
       { fijo: true, objetivo: 'menu-cuenta', titulo: 'Tu cuenta', texto: 'Aquí ves con qué usuario estás y cierras la sesión.' },
+      // NOVEDAD:sin-senal-lectura — solo sale en la app para Android
+      { conNovedad: 'sin-senal-lectura', novedad: 'sin-senal-lectura', objetivo: 'aviso-sin-senal', titulo: 'Entra sin señal', texto: 'Sin señal la app abre y este aviso dice de cuándo es.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un aviso real', filas: [{ principal: 'Sin conexión: ves lo último guardado', secundario: '05/11/2026 9:30 a. m.', marca: 'Ejemplo' }] } },
       { fijo: true, objetivo: 'boton-guia', titulo: 'Esta guía', texto: 'Toca «?» cuando quieras ver otra vez la guía de cada módulo.' },
     ],
   },
@@ -235,6 +241,8 @@ export const GUIA_ORDENADA = [
       { sinNovedad: 'actas-formatos-completos', fijo: true, objetivo: 'actas-nueva', titulo: 'Nueva acta', texto: 'Toca aquí para crear una acta y elegir su formato.' },
       { conNovedad: 'actas-formatos-completos', ruta: '/nueva', fijo: true, objetivo: 'elegir-formato', titulo: 'Elige el formato', texto: 'Busca el documento que vas a llenar y tócalo.' },
       { conNovedad: 'actas-formatos-completos', ruta: '/nueva', novedad: 'evidencias', objetivo: 'actas-visita', titulo: 'Marca la visita', texto: 'Usa una visita de hoy o marca tu ubicación y el municipio.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una visita real', filas: [{ principal: 'Usar una visita que marcaste hoy', secundario: 'O marca una visita nueva en el mapa', marca: 'Ejemplo' }] } },
+      // NOVEDAD:sin-senal-lectura — solo sale en la app para Android
+      { conNovedad: 'sin-senal-lectura', novedad: 'sin-senal-lectura', objetivo: 'actas-lista', titulo: 'Actas sin señal', texto: 'Sin señal puedes verlas; para cambiarlas necesita conexión.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Acta 000 · Establecimiento de Ejemplo', secundario: 'Copia guardada en este teléfono', marca: 'Ejemplo' }] } },
       { conNovedad: 'actas-formatos-completos', fijo: true, objetivo: 'actas-filtro', titulo: 'Filtra tus actas', texto: 'Mira solo borradores o solo finalizadas.' },
       { conNovedad: 'actas-formatos-completos', ruta: '/actas', fijo: true, novedad: 'filtro-por-concepto', objetivo: 'filtro-concepto', titulo: 'Filtra por concepto', texto: 'Mira solo las actas favorables, con requerimientos o desfavorables.' },
       { objetivo: 'actas-lista', titulo: 'Tus actas', texto: 'Toca una acta para abrirla; los borradores se siguen llenando.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no son actas reales', filas: [{ principal: 'Acta 000 · Establecimiento de Ejemplo', secundario: 'Municipio de Ejemplo, 05/11/2026', marca: 'Finalizada' }, { principal: 'Acta 001 · Establecimiento de Ejemplo', secundario: 'Municipio de Ejemplo, 06/11/2026', marca: 'Borrador' }] } },

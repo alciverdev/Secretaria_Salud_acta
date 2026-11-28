@@ -127,9 +127,28 @@ function Arrancando({ sinRed = false }: { sinRed?: boolean }) {
   )
 }
 
+/** NOVEDAD:sin-senal-lectura — hay sesión en el teléfono, pero para entrar hace falta señal. No se borra nada. */
+function NecesitaConexion({ motivo }: { motivo: string }) {
+  useEffect(() => {
+    const otra = () => window.location.reload()
+    window.addEventListener('online', otra)
+    return () => window.removeEventListener('online', otra)
+  }, [])
+  return (
+    <main className="grid min-h-dvh place-items-center bg-white p-6 text-center text-slate-700">
+      <div className="max-w-sm space-y-3">
+        <h1 className="text-lg font-semibold">Necesita conexión</h1>
+        <p role="alert" className="text-sm">{motivo}</p>
+        <p className="text-sm">Busca señal y toca «Reintentar».</p>
+        <button type="button" onClick={() => window.location.reload()} className="min-h-11 rounded-xl bg-slate-800 px-5 font-semibold text-white">Reintentar</button>
+      </div>
+    </main>
+  )
+}
+
 export default function App() {
   const { content, listo, name } = useControl()
-  const { conAcceso, usuario, cargando } = useSesion()
+  const { conAcceso, usuario, cargando, pideConexion } = useSesion()
   // «Entrada propia del administrador»: /admin abre el panel y es solo para él (antes de leer la ruta)
   const entradaAdmin = novedadAprobada(content, 'admin-entrada-propia')
   configurarEntradaAdmin(entradaAdmin)
@@ -194,6 +213,7 @@ export default function App() {
 
   // Con «Usuarios y contraseñas» aprobada en el Centro, nada se ve sin entrar.
   if (conAcceso && cargando) return <main className="grid min-h-dvh place-items-center text-slate-500">Cargando…</main>
+  if (conAcceso && !usuario && pideConexion && novedadAprobada(content, 'sin-senal-lectura')) return <NecesitaConexion motivo={pideConexion} /> // NOVEDAD:sin-senal-lectura
   if (conAcceso && !usuario) return escudo ? <EntrarEscudo /> : <Entrar />
   if (conAcceso && entradaAdmin && enEntradaAdmin() && usuario?.rol !== 'admin') return <SoloAdmin />
   // «Validación de identidad»: quien no la ha terminado (salvo el administrador) solo ve el recorrido para validarse

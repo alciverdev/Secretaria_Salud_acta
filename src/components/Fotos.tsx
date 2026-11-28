@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { fechaCorta, urlFoto, type Evidencia } from '../lib/evidencias.ts'
 import { useNovedad } from '../lib/novedad.ts'
 import { abrirArchivo } from '../lib/archivos.ts'
+import { motor } from '../lib/sinSenal.ts' // NOVEDAD:sin-senal-lectura: solo marca «sin señal» con la novedad aprobada en Android
 
 /** La foto de una evidencia en pequeño; se baja solo cuando se muestra (por eso las listas van de 10 en 10). */
 export function Miniatura({ e, alt, onAbrir, className = '' }: { e: Evidencia; alt: string; onAbrir?: () => void; className?: string }) {
@@ -20,7 +21,7 @@ export function Miniatura({ e, alt, onAbrir, className = '' }: { e: Evidencia; a
   const completa = useNovedad('evidencias-foto-completa')
   const ajuste = completa ? 'object-contain bg-slate-900' : 'object-cover'
   const caja = `grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-lg bg-slate-100 ${className}`
-  if (error) return <div className={`${caja} text-xs text-slate-500`}>No se pudo abrir la foto</div>
+  if (error) return <div className={`${caja} text-xs text-slate-500`}>{motor.estado().sin ? 'Necesita conexión' : 'No se pudo abrir la foto'}</div>
   if (!src) return <div className={`${caja} animate-pulse text-xs text-slate-500`}>Cargando foto…</div>
   if (!onAbrir) return <img src={src} alt={alt} className={`${caja} ${ajuste}`} />
   return (

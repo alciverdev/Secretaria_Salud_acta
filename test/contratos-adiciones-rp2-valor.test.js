@@ -103,7 +103,7 @@ test('la novedad está registrada: nueva, con su guía solo para quien carga adi
   assert.ok(n && !n.interna)
   assert.equal(NOVEDADES[NOVEDADES.indexOf(n) - 1].id, 'contratos-adiciones-pago-unico')
   assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 1].id, 'contratos-cronograma-saldos') // la siguiente (y después contratos-pagos-marcados) va justo antes de «primera-apertura»
-  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 11].id, 'primera-apertura')
+  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 12].id, 'primera-apertura')
   assert.deepEqual(n.requiere, ['contratos-adiciones'])
   assert.deepEqual(n.perm, ['usuarios.admin', 'contratos.adiciones'])
   assert.ok(n.corto.split(/\s+/).length <= 8, n.corto)
