@@ -23,7 +23,9 @@ export function actasParaPrecargar<T extends { id: number; propia?: boolean; act
 
 export interface Motor {
   pedir<T>(ruta: string, token: string, traer: (signal: AbortSignal) => Promise<T>, opciones?: { senal?: AbortSignal }): Promise<{ datos: T; copia?: number }>
-  escrito(ruta: string, metodo: string, cuerpo: unknown, respuesta: unknown, token: string): Promise<void>
+  escrito(ruta: string, metodo: string, cuerpo: unknown, respuesta: unknown, token: string, deCuenta?: number | null): Promise<void>
+  cuenta(): number | null
+  horaVista(): Promise<number | null>
   fallo(): void
   exito(token: string): Promise<void>
   guardarSesion(usuario: unknown, token: string, contacto?: number): Promise<unknown>

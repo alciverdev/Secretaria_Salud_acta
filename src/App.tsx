@@ -29,6 +29,8 @@ import MiContrato from './pages/MiContrato.tsx' // NOVEDAD:contratos-mi-ficha
 import { olvidarPractica } from './lib/actaPractica.ts' // NOVEDAD:guia-acta-practica
 import PrimerIngreso from './pages/PrimerIngreso.tsx' // NOVEDAD:primer-ingreso-cedula
 import Eliminados from './pages/Eliminados.tsx' // NOVEDAD:eliminar-logico
+import { useSinSenalActas } from './lib/colaActas.ts' // NOVEDAD:sin-senal-actas
+import { RUTA_LOCAL } from '../shared/sinSenalActas.js' // NOVEDAD:sin-senal-actas
 
 interface Seccion extends ItemEscudo {
   modulo: string
@@ -153,6 +155,7 @@ export default function App() {
   const entradaAdmin = novedadAprobada(content, 'admin-entrada-propia')
   configurarEntradaAdmin(entradaAdmin)
   const ruta = useRuta()
+  const sinSenalActas = useSinSenalActas() // NOVEDAD:sin-senal-actas
   const escudo = novedadAprobada(content, 'diseno-escudo')
   const ajustes = novedadAprobada(content, 'diseno-ajustes')
 
@@ -226,10 +229,13 @@ export default function App() {
   // «Todos los formatos de actas»: los 22 formatos; sin aprobarla, la versión aprobada de «Actas digitales» tal cual
   const completos = novedadAprobada(content, 'actas-formatos-completos')
   const idActa = Number(ruta.split('/')[2])
+  const local = sinSenalActas ? RUTA_LOCAL.exec(ruta)?.[1] : undefined // NOVEDAD:sin-senal-actas: un acta que solo está en este celular
   const paginaDe = (s: Seccion) =>
     digitales && s.ruta === '/actas'
       ? enPractica && completos && novedadAprobada(content, 'guia-acta-practica') // NOVEDAD:guia-acta-practica
         ? <EditorActa key={ruta} id={0} practica={ruta.endsWith('/final') ? 'finalizada' : 'borrador'} />
+        : local && completos // NOVEDAD:sin-senal-actas
+        ? <EditorActa key={local} id={0} local={local} />
         : idActa
         ? completos ? <EditorActa key={idActa} id={idActa} /> : <EditorActaV1 key={idActa} id={idActa} />
         : completos ? <ActasDigitales /> : <ActasDigitalesV1 />

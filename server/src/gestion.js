@@ -1,5 +1,5 @@
 import { novedadAprobada } from '../../shared/control.js'
-import { esAdminComponente, PERMISOS_CONTRATOS, permisosOfrecidos, tiene } from '../../shared/visitas.js'
+import { esAdminComponente, PERMISO_DESCARTAR, PERMISOS_CONTRATOS, permisosOfrecidos, tiene } from '../../shared/visitas.js'
 import { HttpError, hasDevKey } from './security.js'
 import { readContent } from './store.js'
 
@@ -102,6 +102,11 @@ export function alcanceContratos(user, perm) {
 
 /** Al cambiar permisos de una persona: los de contratos solo existen con la novedad, y el de componente solo da los que él mismo tiene. */
 export async function exigirPermisosContratos(req, nuevos, actuales = []) {
+  // NOVEDAD:sin-senal-actas — «actas.descartar», con las mismas reglas: solo con su novedad, y el de componente solo si él lo tiene
+  if ((nuevos ?? []).includes(PERMISO_DESCARTAR) && !(actuales ?? []).includes(PERMISO_DESCARTAR)) {
+    if (!(hasDevKey(req) || novedadAprobada(await readContent(), 'sin-senal-actas'))) throw new HttpError(400, 'Permiso "actas.descartar" no existe o no está disponible.')
+    if (!(req.gestion?.todo || tiene(req.user, 'usuarios.admin') || tiene(req.user, PERMISO_DESCARTAR))) throw new HttpError(403, 'No puedes dar ese permiso: solo puedes dar los que tú mismo tienes.', { code: 'PERMISO_NO_DELEGABLE' })
+  }
   const pedidos = (nuevos ?? []).filter((p) => PERMISOS_CONTRATOS.includes(p) && !(actuales ?? []).includes(p))
   if (!pedidos.length) return
   if (!(await contratosActivo(req))) throw new HttpError(400, `Permiso "${pedidos[0]}" no existe o no está disponible.`)

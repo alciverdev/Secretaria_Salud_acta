@@ -312,7 +312,9 @@ export function crearMotor({ respaldo, huella, ahora = () => Date.now(), esperas
   }
 
   /** Después de un cambio que el servidor SÍ aceptó: las copias no se quedan atrás. */
-  async function escrito(ruta, metodo, cuerpo, respuesta, token) {
+  async function escrito(ruta, metodo, cuerpo, respuesta, token, deCuenta) {
+    // NOVEDAD:sin-senal-actas: con `deCuenta`, la respuesta de una subida tardía no toca nada si ya hay otra cuenta (sin él, como siempre)
+    if (deCuenta !== undefined && deCuenta !== cuenta) return
     await exito(token)
     if (ruta === '/mis-datos/borrado') {
       if (metodo === 'POST') await bloquear()
@@ -320,7 +322,7 @@ export function crearMotor({ respaldo, huella, ahora = () => Date.now(), esperas
       return
     }
     const c = cuenta
-    if (c === null) return
+    if (c === null || (deCuenta !== undefined && deCuenta !== c)) return
     // las fotos y la visita salen en el PDF del acta: su copia ya no sirve
     const visita = /^\/actas\/(\d+)\/visita$/.exec(ruta)
     const deActa = visita?.[1] ?? (ruta === '/evidencias' ? cuerpo?.actaId : null)
@@ -348,6 +350,13 @@ export function crearMotor({ respaldo, huella, ahora = () => Date.now(), esperas
   return {
     pedir,
     escrito,
+    /** NOVEDAD:sin-senal-actas: de quién son las copias ahora (para anotar con qué cuenta salió una petición). */
+    cuenta: () => cuenta,
+    /** NOVEDAD:sin-senal-actas: la hora más alta que este teléfono ha marcado en la sesión (para notar si devolvieron el reloj). */
+    horaVista: async () => {
+      const r = await leer('sesion')
+      return r ? Math.max(r.contacto ?? 0, r.visto ?? 0) : null
+    },
     fallo,
     exito,
     guardarSesion,

@@ -98,6 +98,7 @@ function referenciaDeRespuesta(m, p, r) {
   if (p === '/componentes' && r.componente?.id) return { tipo: 'componente', id: r.componente.id }
   if (/^\/componentes\/\d+\/subcomponentes$/.test(p) && r.subcomponente?.id) return { tipo: 'subcomponente', id: r.subcomponente.id }
   if (p === '/actas' && r.acta?.id) return { tipo: 'acta', id: r.acta.id }
+  if (p === '/actas/sin-senal' && r.acta?.id) return { tipo: 'acta', id: r.acta.id } // NOVEDAD:sin-senal-actas
   if (p === '/evidencias' && r.evidencia?.id) return { tipo: 'evidencia', id: r.evidencia.id, evidencia: r.evidencia }
   if (p === '/visitas' && r.visita?.id) return { tipo: 'visita', id: r.visita.id, visita: r.visita }
   return null

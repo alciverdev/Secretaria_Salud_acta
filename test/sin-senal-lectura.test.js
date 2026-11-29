@@ -319,7 +319,7 @@ test('registro y guía: antes de «primera-apertura», con 2 pasos, en los módu
   const ids = NOVEDADES.map((x) => x.id)
   const n = NOVEDADES.find((x) => x.id === 'sin-senal-lectura')
   assert.ok(n && !n.interna && n.soloAndroid && !n.retro)
-  assert.equal(ids.indexOf(n.id) + 1, ids.indexOf('primera-apertura'))
+  assert.equal(ids.indexOf(n.id) + 1, ids.indexOf('sin-senal-actas')) // la parte 2 va entre ella y «primera-apertura»
   assert.ok(n.corto.split(/\s+/).length <= 8)
   assert.equal(novedadAprobada({}, n.id), false)
   assert.equal(n.pasos.length, 2)

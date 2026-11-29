@@ -60,6 +60,8 @@ function describir(m, p, b, ok) {
     ['PUT', /^\/componentes\/subcomponentes\/\d+$/, () => ['Componentes', b.formatos ? 'Cambió los formatos de un subcomponente' : b.activo === false ? 'Desactivó un subcomponente' : b.activo === true ? 'Activó un subcomponente' : `Cambió un subcomponente${n(b.nombre)}`]],
     ['PUT', /^\/componentes\/\d+$/, () => ['Componentes', b.activo === false ? 'Desactivó un componente' : b.activo === true ? 'Activó un componente' : b.sigla ? `Cambió la sigla de un componente a ${b.sigla}` : `Cambió el nombre de un componente${n(b.nombre)}`]],
     ['POST', /^\/actas$/, () => ['Actas', 'Creó un acta']],
+    // NOVEDAD:sin-senal-actas — sin nombres ni datos del acta
+    ['POST', /^\/actas\/sin-senal$/, () => ['Actas', b.finalizar === true ? 'Subió y finalizó un acta hecha sin señal' : 'Subió un acta hecha sin señal']],
     ['PUT', /^\/actas\/\d+$/, () => ['Actas', 'Llenó o cambió un acta']],
     ['PUT', /^\/actas\/\d+\/visita$/, () => ['Actas', 'Unió el acta a una visita']],
     ['POST', /^\/actas\/\d+\/finalizar$/, () => ['Actas', 'Finalizó un acta']],

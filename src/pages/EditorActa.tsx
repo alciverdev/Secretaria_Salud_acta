@@ -25,6 +25,10 @@ import { ES_COPIA_PDF } from '../../shared/sinSenal.js' // NOVEDAD:sin-senal-lec
 import { useReintentoAutoguardado } from '../lib/autoguardado.ts'
 import { useNovedad } from '../lib/novedad.ts'
 import { actaPractica, anotarPractica } from '../lib/actaPractica.ts' // NOVEDAD:guia-acta-practica
+import { useActaEnTelefono } from '../lib/actaEnTelefono.ts' // NOVEDAD:sin-senal-actas
+import { NECESITA_INTERNET, PENDIENTE_NUMERO, SOLO_APARTE, SOLO_EN_ESTE_CELULAR, claseDeFallo } from '../../shared/sinSenalActas.js' // NOVEDAD:sin-senal-actas
+import CampoFechaFija from '../components/CampoFechaFija.tsx' // NOVEDAD:acta-fecha-del-dia
+import { ID_FECHA, diaCO, tieneFecha } from '../../shared/fechaActa.js' // NOVEDAD:acta-fecha-del-dia
 
 // Editor de un documento: se llena en la visita, se guarda solo mientras se escribe, calcula la calificación en vivo (inspección),
 // recoge las firmas de cada formato y, al finalizar, recibe el número SSD-SIGLA-AÑO-#. Después: PDF igual al formato oficial y envío por correo.
@@ -38,6 +42,10 @@ interface Acta {
   datos: Datos
   finalizadoEn: string | null
   envios: { para: string; en: string; sinEnviar?: { para: string; estado: string; motivo?: string }[] }[]
+  creado?: string
+  visitaId?: number | null
+  componenteId?: number | null
+  subcomponenteId?: number | null
 }
 
 const inp = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 disabled:bg-slate-50 disabled:text-slate-700'
@@ -343,11 +351,12 @@ async function abrirPdf(id: number, numero: string | null, nativo = false) {
 }
 
 // NOVEDAD:guia-acta-practica — `practica`: el acta de práctica de la guía (ver lib/actaPractica.ts). Con ella NINGUNA acción llega al servidor.
-export default function EditorActa({ id, practica }: { id: number; practica?: 'borrador' | 'finalizada' }) {
+// NOVEDAD:sin-senal-actas — `local`: un acta que solo está en este celular (id 0 en el servidor)
+export default function EditorActa({ id, practica, local }: { id: number; practica?: 'borrador' | 'finalizada'; local?: string }) {
   const [acta, setActa] = useState<Acta | null>(() => (practica ? (actaPractica(practica === 'finalizada') as Acta) : null))
   const [propia, setPropia] = useState(Boolean(practica))
   const [datos, setDatos] = useState<Datos>(() => (practica ? actaPractica(false).datos : {}))
-  const [guardado, setGuardado] = useState<'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error' | 'sinconexion' | 'rechazado'>(practica ? 'guardado' : 'listo')
+  const [guardado, setGuardado] = useState<'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error' | 'sinconexion' | 'rechazado' | 'telefono'>(practica ? 'guardado' : 'listo')
   const [error, setError] = useState('')
   useSucio('acta', !practica && (guardado === 'pendiente' || guardado === 'guardando' || guardado === 'error' || guardado === 'sinconexion' || guardado === 'rechazado')) // NOVEDAD:consola-limpia (y autoguardado-reintento)
   const [firmando, setFirmando] = useState<null | { grupo: string; i: number }>(null)
@@ -386,12 +395,39 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
   // NOVEDAD:sin-senal-lectura: un acta abierta desde lo guardado es solo para ver (así nunca pisa lo del servidor); se refresca al volver la señal
   const [copia, setCopia] = useState(false)
   const [otraVez, setOtraVez] = useState(0)
-  const vuelta = useVueltaDeSenal(copia || Boolean(error && !acta))
+  // NOVEDAD:sin-senal-actas — lo que se escribe sin señal queda en este celular (sin la novedad `tel.activa` es falso y nada cambia)
+  const confirmado = useRef<Datos | null>(null) // lo último que se sabe que el servidor tiene
+  const [fechaDelServidor, setFechaDelServidor] = useState('') // NOVEDAD:acta-fecha-del-dia (y lo nacido en el celular)
+  const conFechaDelDia = useNovedad(ID_FECHA) // NOVEDAD:acta-fecha-del-dia
+  const tel = useActaEnTelefono({
+    id,
+    local,
+    practica: Boolean(practica),
+    alCargarLocal: (p) => {
+      setActa({ id: 0, tipo: p.tipo, estado: 'borrador', numero: null, datos: p.datos, finalizadoEn: p.finalizadoEn, envios: [] })
+      setDatos(p.datos)
+      setPropia(true)
+    },
+    alSubir: (a) => {
+      const subida = a as Acta
+      setActa(subida)
+      setDatos(subida.datos)
+      setPara(subida.datos.correo ?? '')
+      setCopia(false)
+      setError('')
+      setGuardado('listo')
+      confirmado.current = subida.datos
+      setAviso({ ok: true, t: subida.numero ? `Subida. Quedó con el número ${subida.numero}.` : 'Subida al servidor.' })
+    },
+  })
+  const vuelta = useVueltaDeSenal((copia && !tel.pendiente) || Boolean(error && !acta))
 
   useEffect(() => {
+    if (local) return // NOVEDAD:sin-senal-actas: un acta que solo está en el celular no se pide al servidor
     if (practica) return
-    api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[] }>(`/actas/${id}`)
+    api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[]; fechaFija?: string }>(`/actas/${id}`)
       .then((d) => {
+        setFechaDelServidor(d.fechaFija ?? '') // NOVEDAD:acta-fecha-del-dia
         setCopia(esCopia(d))
         if (vuelta || otraVez) setError('')
         setActa(d.acta)
@@ -400,12 +436,37 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
         setPara(d.acta.datos.correo ?? '')
         setVisita(d.visita ?? null)
         setEvidencias(Array.isArray(d.evidencias) ? d.evidencias : null)
+        // NOVEDAD:sin-senal-actas: si hay cambios de este borrador sin subir, se ven esos
+        confirmado.current = d.acta.datos
+        if (d.acta.estado === 'borrador') void tel.buscar().then((p) => p && setDatos(p.datos))
       })
-      .catch((e) => setError(e.message))
-  }, [id, practica, vuelta, otraVez])
+      .catch(async (e) => {
+        // NOVEDAD:sin-senal-actas: sin copia para ver (o ya no está en el servidor), pero con lo escrito en este celular
+        const p = await tel.buscar()
+        if (!p) return setError(e.message)
+        setActa({ id, tipo: p.tipo, estado: 'borrador', numero: null, datos: p.datos, finalizadoEn: p.finalizadoEn, envios: [] })
+        setDatos(p.datos)
+        setPropia(true)
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `tel.buscar` solo cambia con la sesión
+  }, [id, practica, local, vuelta, otraVez, tel.activa])
 
   const def: Formulario | null = acta ? formulario(acta.tipo) : null
-  const editable = Boolean(acta && acta.estado === 'borrador' && propia && !copia)
+  // NOVEDAD:acta-fecha-del-dia (y NOVEDAD:sin-senal-actas) — la fecha principal es el día en que se creó el acta: no se puede cambiar
+  const fechaFija = def && acta?.estado === 'borrador' && tieneFecha(def)
+    ? fechaDelServidor ||
+      (local && tel.pendiente ? (tel.pendiente.copiaDe || tel.pendiente.actaId ? String(datos.fecha ?? '') : diaCO(tel.pendiente.creado)) : conFechaDelDia ? diaCO(acta.creado || Date.now()) : '')
+    : ''
+  useEffect(() => {
+    if (fechaFija && datos.fecha !== fechaFija && Object.keys(datos).length) setDatos((d) => ({ ...d, fecha: fechaFija }))
+  }, [fechaFija, datos])
+  const editableConSenal = Boolean(acta && acta.estado === 'borrador' && propia && !copia)
+  // NOVEDAD:sin-senal-actas — en el celular: el borrador propio, también desde la copia; ya finalizado y esperando número, o subiendo, no se toca
+  const enTelefono = tel.activa && Boolean(local || tel.pendiente || copia)
+  const editable = enTelefono ? Boolean(acta && acta.estado === 'borrador' && propia && !tel.cerrada && !tel.subiendo) : editableConSenal
+  /** Guarda en el celular lo escrito (crea el pendiente si aún no estaba). */
+  const contexto = (intentado?: Datos) => ({ tipo: acta!.tipo, formulario: def?.corto ?? acta!.tipo, visitaId: acta!.visitaId ?? null, componenteId: acta!.componenteId ?? null, subcomponenteId: acta!.subcomponenteId ?? null, conocidos: [confirmado.current, intentado] })
+  const alTelefono = (lo: Datos, intentado?: Datos) => tel.guardar(lo, contexto(intentado))
   // números de otras actas para sugerir (p. ej. el acta de aplicación de medida en el levantamiento o el anexo de congelamiento)
   const pideSugerencias = Boolean(def?.secciones?.some((s) => s.campos.some((c) => c.sugerir)))
   useEffect(() => {
@@ -417,6 +478,7 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
   const sugerenciasDe = (c: Campo) => (c.sugerir ? otras.filter((a) => a.tipo === c.sugerir && a.numero).map((a) => a.numero as string) : undefined)
 
   const [motivoGuardado, setMotivoGuardado] = useState('')
+  const enCelular = useRef<Datos | null>(null) // NOVEDAD:sin-senal-actas: lo último entregado para guardar en el celular
   const AUTO = useNovedad('autoguardado-reintento') // NOVEDAD:autoguardado-reintento: sin ella, el guardado se queda como hoy
   const reintentoYa = useRef(false) // NOVEDAD:autoguardado-reintento: el guardado que nace de un reintento sale al instante, sin sumar la espera de 1,5 s
   const cambiar = useCallback((k: string, v: any) => {
@@ -431,6 +493,20 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
   // guardado automático (1,5 s después del último cambio)
   useEffect(() => {
     if (!editable || guardado !== 'pendiente') return
+    // NOVEDAD:sin-senal-actas: en el celular (o ya sin señal) se escribe de inmediato, sin esperas
+    if (enTelefono || tel.sinSenal()) {
+      const lo = ultimo.current
+      if (!lo) return
+      enCelular.current = lo
+      alTelefono(lo).then(
+        () => setGuardado(ultimo.current === lo ? 'telefono' : 'pendiente'),
+        () => {
+          setMotivoGuardado('el celular no pudo guardar; no cierres esta pantalla')
+          setGuardado('rechazado')
+        },
+      )
+      return
+    }
     const inmediato = AUTO && reintentoYa.current
     const t = window.setTimeout(async () => {
       reintentoYa.current = false
@@ -442,9 +518,17 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
       }
       setGuardado('guardando')
       try {
-        await api(`/actas/${id}`, { method: 'PUT', body: { datos: enviar } })
+        // NOVEDAD:sin-senal-actas: los guardados de un acta van de a uno (uno atrasado no pisa a uno más nuevo)
+        if (tel.activa) await tel.enSerie(enviar, () => api(`/actas/${id}`, { method: 'PUT', body: { datos: enviar } }))
+        else await api(`/actas/${id}`, { method: 'PUT', body: { datos: enviar } })
+        confirmado.current = enviar // NOVEDAD:sin-senal-actas
         setGuardado(ultimo.current === enviar ? 'guardado' : 'pendiente')
       } catch (e) {
+        // NOVEDAD:sin-senal-actas: si cae la señal, lo escrito pasa al celular (no solo a la memoria)
+        if (tel.activa && claseDeFallo(e) === 'conexion') {
+          const lo = ultimo.current ?? enviar
+          return void alTelefono(lo, enviar).then(() => setGuardado(ultimo.current === lo ? 'telefono' : 'pendiente'), () => setGuardado('sinconexion'))
+        }
         if (!AUTO) return setGuardado('error')
         // NOVEDAD:autoguardado-reintento: sin respuesta o servidor caído → reintenta solo; el servidor dijo que no → motivo real, sin reintento a ciegas
         if (ultimo.current !== enviar) return setGuardado('pendiente') // se siguió escribiendo: se guarda la última versión
@@ -454,8 +538,27 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
       }
     }, inmediato ? 0 : 1500)
     return () => window.clearTimeout(t)
-  }, [datos, guardado, editable, id, AUTO, practica])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- las funciones del celular se leen al momento de guardar
+  }, [datos, guardado, editable, id, AUTO, practica, enTelefono])
   useReintentoAutoguardado(AUTO, guardado, () => { reintentoYa.current = true; setGuardado('pendiente') }) // NOVEDAD:autoguardado-reintento
+
+  // NOVEDAD:sin-senal-actas — salir del acta antes del guardado (1,5 s) o con el guardado fallido no pierde lo escrito: queda en el celular
+  const alSalir = useRef<() => void>(() => {})
+  useEffect(() => {
+    alSalir.current = () => {
+      const lo = ultimo.current
+      if (!tel.activa || practica || !acta || !lo) return
+      // trabajando ya en el celular: lo que aún no se entregó para guardar, se entrega ahora
+      if (enTelefono) {
+        if (editable && lo !== enCelular.current) void alTelefono(lo).catch(() => {})
+        return
+      }
+      // con señal: lo que el servidor no ha confirmado queda en el celular, aunque haya otro guardado en camino (que puede ser de algo anterior)
+      if (!editable || lo === confirmado.current) return
+      void tel.alSalir(lo, contexto())
+    }
+  })
+  useEffect(() => () => alSalir.current(), [])
 
   // NOVEDAD:guia-acta-practica — la práctica se anota en memoria en cada cambio: la guía puede pasar de vista antes del guardado
   useEffect(() => {
@@ -474,6 +577,7 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
   const cal = useMemo(() => (def?.familia === 'inspeccion' ? calificar(def, datos.respuestas) : null), [def, datos.respuestas])
   const identificacion = useMemo(() => (def?.familia === 'inspeccion' ? camposIdentificacion(def) : []), [def])
 
+  if (local && tel.noEsta) return <p role="status" className="rounded-lg bg-slate-100 p-3">Esa acta ya no está pendiente en este celular. <a href="#/actas" className="inline-flex min-h-[44px] items-center font-semibold text-sky-800 underline">Ver mis actas</a></p> // NOVEDAD:sin-senal-actas
   if (error && !acta) return <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>
   if (!acta || !def) return <p className="text-slate-500">Cargando el acta…</p>
 
@@ -495,7 +599,9 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
   }
   /** Un campo del formato. Con «Ajustes a las actas», el municipio sale como lista del Cesar y llena solo el código DIVIPOLA. */
   const campoDe = (c: Campo, sugerencias?: string[]) =>
-    ajustes && c.tipo === 'municipio' && esCesar(c.depto ? datos[c.depto] : '') ? (
+    c.id === 'fecha' && fechaFija ? ( // NOVEDAD:acta-fecha-del-dia
+      <CampoFechaFija key={c.id} guia="acta-fecha" etiqueta={c.etiqueta} valor={fechaFija} />
+    ) : ajustes && c.tipo === 'municipio' && esCesar(c.depto ? datos[c.depto] : '') ? (
       <CampoMunicipio
         key={c.id}
         c={c}
@@ -511,8 +617,26 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
   const tipoOpciones = def.tipo && !def.tipo.libre ? [...(def.tipo.filas ?? []).flat(), ...(def.tipo.cual ? ['Otro'] : [])] : []
   const [obsAut, obsEst] = def.observaciones ?? ['Por parte de la autoridad sanitaria:', 'Por parte del establecimiento:']
 
+  // NOVEDAD:sin-senal-actas — finalizar sin señal: se revisa lo obligatorio aquí; el número lo pone el servidor al subir
+  const finalizarEnTelefono = async (envioId?: string) => {
+    setError('')
+    const faltan = tel.faltan(def, datos, ajustes)
+    if (faltan.length) return setError(`Falta: ${faltan.join(', ')}.`)
+    try {
+      const momento = await tel.momento()
+      if (!momento.iso) return setError(`${momento.motivo} Lo escrito sigue guardado.`)
+      await tel.guardar(datos, { ...contexto(), envioId })
+      await tel.finalizar(datos, momento)
+      setGuardado('listo')
+      setAviso({ ok: true, t: `Quedó guardada como «${PENDIENTE_NUMERO}». Se sube sola cuando haya señal.` })
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch {
+      setError('El celular no pudo guardar el acta. No cierres esta pantalla e inténtalo de nuevo.')
+    }
+  }
   const finalizar = async () => {
     setConfirmar(false)
+    if (!practica && (enTelefono || tel.sinSenal())) return finalizarEnTelefono() // NOVEDAD:sin-senal-actas (sin identificador de un envío anterior)
     if (practica) {
       anotarPractica(datos)
       navegar('/actas/practica/final')
@@ -521,8 +645,10 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
     }
     setOcupado('Finalizando…')
     setError('')
+    const envioId = tel.activa ? crypto.randomUUID() : undefined // NOVEDAD:sin-senal-actas
     try {
-      const { acta: final } = await api<{ acta: Acta }>(`/actas/${id}/finalizar`, { method: 'POST', body: { datos } })
+      const pedir = () => api<{ acta: Acta }>(`/actas/${id}/finalizar`, { method: 'POST', body: { datos, ...(envioId ? { envioId } : {}) } })
+      const { acta: final } = await (tel.activa ? tel.enSerie(datos, pedir) : pedir()) // NOVEDAD:sin-senal-actas: espera a los guardados en camino
       setActa(final)
       setDatos(final.datos)
       setPara(final.datos.correo ?? '')
@@ -530,6 +656,7 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
       setAviso({ ok: true, t: evidencias ? `Documento finalizado con el número ${final.numero}. Ahora carga las evidencias (fotos) de la visita.` : `Documento finalizado con el número ${final.numero}.` })
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) {
+      if (tel.activa && claseDeFallo(e) === 'conexion') return await finalizarEnTelefono(envioId) // NOVEDAD:sin-senal-actas: si ya había quedado en el servidor, no se repite
       setError((e as Error).message)
     } finally {
       setOcupado('')
@@ -582,6 +709,7 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
     setError('')
     try {
       await api(`/actas/${id}`, { method: 'DELETE' })
+      ultimo.current = null // NOVEDAD:sin-senal-actas: lo eliminado no se guarda al salir
       navegar('/actas')
     } catch (e) {
       setError((e as Error).message)
@@ -606,17 +734,37 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
     <div data-acta-id={id} className="space-y-4 pb-24">
       <div className="flex flex-wrap items-center gap-3">
         <a href="#/actas" className="min-h-11 py-2 text-sm text-sky-800 underline">← Actas</a>
-        {editable && <span data-guia={AUTO ? 'acta-autoguardado' : undefined} className={`ml-auto text-xs ${guardado === 'rechazado' ? 'font-semibold text-red-700' : 'text-slate-500'}`} aria-live="polite">{AUTO && (guardado === 'sinconexion' || guardado === 'rechazado') ? textoGuardado(guardado, motivoGuardado) : guardado === 'guardando' ? 'Guardando…' : guardado === 'guardado' ? 'Guardado ✓' : guardado === 'error' ? 'Sin conexión: se guardará al volver' : guardado === 'pendiente' ? 'Cambios sin guardar…' : ''}</span>}
+        {editable && <span data-guia={AUTO ? 'acta-autoguardado' : undefined} className={`ml-auto text-xs ${guardado === 'rechazado' ? 'font-semibold text-red-700' : 'text-slate-500'}`} aria-live="polite">{AUTO && (guardado === 'sinconexion' || guardado === 'rechazado') ? textoGuardado(guardado, motivoGuardado) : guardado === 'guardando' ? 'Guardando…' : guardado === 'guardado' ? 'Guardado ✓' : guardado === 'error' ? 'Sin conexión: se guardará al volver' : guardado === 'pendiente' ? 'Cambios sin guardar…' : guardado === 'telefono' ? 'Guardado en este celular ✓' : ''}</span>}
       </div>
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-sky-800">{acta.estado === 'finalizada' ? 'Finalizado' : 'Borrador'}</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-sky-800">{acta.estado === 'finalizada' ? 'Finalizado' : tel.pendiente?.finalizar ? PENDIENTE_NUMERO : 'Borrador'}</p>
         <h2 className="text-xl font-bold sm:text-2xl">{acta.numero ?? def.corto}</h2>
         <p className="text-sm text-slate-600">{def.titulo}</p>
       </div>
 
-      {copia && (
+      {/* NOVEDAD:sin-senal-actas */}
+      {tel.activa && (local || tel.pendiente) && (
+        <div data-guia="acta-pendiente" role="note" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          {tel.pendiente?.estado === 'rechazada' ? (
+            <p role="alert" className="break-words text-red-800"><strong>No se pudo subir:</strong> {tel.pendiente.motivo} Lo escrito sigue guardado en este celular: corrígelo y toca «Reintentar».</p>
+          ) : (
+            <p><strong>{tel.subiendo ? 'Subiendo…' : tel.pendiente?.finalizar ? `${PENDIENTE_NUMERO}.` : 'Guardada en este celular.'}</strong> {tel.pendiente?.finalizar ? `El número lo pone el servidor al subir; se conserva la fecha en que la finalizaste (${fechaCO(tel.pendiente.finalizadoEn ?? tel.pendiente.creado)}).` : 'Se sube al salir del acta, o con «Subir ahora», cuando haya señal.'}</p>
+          )}
+          {tel.pendiente && <p className="rounded-lg border border-amber-500 bg-amber-100 p-2 font-semibold">{SOLO_EN_ESTE_CELULAR}</p>}
+          <p>{NECESITA_INTERNET}</p>
+          {tel.aviso && <p role="status">{tel.aviso}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={tel.subiendo || !tel.pendiente} onClick={() => void tel.subir()} className="min-h-[44px] min-w-[44px] rounded-lg bg-sky-700 px-4 font-semibold text-white disabled:opacity-60">{tel.pendiente?.estado === 'rechazada' ? 'Reintentar' : 'Subir ahora'}</button>
+            {tel.pendiente?.estado === 'rechazada' && SOLO_APARTE.includes(tel.pendiente.code) && (
+              <button type="button" onClick={() => void tel.aparte()} className="min-h-[44px] min-w-[44px] rounded-lg border border-sky-700 bg-white px-4 font-semibold text-sky-800">Subir como acta aparte</button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {copia && !tel.pendiente && (
         <div role="note" className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-          <p className="mr-auto min-w-0 basis-full sm:basis-0 sm:grow"><strong>Copia guardada en este teléfono.</strong> Solo para ver: para escribir, finalizar, enviar, subir fotos o eliminar necesita conexión.</p>
+          <p className="mr-auto min-w-0 basis-full sm:basis-0 sm:grow"><strong>Copia guardada en este teléfono.</strong> {editable ? 'Puedes llenarla, firmar y finalizar: queda aquí hasta que suba. Para enviar, subir fotos o eliminar necesita conexión.' : 'Solo para ver: para escribir, finalizar, enviar, subir fotos o eliminar necesita conexión.'}</p>
           <button type="button" onClick={() => setOtraVez((n) => n + 1)} className="min-h-[44px] min-w-[44px] rounded-lg border border-amber-700 bg-white px-3 font-semibold">Actualizar</button>
         </div>
       )}
@@ -667,7 +815,7 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
         </section>
       )}
 
-      {evidencias && (
+      {evidencias && !tel.pendiente && (
         <EvidenciasActa soloVer={copia} acta={acta} def={def} propia={propia} visita={visita} evidencias={evidencias} cambiarVisita={setVisita} cambiarEvidencias={setEvidencias} />
       )}
 
@@ -696,7 +844,7 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
             <Tarjeta titulo="Datos de la visita" guia="acta-datos">
               <div className="grid gap-3 sm:grid-cols-2">
                 {campoDe({ id: 'ciudad', etiqueta: 'Ciudad', tipo: ajustes ? 'municipio' : 'texto', obligatorio: true })}
-                <CampoForm c={{ id: 'fecha', etiqueta: 'Fecha', tipo: 'fecha', obligatorio: true }} valor={datos.fecha} cambiar={(v) => cambiar('fecha', v)} />
+                {fechaFija ? <CampoFechaFija guia="acta-fecha" etiqueta="Fecha" valor={fechaFija} /> : <CampoForm c={{ id: 'fecha', etiqueta: 'Fecha', tipo: 'fecha', obligatorio: true }} valor={datos.fecha} cambiar={(v) => cambiar('fecha', v)} />}
                 <CampoForm c={{ id: 'entidad', etiqueta: 'Entidad territorial de salud', tipo: 'texto' }} valor={datos.entidad} cambiar={(v) => cambiar('entidad', v)} />
                 {def.tipo?.libre && <CampoForm c={{ id: 'tipo', etiqueta: 'Tipo de establecimiento', tipo: 'texto' }} valor={datos.tipo} cambiar={(v) => cambiar('tipo', v)} />}
                 {tipoOpciones.length > 0 && <CampoForm c={{ id: 'tipo', etiqueta: 'Tipo de establecimiento', tipo: 'opcion', opciones: tipoOpciones, obligatorio: true }} valor={datos.tipo} cambiar={(v) => cambiar('tipo', v)} />}
@@ -865,10 +1013,10 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
       {editable && (
         <div data-barra-fija={practica ? '' : undefined} className="pb-safe fixed inset-x-0 bottom-[4.5rem] z-[950] border-t border-slate-200 bg-white/95 p-3 backdrop-blur md:bottom-0 md:left-72">
           <div className="mx-auto flex max-w-6xl flex-wrap justify-end gap-2">
-            {puedeBorrar && (
+            {puedeBorrar && !enTelefono && (
               <button type="button" disabled={Boolean(ocupado)} onClick={() => setBorrar(1)} className="mr-auto min-h-12 rounded-xl border border-red-300 px-4 font-medium text-red-800 disabled:opacity-60">Eliminar</button>
             )}
-            <button type="button" onClick={verPdf} className="min-h-12 rounded-xl border border-slate-300 px-4 font-medium">Ver PDF</button>
+            {!local && !tel.pendiente && <button type="button" onClick={verPdf} className="min-h-12 rounded-xl border border-slate-300 px-4 font-medium">Ver PDF</button>}
             <button type="button" data-guia="acta-finalizar" disabled={Boolean(ocupado)} onClick={() => setConfirmar(true)} className="min-h-12 rounded-xl bg-sky-700 px-5 font-bold text-white disabled:opacity-60">Finalizar</button>
           </div>
         </div>
@@ -878,7 +1026,7 @@ export default function EditorActa({ id, practica }: { id: number; practica?: 'b
         <div role="dialog" aria-modal="true" aria-label="Finalizar" className="fixed inset-0 z-[1300] grid place-items-center bg-black/50 p-4">
           <div className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
             <h3 className="text-lg font-bold">¿Finalizar el documento?</h3>
-            <p className="text-sm text-slate-700">Se le asigna el siguiente número de tu componente y ya no se podrá cambiar. Revisa que todo esté bien.</p>
+            <p className="text-sm text-slate-700">{enTelefono || tel.sinSenal() ? `Queda como «${PENDIENTE_NUMERO}»: el número lo pone el servidor cuando suba y ya no se podrá cambiar. Revisa que todo esté bien.` : 'Se le asigna el siguiente número de tu componente y ya no se podrá cambiar. Revisa que todo esté bien.'}</p>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={() => setConfirmar(false)} className="min-h-12 rounded-xl border border-slate-300">Revisar</button>
               <button type="button" onClick={finalizar} className="min-h-12 rounded-xl bg-sky-700 font-bold text-white">Finalizar</button>

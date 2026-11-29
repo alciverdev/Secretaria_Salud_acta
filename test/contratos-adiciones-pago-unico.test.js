@@ -213,7 +213,7 @@ test('la novedad está registrada: nueva, no interna, con su guía solo para qui
   assert.equal(NOVEDADES[NOVEDADES.indexOf(n) - 1].id, 'seguridad-ronda-1')
   assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 1].id, 'contratos-adiciones-rp2-valor')
   assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 2].id, 'contratos-cronograma-saldos') // NOVEDAD:contratos-cronograma-saldos y contratos-pagos-marcados van después de «contratos-adiciones-rp2-valor»
-  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 13].id, 'primera-apertura')
+  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 15].id, 'primera-apertura')
   assert.deepEqual(n.requiere, ['contratos-adiciones'])
   assert.deepEqual(n.perm, ['usuarios.admin', 'contratos.adiciones'])
   assert.ok(n.corto.split(/\s+/).length <= 8, n.corto)

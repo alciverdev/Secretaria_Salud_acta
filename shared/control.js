@@ -1219,8 +1219,33 @@ export const NOVEDADES = [
     // NOVEDAD:sin-senal-lectura: la guía solo sale en la app para Android (ver lib/guia.tsx); el aviso solo existe sin señal, por eso lleva ejemplo
     pasos: [
       { ruta: '/inicio', objetivo: 'aviso-sin-senal', titulo: 'Entra sin señal', texto: 'Sin señal la app abre y este aviso dice de cuándo es.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un aviso real', filas: [{ principal: 'Sin conexión: ves lo último guardado', secundario: '05/11/2026 9:30 a. m.', marca: 'Ejemplo' }] } },
-      { ruta: '/actas', objetivo: 'actas-lista', titulo: 'Lo ya guardado', texto: 'Sin señal puedes ver tus actas; para cambiarlas necesita conexión.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Acta 000 · Establecimiento de Ejemplo', secundario: 'Copia guardada en este teléfono', marca: 'Ejemplo' }] } },
+      { ruta: '/actas', sinNovedad: 'sin-senal-actas', objetivo: 'actas-lista', titulo: 'Lo ya guardado', texto: 'Sin señal puedes ver tus actas; para cambiarlas necesita conexión.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Acta 000 · Establecimiento de Ejemplo', secundario: 'Copia guardada en este teléfono', marca: 'Ejemplo' }] } },
     ],
+  },
+  // NOVEDAD:sin-senal-actas
+  {
+    id: 'sin-senal-actas',
+    modulo: 'App móvil',
+    titulo: 'En el celular Android se crean, llenan, firman y finalizan actas sin señal',
+    corto: 'Haz actas aunque no haya señal',
+    desc: 'Parte 2 del trabajo sin señal, solo para la app instalada en Android. Sin señal se puede crear un acta, llenarla, firmarla y finalizarla, o seguir un borrador propio que ya estaba guardado en el celular. Lo hecho queda en el celular y sale en Actas, en «Pendientes de subir». Un acta finalizada sin señal dice «Pendiente de número»: el número lo pone siempre el servidor cuando sube, con el consecutivo del año en que se creó el acta (también al finalizar con señal un borrador de un año anterior). La fecha del acta es la del día en que se creó en el celular, no se puede cambiar y es la que sale en el PDF; la hora se cuenta desde la del servidor en la última conexión, y si no se puede comprobar no se sube y se dice el motivo, sin perder lo escrito. Sin conectarse en más de un día no se puede poner fecha. Sube sola al volver la señal; reintentar nunca repite el acta ni gasta dos números. Si el servidor no la acepta, se ve el motivo con un botón «Reintentar». Si un borrador cambió en el servidor, no se reemplaza: se puede subir como un acta aparte. Lo pendiente no se borra al cerrar la sesión y solo lo ve y lo sube la cuenta que lo hizo. «Descartar» algo sin subir pide un permiso propio. Mientras haya algo sin subir, un aviso dice que solo está en este celular y que no se desinstale la aplicación. El PDF, el envío por correo y las fotos siguen necesitando internet. Para entrar sin señal sigue valiendo el plazo de un día. Sin esta novedad todo queda como antes.',
+    requiere: ['sin-senal-lectura'],
+    soloAndroid: true,
+    // NOVEDAD:sin-senal-actas: la guía solo sale en la app para Android; la lista de pendientes suele estar vacía, por eso lleva ejemplo
+    pasos: [
+      { ruta: '/actas', objetivo: 'actas-nueva', titulo: 'Crea sin señal', texto: 'Sin señal también puedes crear, llenar, firmar y finalizar actas.' },
+      { ruta: '/actas', objetivo: 'actas-pendientes', titulo: 'Pendientes de subir', texto: 'Aquí esperan la señal; el número llega cuando suben.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Pendiente de número · Establecimiento de Ejemplo', secundario: 'Sin subir: se sube sola cuando haya señal', marca: 'Ejemplo' }] } },
+    ],
+  },
+  // NOVEDAD:acta-fecha-del-dia
+  {
+    id: 'acta-fecha-del-dia',
+    modulo: 'Actas',
+    titulo: 'La fecha del acta es la del día en que se crea y no se puede cambiar',
+    corto: 'La fecha del acta es la del día',
+    desc: 'El campo principal «Fecha» de cada acta (en la diligencia, «Fecha de la visita») queda puesto con el día en que se crea el acta, hora de Colombia, y no se puede cambiar: ni en la pantalla ni pidiéndolo por fuera, porque el servidor lo pone al crear, guardar y finalizar. No se puede poner una fecha anterior. Los borradores que ya existen toman el día en que se crearon; las actas finalizadas no se tocan. En las actas que se finalicen desde entonces, las líneas de constancia del PDF (el que se descarga y el que va por correo) dicen el día de la fecha del acta, no el día en que se finaliza; las actas ya finalizadas conservan su PDF. Las demás fechas del formato (última inspección, radicado, plazos, vencimientos, acta de aplicación) siguen igual. Vale en la web y en el celular, con o sin señal. Sin esta novedad todo queda como antes.',
+    requiere: ['actas-digitales'],
+    pasos: [{ ruta: '/actas', objetivo: 'actas-lista', llevaA: 'borrador', objetivoActa: 'acta-fecha', titulo: 'Fecha fija', texto: 'La fecha es el día en que se creó; no se cambia.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Fecha · 05/11/2026', secundario: 'El día en que se creó el acta', marca: 'Fija' }] } }],
   },
   {
     id: 'primera-apertura',

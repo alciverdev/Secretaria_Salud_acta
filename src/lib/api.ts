@@ -1,5 +1,5 @@
 import { NECESITA_CONEXION } from '../../shared/sinSenal.js' // NOVEDAD:sin-senal-lectura
-import { marcarCopia, motor, sinSenalActivo } from './sinSenal.ts' // NOVEDAD:sin-senal-lectura
+import { actasSinSenalAprobada, marcarCopia, motor, sinSenalActivo } from './sinSenal.ts' // NOVEDAD:sin-senal-lectura
 
 // Llamadas a la API. En la web se usa el mismo dominio; en la app móvil, la dirección del servidor del cliente (VITE_API_URL al construirla).
 export const API = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
@@ -57,8 +57,11 @@ export async function api<T>(ruta: string, opciones: Opciones = {}): Promise<T> 
   }
   // los cambios nunca se fingen: sin respuesta del servidor se dice «Necesita conexión»
   try {
+    // NOVEDAD:sin-senal-actas: se anota de qué cuenta salió el cambio; si al responder ya hay otra sesión, no se tocan las copias
+    const deCuenta = actasSinSenalAprobada() ? motor.cuenta() : undefined
     const r = await pedirRed<T>(ruta, opciones, true)
-    await motor.escrito(ruta, method, body, r, token)
+    if (deCuenta !== undefined && leerToken() !== token) return r
+    await motor.escrito(ruta, method, body, r, token, deCuenta)
     return r
   } catch (e) {
     if (e instanceof ApiError && e.status === 0 && !signal?.aborted) {

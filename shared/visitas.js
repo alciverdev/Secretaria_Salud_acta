@@ -44,6 +44,8 @@ export const PERMISOS = [
   // funciones dentro de un módulo
   { id: 'evidencias.todas', label: 'Ver evidencias de todos', claro: 'Evidencias: de todos', desc: 'En Evidencias ve las actas y las fotos de todo el equipo.', novedad: 'evidencias' },
   { id: 'actas.borrar', label: 'Eliminar borradores', desc: 'Borrar sus propios borradores de actas (pide confirmar dos veces).', novedad: 'actas-borrar-borradores' },
+  // NOVEDAD:sin-senal-actas — INDIVIDUAL: no va por defecto a nadie (el administrador general sí lo tiene)
+  { id: 'actas.descartar', label: 'Descartar actas sin subir', desc: 'Quitar del celular un acta hecha sin señal que todavía no se ha subido (pide confirmar dos veces). Lo que está en el servidor no se toca.', novedad: 'sin-senal-actas' },
   // NOVEDAD:contratos-carga — solo se ofrecen con la novedad aprobada; se ejercen dentro del componente de quien los tiene (el administrador general, en todos)
   { id: 'contratos.cargar', label: 'Cargar contratos de su componente', desc: 'Subir contratos iniciales en PDF para crear las cuentas de su gente, dentro de su componente.', novedad: 'contratos-carga' },
   { id: 'contratos.ver', label: 'Ver contratos y fichas de su componente', desc: 'Ver los contratos y las fichas (con sus valores) de las personas de su componente.', novedad: 'contratos-carga' },
@@ -83,10 +85,16 @@ let pagosActivos = false
 export const fijarContratosPagos = (v) => {
   pagosActivos = Boolean(v)
 }
+// NOVEDAD:sin-senal-actas — «actas.descartar» existe solo con su novedad (la fija el servidor) y es individual, como los de contratos
+export const PERMISO_DESCARTAR = 'actas.descartar'
+let descartarActivo = false
+export const fijarDescartar = (v) => {
+  descartarActivo = Boolean(v)
+}
 const esContratos = (id) => PERMISOS_CONTRATOS.includes(id)
 const contratoVigente = (id) => (id === 'contratos.pagos' ? contratosActivos && actasActivas && pagosActivos : id === 'contratos.adiciones' ? contratosActivos && actasActivas && adicionesActivas : id === 'contratos.activar' ? contratosActivos && actasActivas && activarActivo : id === 'contratos.actas' ? contratosActivos && actasActivas : contratosActivos)
 const contratosVigentes = () => PERMISOS_CONTRATOS.filter(contratoVigente)
-const IDS_BASE = PERMISOS.map((p) => p.id).filter((id) => !esContratos(id))
+const IDS_BASE = PERMISOS.map((p) => p.id).filter((id) => !esContratos(id) && id !== PERMISO_DESCARTAR)
 export const PERMISOS_ADMIN = ['usuarios.admin', ...IDS_BASE]
 /** «Administradores de componente»: lo crea el administrador general y controla a las personas de sus componentes (usuarios.componente). */
 export const ROL_ADMIN_COMPONENTE = 'admin-componente'
@@ -114,16 +122,21 @@ export const fijarPermisosAdminComponente = (v) => {
   permisosPropios = Boolean(v)
 }
 export const permisosDe = (u) => {
-  if (u?.rol === 'admin') return contratosActivos ? [...PERMISOS_ADMIN, ...contratosVigentes()] : PERMISOS_ADMIN
+  const vigente = (p) => p !== PERMISO_DESCARTAR || descartarActivo // NOVEDAD:sin-senal-actas
+  if (u?.rol === 'admin') {
+    const base = contratosActivos ? [...PERMISOS_ADMIN, ...contratosVigentes()] : PERMISOS_ADMIN
+    return descartarActivo ? [...base, PERMISO_DESCARTAR] : base
+  }
   if (esAdminComponente(u)) {
     const guardados = u.permisos ?? []
     // con la novedad y con permisos guardados por el administrador general: solo esos
-    if (permisosPropios && guardados.includes(MARCA_CONFIG)) return guardados.filter((p) => (PERMISOS.some((x) => x.id === p) && (!esContratos(p) || contratoVigente(p))) || PERMISOS_GESTION.some((x) => x.id === p))
+    if (permisosPropios && guardados.includes(MARCA_CONFIG)) return guardados.filter((p) => (PERMISOS.some((x) => x.id === p) && (!esContratos(p) || contratoVigente(p)) && vigente(p)) || PERMISOS_GESTION.some((x) => x.id === p))
     const todoGestion = permisosPropios ? PERMISOS_GESTION.map((p) => p.id).filter((p) => p !== PERMISO_LIDERES) : []
     const asignados = contratosVigentes().filter((p) => guardados.includes(p)) // NOVEDAD:contratos-carga: solo los que se le asignaron
+    if (descartarActivo && guardados.includes(PERMISO_DESCARTAR)) asignados.push(PERMISO_DESCARTAR) // NOVEDAD:sin-senal-actas: igual, solo asignado
     return [...new Set([...PERMISOS_ADMIN_COMPONENTE, ...todoGestion, ...asignados, ...(guardados.includes(PERMISO_LIDERES) ? [PERMISO_LIDERES] : [])])]
   }
-  return (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p) && (!esContratos(p) || contratoVigente(p)))
+  return (u?.permisos ?? []).filter((p) => PERMISOS.some((x) => x.id === p) && (!esContratos(p) || contratoVigente(p)) && vigente(p))
 }
 export const tiene = (u, perm) => permisosDe(u).includes(perm)
 /** ¿Se ofrece este permiso? (sus novedades están aprobadas) */

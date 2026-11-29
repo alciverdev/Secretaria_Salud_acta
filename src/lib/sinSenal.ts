@@ -114,6 +114,17 @@ export function sinSenalActivo(): boolean {
   return aprobada
 }
 
+/** NOVEDAD:sin-senal-actas — ¿está aprobada la parte 2? (según lo último que dijo el Centro) */
+export function actasSinSenalAprobada(): boolean {
+  if (!sinSenalActivo()) return false
+  try {
+    const c = JSON.parse(leerLocal('control-estado') ?? 'null') as { content?: Content } | null
+    return Boolean(c?.content) && novedadAprobada(c!.content!, 'sin-senal-actas')
+  } catch {
+    return false
+  }
+}
+
 /** El Centro contestó: si la novedad ya no está aprobada, lo guardado se borra. */
 export function fijarAprobacion(content: Content) {
   if (!esAndroid()) return

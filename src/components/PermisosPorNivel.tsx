@@ -27,7 +27,7 @@ export default function PermisosPorNivel({ personas, ofrecidos, guardar }: { per
     if (n !== 'no') p.push(m.suyas)
     if (n === 'todos' && ofrecidos.includes(m.todos)) p.push(m.todos)
     // sin Actas no tiene sentido eliminar borradores
-    if (m.suyas === 'actas.usar' && n === 'no') p = p.filter((x) => x !== BORRAR)
+    if (m.suyas === 'actas.usar' && n === 'no') p = p.filter((x) => x !== BORRAR && x !== 'actas.descartar')
     guardar(u, p)
   }
   return (
@@ -72,6 +72,19 @@ export default function PermisosPorNivel({ personas, ofrecidos, guardar }: { per
                                 onChange={(e) => guardar(u, e.target.checked ? [...u.permisos, BORRAR] : u.permisos.filter((x) => x !== BORRAR))}
                               />
                               Puede eliminar sus borradores
+                            </label>
+                          )}
+                          {/* NOVEDAD:sin-senal-actas */}
+                          {m.suyas === 'actas.usar' && actual !== 'no' && ofrecidos.includes('actas.descartar') && (
+                            <label className="mt-2 flex min-h-11 items-center gap-3 text-sm">
+                              <input
+                                type="checkbox"
+                                className="size-5"
+                                disabled={!u.activo}
+                                checked={u.permisos.includes('actas.descartar')}
+                                onChange={(e) => guardar(u, e.target.checked ? [...u.permisos, 'actas.descartar'] : u.permisos.filter((x) => x !== 'actas.descartar'))}
+                              />
+                              Puede descartar actas sin subir
                             </label>
                           )}
                         </div>

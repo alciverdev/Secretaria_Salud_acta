@@ -29,7 +29,7 @@ const permitida = (n: Novedad, u: Usuario | null) => {
  * «La guía solo muestra lo que cada quien tiene» (guia-segun-acceso): los pasos van solo a pantallas a las que la persona entra,
  * y la novedad sale en «Hay algo nuevo» solo si le queda algún paso (si no tiene acceso a nada de lo nuevo, no se le muestra).
  */
-const pasosDe = (n: Novedad, c: Content | null, u: Usuario | null, filtrar: boolean) => (n.pasos ?? []).filter((p) => !filtrar || rutaPermitida(c, u, p.ruta))
+const pasosDe = (n: Novedad, c: Content | null, u: Usuario | null, filtrar: boolean) => (n.pasos ?? []).filter((p) => (!filtrar || rutaPermitida(c, u, p.ruta)) && !(p.sinNovedad && c && novedadAprobada(c, p.sinNovedad))) // NOVEDAD:sin-senal-actas (sinNovedad)
 
 
 const CLAVE = (u: Usuario) => `guia-vistas-${u.id}`

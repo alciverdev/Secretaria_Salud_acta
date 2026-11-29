@@ -7,6 +7,7 @@ import { pg } from './store.js'
 import { eliminarLogicoActivo } from './filtroEliminados.js' // NOVEDAD:eliminar-logico
 import { calcularAdicion, calcularAdicionUnida, finLogico360, unirPagosAdiciones, pagoMezclaDosAdiciones, MENSAJE_DOS_ADICIONES } from '../../shared/contratos/adiciones.js' // NOVEDAD:contratos-adiciones; NOVEDAD:contratos-cronograma-saldos (unirPagosAdiciones, pagoMezclaDosAdiciones)
 import { referenciaDePago } from './referenciaPago.js' // NOVEDAD:contratos-pagos-marcados
+import { estable } from '../../shared/sinSenalActas.js' // NOVEDAD:sin-senal-actas
 
 // Usuarios y visitas. Con DATABASE_URL viven en Postgres (tablas app_users y app_visits, solo se agregan); sin ella, en un archivo local
 // (server/data/datos.json o DATOS_FILE) para desarrollar y probar sin base.
@@ -67,6 +68,15 @@ export function ensureDatosReady() {
       creado timestamptz NOT NULL DEFAULT now(), UNIQUE (componente_id, nombre))`)
     await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS subcomponente_id int REFERENCES app_subcomponentes(id)')
     await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS subcomponente_id int REFERENCES app_subcomponentes(id)')
+    // NOVEDAD:sin-senal-actas — solo se agrega: el identificador hecho en el teléfono con que nació el acta, el de la última subida y la huella de lo que dejó (para que reintentar nunca duplique ni pise)
+    await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS origen_id text')
+    await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS subida_id text')
+    await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS subida_huella text')
+    // cuándo subió desde el celular (SOLO interno: no sale en ninguna respuesta), si nació en él y, NOVEDAD:acta-fecha-del-dia, si al finalizar quedó que su PDF imprime el día de la visita
+    await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS subida_en timestamptz')
+    await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS nacida_telefono boolean')
+    await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS dia_visita boolean')
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS app_actas_origen ON app_actas (user_id, origen_id) WHERE origen_id IS NOT NULL')
     // cumplimiento: correos dados de baja y pedidos de borrar los datos personales (solo se agrega)
     await db.query('CREATE TABLE IF NOT EXISTS app_bajas (correo text PRIMARY KEY, creado timestamptz NOT NULL DEFAULT now())')
     await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS borrado jsonb NOT NULL DEFAULT '{}'")
@@ -882,7 +892,8 @@ export async function guardarDatosActa(id, datos) {
  * El consecutivo es de todo el componente (lo comparten sus funcionarios) y nunca se repite: en Postgres se toma con una sola sentencia
  * atómica dentro de una transacción (si algo falla, el número no se gasta).
  */
-export async function finalizarActa(id, { anio, numerar, datos, estricto = false }) {
+export async function finalizarActa(id, { anio, numerar, datos, estricto = false, sinSenal = null, diaVisita = false, envio = null }) {
+  // NOVEDAD:sin-senal-actas — `sinSenal` = { antes, fecha, subidaId }: solo finaliza si el borrador sigue como se revisó (si no, 409 sin gastar número) y conserva la fecha de la visita
   // NOVEDAD:seguridad-ronda-1 — `estricto`: el acta eliminada no se finaliza (409) y, si la actualización final no toca ninguna fila, se lanza 409 y el ROLLBACK deshace el consecutivo gastado
   const db = await pg()
   if (db) {
@@ -891,6 +902,7 @@ export async function finalizarActa(id, { anio, numerar, datos, estricto = false
       await cli.query('BEGIN')
       const a = (await cli.query(`SELECT * FROM app_actas WHERE id = $1 AND estado = 'borrador'${estricto ? ' AND eliminado IS NULL' : ''} FOR UPDATE`, [id])).rows[0]
       if (!a) throw new HttpError(409, 'Esta acta ya se finalizó.')
+      if (sinSenal && estable(a.datos) !== estable(sinSenal.antes)) throw cambioEnServidor() // NOVEDAD:sin-senal-actas
       const sigla = (await cli.query('SELECT sigla FROM app_componentes WHERE id = $1', [a.componente_id])).rows[0]?.sigla
       if (!sigla) throw new HttpError(409, 'El componente del acta ya no existe.')
       const n = (
@@ -901,8 +913,12 @@ export async function finalizarActa(id, { anio, numerar, datos, estricto = false
       ).rows[0].ultimo
       const { rows } = await cli.query("UPDATE app_actas SET estado = 'finalizada', numero = $2, datos = $3, finalizado = now(), actualizado = now() WHERE id = $1 AND eliminado IS NULL RETURNING *", [id, numerar(sigla, anio, n), JSON.stringify(datos)])
       if (estricto && !rows[0]) throw new HttpError(409, 'Esta acta ya no se puede finalizar (se eliminó o cambió).')
+      // NOVEDAD:sin-senal-actas
+      const conFecha = sinSenal && rows[0] ? (await cli.query('UPDATE app_actas SET finalizado = COALESCE($2::timestamptz, finalizado), subida_id = $3, subida_en = now(), dia_visita = true, subida_huella = $4 WHERE id = $1 RETURNING *', [id, sinSenal.fecha, sinSenal.subidaId, sinSenal.huella])).rows[0] : null
+      if (envio && rows[0]) await cli.query('UPDATE app_actas SET subida_id = $2, subida_huella = $3 WHERE id = $1', [id, envio.id, envio.huella]) // NOVEDAD:sin-senal-actas
+      if (diaVisita && !sinSenal && rows[0]) await cli.query('UPDATE app_actas SET dia_visita = true WHERE id = $1', [id]) // NOVEDAD:acta-fecha-del-dia
       await cli.query('COMMIT')
-      return acta(rows[0])
+      return acta(conFecha ?? rows[0])
     } catch (err) {
       await cli.query('ROLLBACK').catch(() => {})
       throw err
@@ -913,6 +929,7 @@ export async function finalizarActa(id, { anio, numerar, datos, estricto = false
   const d = leer()
   const a = (d.actas ?? []).find((x) => x.id === id && x.estado === 'borrador' && (!estricto || !x.eliminado))
   if (!a) throw new HttpError(409, 'Esta acta ya se finalizó.')
+  if (sinSenal && estable(a.datos) !== estable(sinSenal.antes)) throw cambioEnServidor() // NOVEDAD:sin-senal-actas
   const sigla = (d.componentes ?? []).find((c) => c.id === a.componente_id)?.sigla
   if (!sigla) throw new HttpError(409, 'El componente del acta ya no existe.')
   d.consecutivos = d.consecutivos ?? {}
@@ -920,6 +937,121 @@ export async function finalizarActa(id, { anio, numerar, datos, estricto = false
   d.consecutivos[clave] = (d.consecutivos[clave] ?? 0) + 1
   const ahora = new Date().toISOString()
   Object.assign(a, { estado: 'finalizada', numero: numerar(sigla, anio, d.consecutivos[clave]), datos, finalizado: ahora, actualizado: ahora })
+  if (sinSenal) Object.assign(a, { finalizado: sinSenal.fecha ?? ahora, subida_id: sinSenal.subidaId, subida_en: ahora, dia_visita: true, subida_huella: sinSenal.huella }) // NOVEDAD:sin-senal-actas
+  if (envio) Object.assign(a, { subida_id: envio.id, subida_huella: envio.huella }) // NOVEDAD:sin-senal-actas
+  if (diaVisita) a.dia_visita = true // NOVEDAD:acta-fecha-del-dia
+  escribir(d)
+  return acta(a)
+}
+
+// ---------- NOVEDAD:sin-senal-actas: subidas desde el teléfono ----------
+const cambioEnServidor = () => new HttpError(409, 'Este borrador cambió en el servidor después de que lo abriste en el celular: no se reemplazó.', { code: 'BORRADOR_CAMBIO' })
+
+/** El acta que nació con ese identificador del teléfono (aunque la hayan eliminado). → { id, eliminado } o null. */
+export async function actaDeOrigen(userId, origenId) {
+  const db = await pg()
+  const r = db
+    ? (await db.query('SELECT id, eliminado FROM app_actas WHERE user_id = $1 AND origen_id = $2', [userId, origenId])).rows[0]
+    : (leer().actas ?? []).find((a) => a.user_id === userId && a.origen_id === origenId)
+  return r ? { id: r.id, eliminado: Boolean(r.eliminado) } : null
+}
+
+/** De esos borradores, los que no han cambiado desde que subieron del celular. → Set de ids. */
+export async function borradoresRecienSubidos(ids) {
+  if (!ids.length) return new Set()
+  const db = await pg()
+  const filas = db
+    ? (await db.query('SELECT id FROM app_actas WHERE id = ANY($1::int[]) AND subida_en IS NOT NULL AND actualizado = subida_en', [ids])).rows
+    : (leer().actas ?? []).filter((a) => ids.includes(a.id) && a.subida_en && a.actualizado === a.subida_en)
+  return new Set(filas.map((x) => x.id))
+}
+
+/** Las marcas de subida de un acta (aunque esté eliminada): no salen en ninguna respuesta. */
+export async function marcasDeSubida(id) {
+  const db = await pg()
+  const r = db
+    ? (await db.query('SELECT user_id, eliminado, creado, origen_id, subida_id, subida_huella, nacida_telefono, dia_visita FROM app_actas WHERE id = $1', [id])).rows[0]
+    : (leer().actas ?? []).find((a) => a.id === id)
+  return r ? { userId: r.user_id, eliminado: Boolean(r.eliminado), creado: new Date(r.creado).toISOString(), origenId: r.origen_id ?? null, subidaId: r.subida_id ?? null, subidaHuella: r.subida_huella ?? null, nacidaTelefono: Boolean(r.nacida_telefono), diaVisita: Boolean(r.dia_visita) } : null
+}
+
+/**
+ * Crea (una sola vez por persona e identificador) el acta que viene del teléfono, y con ella su visita si es nueva: las dos o ninguna.
+ * → { acta, repetida }
+ */
+export async function crearActaDeOrigen({ tipo, userId, componenteId, datos, subcomponenteId = null, visitaId = null, visita = null, origenId, huella, creado = null, delTelefono = false }) {
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      let idVisita = visitaId
+      if (visita) {
+        idVisita = (await cli.query('INSERT INTO app_visits (user_id, nombre, tipo, establecimiento, nota, lat, lng, precision, municipio, at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, now())) RETURNING id', [visita.userId, visita.nombre, visita.tipo, visita.establecimiento, visita.nota, visita.lat, visita.lng, visita.precision, visita.municipio ?? null, visita.at ?? null])).rows[0].id
+      }
+      const { rows } = await cli.query(
+        `INSERT INTO app_actas (tipo, user_id, componente_id, datos, visita_id, subcomponente_id, origen_id, subida_id, subida_huella, creado, nacida_telefono, subida_en)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, COALESCE($9::timestamptz, now()), $10::boolean, CASE WHEN $10::boolean THEN now() END)
+         ON CONFLICT (user_id, origen_id) WHERE origen_id IS NOT NULL DO NOTHING RETURNING *`,
+        [tipo, userId, componenteId, JSON.stringify(datos), idVisita, subcomponenteId, origenId, huella, creado, delTelefono],
+      )
+      if (!rows[0]) {
+        await cli.query('ROLLBACK') // otra petición igual llegó primero: no queda ni la visita
+        // con la MISMA conexión: pedir otra al grupo sin soltar esta lo puede dejar trabado
+        const ya = (await cli.query('SELECT * FROM app_actas WHERE user_id = $1 AND origen_id = $2', [userId, origenId])).rows[0]
+        return { acta: ya && !ya.eliminado ? acta(ya) : null, repetida: true }
+      }
+      await cli.query('COMMIT')
+      return { acta: acta(rows[0]), repetida: false }
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  // versión en archivo: todo síncrono, así dos peticiones iguales no se cruzan
+  const d = leer()
+  const ya = (d.actas ?? []).find((a) => a.user_id === userId && a.origen_id === origenId)
+  if (ya) return { acta: ya.eliminado ? null : acta(ya), repetida: true }
+  const ahora = new Date().toISOString()
+  let idVisita = visitaId
+  if (visita) {
+    const v = { id: ++d.seq.visits, user_id: visita.userId, nombre: visita.nombre, tipo: visita.tipo, establecimiento: visita.establecimiento, nota: visita.nota, lat: visita.lat, lng: visita.lng, precision: visita.precision, municipio: visita.municipio ?? null, at: visita.at ?? ahora }
+    d.visits.push(v)
+    idVisita = v.id
+  }
+  d.seq.actas = (d.seq.actas ?? 0) + 1
+  const r = { id: d.seq.actas, tipo, estado: 'borrador', numero: null, componente_id: componenteId, user_id: userId, datos, creado: creado ?? ahora, actualizado: ahora, finalizado: null, envios: [], visita_id: idVisita, subcomponente_id: subcomponenteId, origen_id: origenId, subida_id: origenId, subida_huella: huella, ...(delTelefono ? { nacida_telefono: true, subida_en: ahora } : {}) }
+  d.actas = [...(d.actas ?? []), r]
+  escribir(d)
+  return { acta: acta(r), repetida: false }
+}
+
+/** Reemplaza el borrador SOLO si sigue como se revisó (`antes`); si cambió entre tanto → 409. */
+export async function aplicarSubida(id, { antes, datos, subidaId, huella, nacida = false }) {
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const a = (await cli.query("SELECT datos FROM app_actas WHERE id = $1 AND estado = 'borrador' AND eliminado IS NULL FOR UPDATE", [id])).rows[0]
+      if (!a || estable(a.datos) !== estable(antes)) throw cambioEnServidor()
+      const { rows } = await cli.query('UPDATE app_actas SET datos = $2, actualizado = now(), subida_id = $3, subida_huella = $4, subida_en = now(), nacida_telefono = nacida_telefono OR $5::boolean WHERE id = $1 RETURNING *', [id, JSON.stringify(datos), subidaId, huella, nacida])
+      await cli.query('COMMIT')
+      return acta(rows[0])
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  const a = (d.actas ?? []).find((x) => x.id === id && x.estado === 'borrador' && !x.eliminado)
+  if (!a || estable(a.datos) !== estable(antes)) throw cambioEnServidor()
+  const ahora = new Date().toISOString()
+  Object.assign(a, { datos, actualizado: ahora, subida_id: subidaId, subida_huella: huella, subida_en: ahora, ...(nacida ? { nacida_telefono: true } : {}) })
   escribir(d)
   return acta(a)
 }

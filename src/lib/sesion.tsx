@@ -5,6 +5,7 @@ import { useControl } from './control.tsx'
 import { precargar } from './precarga.ts' // NOVEDAD:sin-senal-lectura
 import { borrarCopias, esCopia, motor, sinSenalActivo } from './sinSenal.ts' // NOVEDAD:sin-senal-lectura
 import { useSinSenalActivo } from './sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
+import { useSubidaDePendientes } from './colaActas.ts' // NOVEDAD:sin-senal-actas
 
 export interface Usuario {
   id: number
@@ -20,6 +21,8 @@ export interface Usuario {
   /** «Eliminación de datos personales»: cuándo lo pidió y cuándo se hizo */
   borradoPedido?: string | null
   borradoHecho?: string | null
+  /** el componente en el que trabaja */
+  componenteId?: number | null
   /** «Administradores de componente»: los componentes que administra */
   adminComponentes?: number[]
   /** Cuándo entró la vez anterior (null = es la primera vez, o sea una persona nueva). Solo viene al entrar y al preguntar quién soy. */
@@ -143,6 +146,8 @@ export function SesionProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', probar)
     }
   }, [sinSenal, usuario, content, refrescar, salir])
+
+  useSubidaDePendientes(usuario, content) // NOVEDAD:sin-senal-actas: lo pendiente de ESTA cuenta sube solo (cerrar sesión no lo borra)
 
   return <Ctx.Provider value={{ conAcceso, usuario, cargando, pideConexion, entrar, salir: cerrarSesion, renovar, refrescar }}>{children}</Ctx.Provider>
 }

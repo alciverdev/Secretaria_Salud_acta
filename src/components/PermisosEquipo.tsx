@@ -27,6 +27,7 @@ const GRUPOS: { modulo: string; permisos: [string, string, string][] }[] = [
       ['actas.usar', 'Crear, llenar y finalizar sus actas', 'Y cargar las fotos de sus actas.'],
       ['actas.todas', 'Ver las actas de su subcomponente', 'Las abre y baja el PDF; no las puede cambiar.'],
       ['actas.borrar', 'Eliminar sus borradores', 'Pide confirmar dos veces.'],
+      ['actas.descartar', 'Descartar actas sin subir', 'Quitar del celular lo que aún no ha subido.'], // NOVEDAD:sin-senal-actas
     ],
   },
   {

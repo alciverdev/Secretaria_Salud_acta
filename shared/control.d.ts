@@ -1,5 +1,5 @@
 export type Content = Record<string, unknown>
-export interface Paso { ruta: string; titulo: string; texto: string; objetivo?: string; llevaA?: 'contrato' | 'contrato-activable'; objetivoActa?: string; ejemplo?: { etiqueta?: string; filas: { principal: string; secundario?: string; marca?: string }[] } }
+export interface Paso { ruta: string; sinNovedad?: string; titulo: string; texto: string; objetivo?: string; llevaA?: 'contrato' | 'contrato-activable' | 'borrador'; objetivoActa?: string; ejemplo?: { etiqueta?: string; filas: { principal: string; secundario?: string; marca?: string }[] } }
 export interface Novedad {
   id: string
   modulo: string

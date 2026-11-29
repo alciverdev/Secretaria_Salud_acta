@@ -339,7 +339,7 @@ test('la novedad está registrada: nueva, no interna, con su permiso individual 
   assert.ok(n.corto.split(' ').length <= 8)
   assert.deepEqual(n.requiere, ['contratos-cronograma-saldos'])
   assert.deepEqual(n.perm, ['usuarios.admin', 'contratos.pagos'])
-  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 10].id, 'primera-apertura')
+  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 12].id, 'primera-apertura')
   assert.equal(novedadAprobada({}, 'contratos-pagos-marcados'), false)
   // el permiso: individual, de función (no de módulo), ofrecido solo con la novedad
   assert.ok(PERMISOS_CONTRATOS.includes('contratos.pagos'))

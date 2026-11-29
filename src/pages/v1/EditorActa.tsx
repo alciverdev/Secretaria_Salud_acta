@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { calificar, formulario, type Campo, type Formulario, type Item } from '../../../shared/formularios/v1/index.js'
 import { CONCEPTOS_ULTIMA, IDENTIFICACION, MOTIVOS, REQUERIMIENTO_FIJO } from '../../../shared/formularios/v1/inspeccion-comun.js'
 import { fechaCO } from '../../../shared/visitas.js'
+import CampoFechaFija from '../../components/CampoFechaFija.tsx' // NOVEDAD:acta-fecha-del-dia
+import { ID_FECHA, diaCO, tieneFecha } from '../../../shared/fechaActa.js' // NOVEDAD:acta-fecha-del-dia
 import PanelFirma from '../../components/PanelFirma.tsx'
 import { API, api, leerToken } from '../../lib/api.ts'
 import { clasificarFallo, motivoRechazo, textoGuardado } from '../../../shared/autoguardado.js'
@@ -200,6 +202,11 @@ export default function EditorActa({ id }: { id: number }) {
   }, [id])
 
   const def: Formulario | null = acta ? formulario(acta.tipo) : null
+  // NOVEDAD:acta-fecha-del-dia — la fecha principal es el día en que se creó el acta
+  const conFechaDelDia = useNovedad(ID_FECHA)
+  const creadaEn = (acta as { creado?: string } | null)?.creado
+  // el servidor la impone al guardar y al finalizar: aquí solo se muestra fija
+  const fechaFija = conFechaDelDia && def && acta?.estado === 'borrador' && creadaEn && tieneFecha(def) ? diaCO(creadaEn) : ''
   const editable = Boolean(acta && acta.estado === 'borrador' && propia)
 
   const [motivoGuardado, setMotivoGuardado] = useState('')
@@ -334,7 +341,7 @@ export default function EditorActa({ id }: { id: number }) {
           def.secciones!.map((s) => (
             <Tarjeta key={s.titulo} titulo={s.titulo}>
               <div className="grid gap-3 sm:grid-cols-2">
-                {s.campos.map((c) => <CampoForm key={c.id} c={c} valor={datos[c.id]} cambiar={(v) => cambiar(c.id, v)} />)}
+                {s.campos.map((c) => (c.id === 'fecha' && fechaFija ? <CampoFechaFija key={c.id} guia="acta-fecha" etiqueta={c.etiqueta} valor={fechaFija} /> : <CampoForm key={c.id} c={c} valor={datos[c.id]} cambiar={(v) => cambiar(c.id, v)} />))}
               </div>
             </Tarjeta>
           ))}
@@ -344,7 +351,7 @@ export default function EditorActa({ id }: { id: number }) {
             <Tarjeta titulo="Datos de la visita">
               <div className="grid gap-3 sm:grid-cols-2">
                 <CampoForm c={{ id: 'ciudad', etiqueta: 'Ciudad', tipo: 'texto', obligatorio: true }} valor={datos.ciudad} cambiar={(v) => cambiar('ciudad', v)} />
-                <CampoForm c={{ id: 'fecha', etiqueta: 'Fecha', tipo: 'fecha', obligatorio: true }} valor={datos.fecha} cambiar={(v) => cambiar('fecha', v)} />
+                {fechaFija ? <CampoFechaFija guia="acta-fecha" etiqueta="Fecha" valor={fechaFija} /> : <CampoForm c={{ id: 'fecha', etiqueta: 'Fecha', tipo: 'fecha', obligatorio: true }} valor={datos.fecha} cambiar={(v) => cambiar('fecha', v)} />}
                 <CampoForm c={{ id: 'entidad', etiqueta: 'Entidad territorial de salud', tipo: 'texto' }} valor={datos.entidad} cambiar={(v) => cambiar('entidad', v)} />
                 {def.tipos?.length ? (
                   <CampoForm c={{ id: 'tipo', etiqueta: 'Tipo de establecimiento', tipo: 'opcion', opciones: [...def.tipos, 'Otro'], obligatorio: true }} valor={datos.tipo} cambiar={(v) => cambiar('tipo', v)} />

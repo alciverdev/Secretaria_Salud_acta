@@ -11,6 +11,14 @@ import { useNovedad } from '../lib/novedad.ts'
 import { useSinSenalActivo, useVueltaDeSenal } from '../lib/sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
 import { navegar } from '../lib/ruta.ts'
 import { puede, useSesion } from '../lib/sesion.tsx'
+// NOVEDAD:sin-senal-actas
+import PendientesActas from '../components/PendientesActas.tsx'
+import { cola, momentoParaCrear, useSinSenalActas } from '../lib/colaActas.ts'
+import { motor } from '../lib/sinSenal.ts'
+import { datosIniciales, ponerMunicipio } from '../../shared/actaInicial.js'
+import { formulario } from '../../shared/formularios/index.js'
+import { diaCO, tieneFecha } from '../../shared/fechaActa.js'
+import { claseDeFallo } from '../../shared/sinSenalActas.js'
 
 interface Resumen {
   id: number
@@ -20,6 +28,8 @@ interface Resumen {
   establecimiento: string
   autor: string
   actualizado: string
+  /** NOVEDAD:sin-senal-actas: borrador recién subido: la fila muestra el día en que se creó */
+  fechaFila?: string
   finalizadoEn: string | null
   enviada: boolean
   /** la hizo quien está viendo la lista */
@@ -68,6 +78,8 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
   const [sub, setSub] = useState<MiSub | null>(null)
   // «Perfil completo»: lo que le falta de Mi firma para poder crear actas
   const [falta, setFalta] = useState<string[]>([])
+  const sinSenalActas = useSinSenalActas() // NOVEDAD:sin-senal-actas
+  const { usuario } = useSesion()
   useEffect(() => {
     api<{ formularios: Formato[]; grupos?: Grupo[]; subcomponentes?: MiSub[]; perfilFalta?: string[] }>('/actas/formularios')
       .then((d) => {
@@ -83,10 +95,54 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
   }, [])
   const q = sinTildes(buscar.trim())
   const coincide = (f: Formato) => (!subs || (sub?.formatos.includes(f.id) ?? false)) && (!q || sinTildes(`${f.corto} ${f.titulo}`).includes(q))
+  // NOVEDAD:sin-senal-actas — con señal se crea en el servidor (con un identificador, para no duplicar si se pierde la respuesta); sin ella, en este celular
+  const crearConOSinSenal = async (f: Formato, visita?: EleccionVisita) => {
+    const origenId = crypto.randomUUID()
+    if (!motor.estado().sin) {
+      const ac = new AbortController()
+      const t = window.setTimeout(() => ac.abort(), 12000)
+      try {
+        const { acta } = await api<{ acta: { id: number } }>('/actas', { method: 'POST', body: { tipo: f.id, ...(visita ?? {}), ...(sub ? { subcomponenteId: sub.id } : {}), origenId }, signal: ac.signal })
+        return navegar(`/actas/${acta.id}`)
+      } catch (e) {
+        if (claseDeFallo(e) !== 'conexion') throw e
+      } finally {
+        window.clearTimeout(t)
+      }
+    }
+    const def = formulario(f.id)
+    if (!def || !usuario) throw new Error('Ese formato necesita conexión.')
+    if (falta.length) throw new Error(`Antes de crear actas completa «Mi firma» en Ajustes (necesita conexión): falta ${falta.join(', ')}.`)
+    const nueva = visita && 'visita' in visita ? visita.visita : null
+    // lo demás de «Mi firma» lo pone el servidor al subir: el celular no lo guarda
+    const datos = ponerMunicipio(def, datosIniciales(def, { nombre: usuario.nombre, documento: '', cargo: '', institucion: '', correo: usuario.email ?? '', calidad: '' }), nueva?.municipio)
+    if (!usuario.componenteId) throw new Error('Todavía no tienes un componente asignado. Pídele al administrador que te asigne uno.')
+    // la fecha del acta es la de HOY, contada desde la hora del servidor (no la que diga el reloj del celular)
+    const momento = await momentoParaCrear(usuario.id)
+    if (!momento.iso) throw new Error(momento.motivo)
+    // lo de «Mi firma» no se manda mientras nadie lo escriba: el servidor lo completa (y si la persona lo vacía, queda vacío)
+    const yo = datos.firmas?.funcionarios?.[0]
+    if (yo) for (const k of ['documento', 'cargo', 'institucion', 'calidad']) if (!yo[k]) delete yo[k]
+    if (tieneFecha(def)) datos.fecha = diaCO(momento.iso)
+    const p = await cola.crear(usuario.id, {
+      id: origenId,
+      creado: momento.iso,
+      sello: momento.sello,
+      tipo: f.id,
+      formulario: f.corto,
+      datos,
+      componenteId: usuario.componenteId,
+      subcomponenteId: sub?.id ?? momento.asignacion!.subcomponenteId,
+      visita: nueva,
+      visitaId: visita && 'visitaId' in visita ? visita.visitaId : null,
+    })
+    navegar(`/actas/local-${p.id}`)
+  }
   const crear = async (f: Formato, visita?: EleccionVisita) => {
     setCreando(f.id)
     setError('')
     try {
+      if (sinSenalActas) return await crearConOSinSenal(f, visita) // NOVEDAD:sin-senal-actas
       const { acta } = await api<{ acta: { id: number } }>('/actas', { method: 'POST', body: { tipo: f.id, ...(visita ?? {}), ...(sub ? { subcomponenteId: sub.id } : {}) } })
       navegar(`/actas/${acta.id}`)
     } catch (e) {
@@ -191,6 +247,7 @@ export default function ActasDigitales() {
   const [aviso, setAviso] = useState('')
 
   const vuelta = useVueltaDeSenal() // NOVEDAD:sin-senal-lectura
+  const sinSenalActas = useSinSenalActas() // NOVEDAD:sin-senal-actas
   // NOVEDAD:sin-senal-lectura: mientras llega la lista no se marca vacía (la guía mostraría el ejemplo aunque haya actas)
   const [cargada, setCargada] = useState(false)
   const sinSenal = useSinSenalActivo()
@@ -205,6 +262,8 @@ export default function ActasDigitales() {
       .finally(() => setCargada(true))
   }, [vuelta])
   useEffect(cargar, [cargar])
+  // NOVEDAD:sin-senal-actas: cuando algo sube, la lista del servidor se vuelve a pedir
+  useEffect(() => (sinSenalActas ? cola.alSubida(() => cargar()) : undefined), [sinSenalActas, cargar])
 
   const eliminar = async (a: Resumen) => {
     setBorrar(null)
@@ -233,6 +292,7 @@ export default function ActasDigitales() {
           <ElegirFormato alCerrar={() => setElegir(false)} />
         </div>
       )}
+      {sinSenalActas && usuario && <PendientesActas cuenta={usuario.id} />}
       {conBuscador && (
         <label className="relative block">
           <span className="sr-only">Buscar acta</span>
@@ -273,7 +333,7 @@ export default function ActasDigitales() {
                       {a.establecimiento ? ` · ${a.establecimiento}` : ''}
                     </span>
                     <span className="basis-full text-xs text-slate-500 sm:basis-auto">
-                      {a.autor} · {fechaCO(a.finalizadoEn ?? a.actualizado)}
+                      {a.autor} · {fechaCO(a.finalizadoEn ?? a.fechaFila ?? a.actualizado)}
                       {a.enviada ? ' · Enviada ✓' : ''}
                     </span>
                   </a>

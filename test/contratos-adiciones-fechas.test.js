@@ -219,7 +219,7 @@ test('la novedad está registrada: nueva, con su guía solo para quien carga adi
   assert.deepEqual(n.perm, ['usuarios.admin', 'contratos.adiciones'])
   assert.ok(n.corto.split(' ').length <= 8, n.corto)
   assert.equal(NOVEDADES[NOVEDADES.indexOf(n) - 1].id, 'contratos-adiciones')
-  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 15].id, 'primera-apertura') // «seguridad-ronda-1», «contratos-adiciones-pago-unico» y «contratos-adiciones-rp2-valor» van entre las dos
+  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 17].id, 'primera-apertura') // «seguridad-ronda-1», «contratos-adiciones-pago-unico» y «contratos-adiciones-rp2-valor» van entre las dos
   assert.equal(n.pasos.length, 1)
   assert.equal(n.pasos[0].objetivo, 'adiciones-cdp')
   assert.ok(n.pasos[0].ejemplo.etiqueta.startsWith('Ejemplo ilustrativo'))

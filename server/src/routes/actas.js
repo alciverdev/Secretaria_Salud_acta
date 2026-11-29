@@ -9,6 +9,11 @@ import { requireAuth, requireIdentidad } from '../auth.js'
 import { enviarCorreo } from '../correo.js'
 import { NOMBRES_MUNICIPIOS } from '../../../shared/municipios.js'
 import { actaPorId, borrarBorrador, componentePorId, listarComponentes, listarSubcomponentes, crearActa, crearAviso, crearVisita, estaDeBaja, finalizarActa, guardarDatosActa, listarActas, listarEvidencias, listarUsuarios, ponerVisitaActa, registrarEnvio, visitaPorId } from '../datos.js'
+import { actaDeOrigen, aplicarSubida, borradoresRecienSubidos, crearActaDeOrigen, marcasDeSubida } from '../datos.js' // NOVEDAD:sin-senal-actas
+import { FECHA_NO_CREIBLE, ID_ACTAS, ID_ENVIO, MAX_BASES, estable, huellaDatos, momentoCreible } from '../../../shared/sinSenalActas.js' // NOVEDAD:sin-senal-actas
+import { horaDelSello, sellar } from '../selloHora.js' // NOVEDAD:sin-senal-actas
+import { ID_FECHA, diaCO as diaDe, tieneFecha } from '../../../shared/fechaActa.js' // NOVEDAD:acta-fecha-del-dia
+import { datosIniciales, ponerMunicipio } from '../../../shared/actaInicial.js'
 import { tokenBaja } from './legal.js'
 import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
 import { pdfActa as pdfV2 } from '../pdf/actas.js'
@@ -225,19 +230,23 @@ async function visitaDelActa(req, def, b) {
     return vi
   }
   if (!b?.visita) return null
-  const m = String(b.visita.municipio ?? '')
+  return crearVisita(visitaRevisada(req, def, b.visita))
+}
+/** Los datos de una visita nueva, revisados (sin guardarla todavía). */
+function visitaRevisada(req, def, v) {
+  const m = String(v.municipio ?? '')
   if (!NOMBRES_MUNICIPIOS.includes(m)) throw new HttpError(400, 'Elige el municipio de la visita.')
-  return crearVisita({
+  return {
     userId: req.user.id,
     nombre: req.user.nombre,
     tipo: TIPO_VISITA(def),
     establecimiento: ESTABLECIMIENTO_VISITA[def.id] ?? null,
     nota: `Acta: ${def.corto}`.slice(0, 300),
-    lat: numero(b.visita.lat, -90, 90, 'La latitud'),
-    lng: numero(b.visita.lng, -180, 180, 'La longitud'),
-    precision: b.visita.precision == null ? null : Math.round(numero(b.visita.precision, 0, 100000, 'La precisión')),
+    lat: numero(v.lat, -90, 90, 'La latitud'),
+    lng: numero(v.lng, -180, 180, 'La longitud'),
+    precision: v.precision == null ? null : Math.round(numero(v.precision, 0, 100000, 'La precisión')),
     municipio: m,
-  })
+  }
 }
 /** quiénes firman: en V1, funcionarios y establecimiento (como se aprobó) */
 const gruposDe = (v, def) => (v.nueva ? V2.firmasDe(def) : [{ grupo: 'funcionarios' }, { grupo: 'establecimiento' }])
@@ -256,6 +265,16 @@ async function actaPermitida(req, { lectura = false, cruda = false } = {}) {
 /** NOVEDAD:actas-datos-validados — para el PDF y el correo: una copia que tolera datos mal formados (nunca se guarda ni se devuelve a la pantalla). */
 async function paraLeer(a, req, cortar = true) {
   if (!a.datos) return a
+  // NOVEDAD:acta-fecha-del-dia (finalizada con ella) y NOVEDAD:sin-senal-actas (hecha o finalizada en el celular): las líneas de constancia imprimen el día de la
+  // VISITA (la fecha del acta), no el de finalización ni el de subida, y sin correrse por la hora universal. El diseño no cambia: solo qué día recibe.
+  // La marca se pone al finalizar: lo finalizado antes de aprobar sigue imprimiendo lo de siempre.
+  if (a.estado === 'finalizada') {
+    const m = await marcasDeSubida(a.id)
+    if (m?.nacidaTelefono || m?.diaVisita) a = { ...a, finalizadoEn: typeof a.datos.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.datos.fecha) ? a.datos.fecha : diaDe(a.finalizadoEn) }
+  } else if (req) {
+    const dia = await diaFijo(req, a, V2.formulario(a.tipo) ?? V1.formulario(a.tipo)) // NOVEDAD:acta-fecha-del-dia: el PDF de un borrador también
+    if (dia && a.datos.fecha !== dia) a = { ...a, datos: conDia(a.datos, dia) }
+  }
   let datos = a.datos
   const def = V2.formulario(a.tipo) ?? V1.formulario(a.tipo)
   if (await datosValidados()) datos = vistaSegura(def, datos)
@@ -264,6 +283,19 @@ async function paraLeer(a, req, cortar = true) {
   if (cortar && req && (await rondaActiva(req))) datos = conPalabrasCortas(datos, cortarPalabras, def)
   return datos === a.datos ? a : { ...a, datos }
 }
+// NOVEDAD:acta-fecha-del-dia — la fecha principal es el día (Colombia) en que se creó el acta. Con la novedad, para todas; sin ella, solo para
+// las nacidas en el celular (NOVEDAD:sin-senal-actas). → «AAAA-MM-DD», o null si no se impone.
+const fechaDelDia = async (req) => hasDevKey(req) || novedadAprobada(await readContent(), ID_FECHA)
+async function diaFijo(req, a, def) {
+  if (!tieneFecha(def)) return null
+  if (await fechaDelDia(req)) return diaDe(a.creado)
+  return (await marcasDeSubida(a.id))?.nacidaTelefono ? diaDe(a.creado) : null
+}
+const conDia = (datos, dia) => (dia ? { ...datos, fecha: dia } : datos)
+// NOVEDAD:sin-senal-actas — con ella el consecutivo es el del año en que se CREÓ el acta (hora de Colombia), se finalice o suba cuando sea.
+// Sin ella, el del año en que se finaliza, como siempre.
+const anioDelNumero = async (req, a) => (hasDevKey(req) || novedadAprobada(await readContent(), ID_ACTAS) ? Number(diaDe(a.creado).slice(0, 4)) : anioCO())
+
 /** …y su formato debe existir en la versión aprobada */
 const formatoDe = (v, a) => {
   const def = v.F.formulario(a.tipo)
@@ -292,6 +324,8 @@ router.get('/', h(async (req, res) => {
   const conConcepto = hasDevKey(req) || novedadAprobada(await readContent(), 'filtro-por-concepto') // NOVEDAD:filtro-por-concepto: sin ella la lista no trae el concepto
   const fotos = new Map()
   if (v.evid) for (const e of await listarEvidencias(actas.map((a) => a.id))) fotos.set(e.actaId, (fotos.get(e.actaId) ?? 0) + 1)
+  // NOVEDAD:sin-senal-actas: un borrador cuyo último cambio fue la subida muestra el día en que se creó (la subida es solo interna)
+  const subidos = await borradoresRecienSubidos(actas.filter((a) => a.estado === 'borrador').map((a) => a.id))
   res.json({
     actas: actas.map((a) => {
       const def = v.F.formulario(a.tipo)
@@ -304,6 +338,7 @@ router.get('/', h(async (req, res) => {
         establecimiento: v.nueva ? V2.nombreDe(def, a.datos, tol) : nombreV1(a.datos, tol),
         autor: nombres.get(a.userId) ?? '',
         actualizado: a.actualizado,
+        ...(subidos.has(a.id) ? { fechaFila: a.creado } : {}), // NOVEDAD:sin-senal-actas
         finalizadoEn: a.finalizadoEn,
         enviada: a.envios.length > 0,
         propia: a.userId === req.user.id,
@@ -314,10 +349,12 @@ router.get('/', h(async (req, res) => {
   })
 }))
 
-// { tipo } → borrador nuevo, con los datos del funcionario que la hace
-router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h(async (req, res) => {
-  const v = await version(req)
-  const def = v.F.formulario(String(req.body?.tipo ?? ''))
+// NOVEDAD:sin-senal-actas — lo hecho sin señal no se pasa en silencio a otro componente o subcomponente (ni a otro consecutivo)
+const cambioAsignacion = () => new HttpError(409, 'Desde que hiciste esta acta cambió tu componente o subcomponente: no se sube con otro. Pide al administrador que te devuelva el anterior y toca «Reintentar».', { code: 'CAMBIO_ASIGNACION' })
+
+/** Las condiciones para crear un acta de ese formato. → { def, sub, comp }. `fijo`: el subcomponente indicado no se reemplaza por otro. */
+async function revisarCreacion(req, v, tipo, subcomponenteId, { fijo = false } = {}) {
+  const def = v.F.formulario(String(tipo ?? ''))
   if (!def || (V2.FORMATOS_AMBIENTAL.includes(def) && !v.ambiental) || (V2.FORMATOS_MUESTRAS.includes(def) && !v.muestras)) throw new HttpError(400, 'Ese formato no existe.')
   if (v.nueva && (await perfilCompletoActivo(req))) {
     const falta = await faltaPerfil(req.user)
@@ -328,13 +365,27 @@ router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h
   if (v.nueva && !esAdmin(req.user) && (await equipoActivo(req))) {
     const mios = await misSubcomponentes(req, v.ambiental, v.muestras)
     if (!mios.length) throw new HttpError(409, 'Todavía no tienes un subcomponente. Pídele al administrador que te asigne uno (Componentes).', { code: 'SIN_SUBCOMPONENTE' })
-    const elegido = mios.find((s) => s.id === Number(req.body?.subcomponenteId)) ?? (mios.length === 1 ? mios[0] : null)
+    if (fijo && typeof subcomponenteId === 'number' && !mios.some((s) => s.id === subcomponenteId)) throw cambioAsignacion() // NOVEDAD:sin-senal-actas
+    const elegido = mios.find((s) => s.id === Number(subcomponenteId)) ?? (mios.length === 1 ? mios[0] : null)
     if (!elegido) throw new HttpError(400, 'Elige el subcomponente del acta.', { code: 'ELIGE_SUBCOMPONENTE' })
     if (!elegido.formatos.includes(def.id)) throw new HttpError(400, `Ese formato no es del subcomponente ${elegido.nombre}.`)
     sub = elegido.id
   }
   const comp = req.user.componenteId ? await componentePorId(req.user.componenteId) : null
   if (!comp || !comp.activo) throw new HttpError(409, 'Todavía no tienes un componente asignado. Pídele al administrador que te asigne uno (Componentes).', { code: 'SIN_COMPONENTE' })
+  return { def, sub, comp }
+}
+
+// { tipo } → borrador nuevo, con los datos del funcionario que la hace
+router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h(async (req, res) => {
+  const v = await version(req)
+  // NOVEDAD:sin-senal-actas — la app del celular manda un identificador: si la respuesta se pierde, al reintentar no se crea otra acta ni otra visita. Sin la novedad se ignora.
+  const origen = typeof req.body?.origenId === 'string' && ID_ENVIO.test(req.body.origenId) && (hasDevKey(req) || novedadAprobada(await readContent(), ID_ACTAS)) ? req.body.origenId : null
+  const yaCreada = origen ? await actaDeOrigen(req.user.id, origen) : null
+  const eliminadaYa = () => new HttpError(409, 'Esa acta se eliminó en el servidor.', { code: 'ACTA_ELIMINADA' })
+  if (yaCreada?.eliminado) throw eliminadaYa() // no se vuelve a crear (y menos sin su marca)
+  if (yaCreada) return res.status(201).json({ acta: await actaPorId(yaCreada.id) })
+  const { def, sub, comp } = await revisarCreacion(req, v, req.body?.tipo, req.body?.subcomponenteId)
   const p = req.user.perfil ?? {}
   const institucion = p.institucion || 'Secretaría de Salud Departamental del Cesar'
   const documento = p.documento || (req.user.identidad === 'verificada' ? req.user.usuario : '')
@@ -346,38 +397,41 @@ router.post('/', rateLimit({ name: 'acta-nueva', max: 120, windowSec: 3600 }), h
     else Object.assign(datos, { departamento: 'Cesar', departamentoNotificacion: 'Cesar', respuestas: {} })
   } else {
     const yo = { nombre: req.user.nombre, documento, cargo: p.cargo || '', institucion, correo: req.user.email || '', calidad: p.cargo || '' }
-    // quien hace el documento va como primer funcionario (si el formato tiene firmas de funcionarios)
-    const firmas = Object.fromEntries(V2.firmasDe(def).map((g) => [g.grupo, []]))
-    if (firmas.funcionarios) firmas.funcionarios = [yo]
-    datos = { entidad: 'Secretaría de Salud Departamental del Cesar', firmas }
-    if (def.familia === 'inspeccion') {
-      for (const c of V2.camposIdentificacion(def)) if (c.inicial) datos[c.id] = c.inicial
-      datos.respuestas = {}
-    } else {
-      for (const s of def.secciones ?? []) for (const c of s.campos) if (c.inicial) datos[c.id] = c.inicial
-      // espacios que piden el nombre de los funcionarios
-      for (const k of ['funcionarios', 'delegados', 'conceptuan', 'funcionarioInscripcion'])
-        if (def.secciones?.some((s) => s.campos.some((c) => c.id === k))) datos[k] = req.user.nombre
-    }
+    datos = datosIniciales(def, yo)
   }
+  // NOVEDAD:acta-fecha-del-dia
+  const ponerHoy = tieneFecha(def) && (await fechaDelDia(req))
+  if (ponerHoy) datos.fecha = diaDe()
   // «Evidencias de las visitas»: el acta nace con su visita en el mapa (y el municipio de la visita llena la ciudad o el municipio del acta)
-  const vi = v.evid ? await visitaDelActa(req, def, req.body) : null
+  // NOVEDAD:sin-senal-actas: con identificador, la visita nueva se guarda JUNTO con el acta (dos peticiones iguales no dejan una visita suelta)
+  const vi = !v.evid ? null : origen && !req.body?.visitaId && req.body?.visita ? visitaRevisada(req, def, req.body.visita) : await visitaDelActa(req, def, req.body)
   if (v.visitaObligatoria && !vi) throw new HttpError(400, 'Marca la visita del acta: tu ubicación y el municipio (o una visita de hoy).', { code: 'SIN_VISITA' })
-  if (vi?.municipio) {
-    if (def.familia === 'inspeccion') Object.assign(datos, { ciudad: datos.ciudad || vi.municipio, municipio: datos.municipio || vi.municipio })
-    else for (const k of ['ciudad', 'municipio']) if (def.secciones?.some((s) => s.campos.some((c) => c.id === k)) && !datos[k]) datos[k] = vi.municipio
+  ponerMunicipio(def, datos, vi?.municipio)
+  // NOVEDAD:sin-senal-actas
+  if (origen) {
+    const r = await crearActaDeOrigen({ tipo: def.id, userId: req.user.id, componenteId: comp.id, datos, visitaId: vi?.id ?? null, visita: vi && !vi.id ? vi : null, subcomponenteId: sub, origenId: origen, huella: await huellaDatos(datos) })
+    if (!r.acta) throw eliminadaYa()
+    return res.status(201).json({ acta: r.acta })
   }
   const a = await crearActa({ tipo: def.id, userId: req.user.id, componenteId: comp.id, datos, visitaId: vi?.id ?? null, subcomponenteId: sub })
-  res.status(201).json({ acta: a })
+  res.status(201).json({ acta: ponerHoy ? { ...a, datos: conDia(a.datos, diaDe(a.creado)) } : a }) // NOVEDAD:acta-fecha-del-dia
 }))
+
+// NOVEDAD:sin-senal-actas — la hora del servidor firmada, para que el celular cuente desde ella cuando no haya señal, y con qué
+// subcomponente está la persona (así lo hecho sin señal no se mueve en silencio)
+router.get('/sello', requireNovedad(ID_ACTAS), (req, res) => {
+  const t = Date.now()
+  res.set('Cache-Control', 'private, no-store').json({ t, sello: sellar(req.user.id, t), asignacion: { subcomponenteId: req.user.subcomponenteId ?? null } })
+})
 
 router.get('/:id', h(async (req, res) => {
   const a = await actaPermitida(req, { lectura: true })
   const v = await version(req)
-  formatoDe(v, a)
+  const def = formatoDe(v, a)
   const comp = a.componenteId ? await componentePorId(a.componenteId) : null
   const extra = v.evid ? { visita: a.visitaId ? await visitaPorId(a.visitaId) : null, evidencias: await listarEvidencias([a.id]) } : {}
-  res.json({ acta: a, componente: comp, propia: a.userId === req.user.id, ...extra })
+  const dia = a.estado === 'borrador' ? await diaFijo(req, a, def) : null // NOVEDAD:acta-fecha-del-dia: las finalizadas no se tocan
+  res.json({ acta: dia ? { ...a, datos: conDia(a.datos, dia) } : a, componente: comp, propia: a.userId === req.user.id, ...extra, ...(dia ? { fechaFija: dia } : {}) })
 }))
 
 // { visita } o { visitaId }: marcar después la visita del acta (evidencias)
@@ -397,8 +451,9 @@ router.put('/:id', h(async (req, res) => {
   if (a.userId !== req.user.id) throw new HttpError(403, 'Solo quien hace el acta puede cambiarla.')
   if (a.estado !== 'borrador') throw new HttpError(409, 'El acta ya está finalizada: no se puede cambiar.')
   const def = formatoDe(await version(req), a)
-  const datos = req.body?.datos
+  let datos = req.body?.datos
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) throw new HttpError(400, 'Datos del acta no válidos.')
+  datos = conDia(datos, await diaFijo(req, a, def)) // NOVEDAD:acta-fecha-del-dia: el servidor la impone
   res.json({ acta: await guardarDatosActa(a.id, revisarDatos(datos, await datosValidados(), await rondaActiva(req), { def, previo: a.datos })) })
 }))
 
@@ -463,7 +518,24 @@ router.post('/:id/finalizar', h(async (req, res) => {
   if (a.estado !== 'borrador') throw new HttpError(409, 'Esta acta ya se finalizó.')
   const v = await version(req)
   const def = formatoDe(v, a)
-  let datos = req.body?.datos && typeof req.body.datos === 'object' && !Array.isArray(req.body.datos) ? req.body.datos : a.datos
+  const enviados = req.body?.datos && typeof req.body.datos === 'object' && !Array.isArray(req.body.datos) ? req.body.datos : a.datos
+  const datos = await prepararFinal(req, a, v, def, enviados)
+  // NOVEDAD:sin-senal-actas: la app del celular manda un identificador; si la respuesta se pierde, al reintentar se sabe que fue ella (sin la novedad se ignora)
+  const envio = typeof req.body?.envioId === 'string' && ID_ENVIO.test(req.body.envioId) && (hasDevKey(req) || novedadAprobada(await readContent(), ID_ACTAS)) ? { id: req.body.envioId, huella: await huellaDatos(enviados) } : null
+  const final = await finalizarActa(a.id, { envio, anio: await anioDelNumero(req, a), numerar: V2.numeroActa, datos, diaVisita: tieneFecha(def) && (await fechaDelDia(req)), estricto: await rondaActiva(req) }) // NOVEDAD:seguridad-ronda-1: estricto = acta eliminada o ya cambiada → 409 (y el consecutivo no se gasta)
+  await avisarEvidencias(req, v, a.id, final)
+  res.json({ acta: final })
+}))
+
+/** «Evidencias de las visitas»: queda pendiente cargar las fotos (aviso en la campana). */
+async function avisarEvidencias(req, v, id, final) {
+  if (v.evid) await crearAviso(req.user.id, { titulo: `Carga las evidencias del acta ${final.numero}`, texto: 'Toma o carga las fotos de la visita: llevan solas la marca de agua con la georreferencia.', ruta: `/actas/${id}` })
+}
+
+/** Todo lo que se revisa antes de dar número: devuelve los datos con los que queda el acta, o lanza lo que falta. `a` = el acta como está guardada. */
+async function prepararFinal(req, a, v, def, enviados) {
+  // NOVEDAD:acta-fecha-del-dia (`a.id` falta cuando el acta aún no se ha creado: entonces la fecha ya viene revisada)
+  let datos = a.id ? conDia(enviados, await diaFijo(req, a, def)) : enviados
   const ronda = await rondaActiva(req) // NOVEDAD:seguridad-ronda-1
   // con la novedad: lo ya guardado (a.datos) y viajando sin cambios se conserva; las firmas se miden UNA vez sobre el conjunto EFECTIVO (ya con la firma de perfil puesta en lugar de la enviada)
   revisarDatos(datos, await datosValidados(), ronda, { def, previo: a.datos, imagenes: false })
@@ -485,10 +557,191 @@ router.post('/:id/finalizar', h(async (req, res) => {
     throw new HttpError(400, 'El acta tiene un dato con formato no válido (un campo que no es texto, lista o tabla como pide el formato). Revisa los campos y vuelve a llenarlos.', { code: 'DATOS_INVALIDOS' })
   }
   if (falta.length) throw new HttpError(400, `Falta: ${falta.join(', ')}.`, { code: 'INCOMPLETA', faltan: falta })
-  const final = await finalizarActa(a.id, { anio: anioCO(), numerar: V2.numeroActa, datos, estricto: ronda }) // NOVEDAD:seguridad-ronda-1: estricto = acta eliminada o ya cambiada → 409 (y el consecutivo no se gasta)
-  // «Evidencias de las visitas»: queda pendiente cargar las fotos (aviso en la campana)
-  if (v.evid) await crearAviso(req.user.id, { titulo: `Carga las evidencias del acta ${final.numero}`, texto: 'Toma o carga las fotos de la visita: llevan solas la marca de agua con la georreferencia.', ruta: `/actas/${a.id}` })
-  res.json({ acta: final })
+  return datos
+}
+
+// ---------- NOVEDAD:sin-senal-actas — lo que se hizo sin señal en la app del celular ----------
+/** Entrada hostil: unos datos con cientos de niveles se rechazan antes de recorrerlos. */
+function hondo(valor, max = 40) {
+  const pila = [[valor, 0]]
+  while (pila.length) {
+    const [v, n] = pila.pop()
+    if (!v || typeof v !== 'object') continue
+    if (n > max) return true
+    for (const x of Object.values(v)) pila.push([x, n + 1])
+  }
+  return false
+}
+/**
+ * Al nacer en el celular, lo de «Mi firma» que el teléfono no guarda lo completa el servidor (como al crearla en línea). El teléfono NO manda
+ * esos datos mientras nadie los escriba: si faltan, se completan; si llegan vacíos es que la persona los vació, y así quedan.
+ */
+function completarFuncionario(req, def, datos) {
+  const yo = Array.isArray(datos.firmas?.funcionarios) ? datos.firmas.funcionarios[0] : null
+  if (!yo || typeof yo !== 'object' || !V2.firmasDe(def).some((g) => g.grupo === 'funcionarios')) return datos
+  const p = datosDe(req.user)
+  const lleno = { ...yo }
+  for (const [k, valor] of [['nombre', req.user.nombre], ['documento', p.documento], ['cargo', p.cargo], ['institucion', p.institucion], ['calidad', p.cargo]]) if (lleno[k] === undefined && valor) lleno[k] = valor
+  return { ...datos, firmas: { ...datos.firmas, funcionarios: [lleno, ...datos.firmas.funcionarios.slice(1)] } }
+}
+const primerFuncionario = (d) => (Array.isArray(d?.firmas?.funcionarios) && d.firmas.funcionarios[0] && typeof d.firmas.funcionarios[0] === 'object' ? d.firmas.funcionarios[0] : null)
+/** Un borrador que ya subió y se sigue en el celular: lo que el servidor completó y el teléfono nunca tuvo (no lo manda) se conserva. */
+function conservarFuncionario(guardados, datos) {
+  const yo = primerFuncionario(datos)
+  const antes = primerFuncionario(guardados)
+  if (!yo || !antes) return datos
+  const lleno = { ...yo }
+  for (const k of ['nombre', 'documento', 'cargo', 'institucion', 'calidad']) if (lleno[k] === undefined && antes[k] !== undefined) lleno[k] = antes[k]
+  return { ...datos, firmas: { ...datos.firmas, funcionarios: [lleno, ...datos.firmas.funcionarios.slice(1)] } }
+}
+const entregar = async (res, a, repetida = false) => res.json({ acta: (await datosValidados()) ? { ...a, datos: sinFirmasExternas(a.datos) } : a, ...(repetida ? { repetida: true } : {}) })
+
+// { id, cuenta, actaId?, bases?, tipo?, subcomponenteId?, visita?, visitaId?, visitaEn?, creadoEn, datos, finalizar, finalizadoEn? }
+// Idempotente: el mismo `id` nunca crea dos actas ni gasta dos números. El número lo pone aquí el servidor; la fecha es la de la visita.
+router.post('/sin-senal', requireNovedad(ID_ACTAS), rateLimit({ name: 'acta-sin-senal', max: 300, windowSec: 3600 }), h(async (req, res) => {
+  const b = req.body && typeof req.body === 'object' ? req.body : {}
+  const envio = typeof b.id === 'string' && ID_ENVIO.test(b.id) ? b.id : null
+  if (!envio) throw new HttpError(400, 'Este pendiente no se puede leer.', { code: 'DATOS_INVALIDOS' })
+  if (b.cuenta !== req.user.id) throw new HttpError(409, 'Esto se escribió con otra cuenta: solo ella lo puede subir.', { code: 'OTRA_CUENTA' })
+  if (!b.datos || typeof b.datos !== 'object' || Array.isArray(b.datos) || hondo(b.datos)) throw new HttpError(400, 'Datos del acta no válidos.', { code: 'DATOS_INVALIDOS' })
+  const entero = (x) => Number.isInteger(x) && x > 0 && x <= 2147483647
+  const vis = b.visita
+  const visitaMala = vis !== undefined && vis !== null && (typeof vis !== 'object' || Array.isArray(vis) || typeof vis.lat !== 'number' || typeof vis.lng !== 'number' || typeof vis.municipio !== 'string' || (vis.precision != null && typeof vis.precision !== 'number'))
+  if (visitaMala || (b.actaId !== undefined && !entero(b.actaId)) || ['visitaId', 'componenteId', 'subcomponenteId', 'copiaDe'].some((k) => b[k] !== undefined && b[k] !== null && !entero(b[k])) || (b.tipo !== undefined && typeof b.tipo !== 'string'))
+    throw new HttpError(400, 'Este pendiente no se puede leer.', { code: 'DATOS_INVALIDOS' })
+  const bases = (Array.isArray(b.bases) ? b.bases.slice(-MAX_BASES) : []).filter((x) => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x))
+  const finalizar = b.finalizar === true
+  const v = await version(req)
+  if (!v.nueva) throw new HttpError(403, 'Esta opción no está disponible.', { code: 'NOVELTY_PENDING' })
+  const eliminada = () => new HttpError(409, 'Esa acta se eliminó en el servidor.', { code: 'ACTA_ELIMINADA' })
+  const noCreible = () => new HttpError(409, FECHA_NO_CREIBLE, { code: 'FECHA_NO_CREIBLE' })
+  const conSuNovedad = await fechaDelDia(req)
+  /** La hora de finalización del teléfono: entre la creación y la última hora firmada que él tenía. */
+  const finDelTelefono = (desde) => {
+    const fin = momentoCreible(b.finalizadoEn, { sello: horaDelSello(req.user.id, b.selloFin), desde })
+    if (!fin) throw noCreible()
+    return fin
+  }
+
+  let a = null
+  let recien = false
+  let datos = b.datos
+  let preparados = null
+  if (b.actaId !== undefined) {
+    const id = b.actaId
+    a = await actaPorId(id)
+    if (!a || a.userId !== req.user.id) {
+      const m = await marcasDeSubida(id)
+      if (m?.eliminado && m.userId === req.user.id) throw eliminada()
+      throw new HttpError(404, 'Esa acta no existe.', { code: 'ACTA_NO_EXISTE' })
+    }
+  } else {
+    const ya = await actaDeOrigen(req.user.id, envio)
+    if (ya?.eliminado) throw eliminada()
+    if (ya) a = await actaPorId(ya.id)
+  }
+  if (!a) {
+    // sin saber con qué subcomponente se hizo no se puede asegurar que no se mueva: no se adivina
+    if (!entero(b.copiaDe) && b.subcomponenteId === undefined) throw cambioAsignacion()
+    if (entero(b.componenteId) && b.componenteId !== req.user.componenteId) throw cambioAsignacion()
+    const { def, sub, comp } = await revisarCreacion(req, v, b.tipo, b.subcomponenteId, { fijo: true })
+    if (b.subcomponenteId !== undefined && b.subcomponenteId !== (sub ?? null)) throw cambioAsignacion() // también de «ninguno» a uno
+    let visitaId = null
+    let visita = null
+    if (v.evid && b.visitaId) visitaId = (await visitaDelActa(req, def, { visitaId: b.visitaId }))?.id ?? null
+    else if (v.evid && b.visita && typeof b.visita === 'object') visita = { ...visitaRevisada(req, def, b.visita), nota: `Acta hecha sin señal: ${def.corto}`.slice(0, 300) }
+    if (v.visitaObligatoria && !visitaId && !visita) throw new HttpError(400, 'Marca la visita del acta: tu ubicación y el municipio (o una visita de hoy).', { code: 'SIN_VISITA' })
+    // la fecha del acta: la de creación en el celular, comprobada contra la hora firmada (o la del acta de la que es copia)
+    let creado
+    if (entero(b.copiaDe)) {
+      const original = await marcasDeSubida(b.copiaDe)
+      if (!original || original.userId !== req.user.id) throw noCreible()
+      creado = original.creado
+      // la copia lleva la fecha de su original (o una no anterior a cuando se creó), nunca una de antes
+      if (tieneFecha(def) && datos.fecha !== (await actaPorId(b.copiaDe))?.datos.fecha && !(datos.fecha >= diaDe(creado) && datos.fecha <= diaDe())) throw noCreible()
+    } else creado = momentoCreible(b.creadoEn, { sello: horaDelSello(req.user.id, b.sello) })
+    if (!creado) throw noCreible()
+    const dia = tieneFecha(def) ? diaDe(creado) : null
+    // nunca se cambia en silencio: una fecha distinta de la del día de creación se rechaza (una copia conserva la de su original)
+    if (dia && !entero(b.copiaDe) && datos.fecha !== dia) throw noCreible()
+    if (conSuNovedad) datos = conDia(datos, dia)
+    if (visita) visita.at = creado
+    if (finalizar) finDelTelefono(creado)
+    datos = completarFuncionario(req, def, datos)
+    revisarDatos(datos, await datosValidados(), await rondaActiva(req), { def })
+    // si no se puede finalizar, no se crea nada: la persona corrige en el celular y reintenta
+    if (finalizar) preparados = await prepararFinal(req, { numero: 'hecha sin señal', tipo: def.id, datos: null }, v, def, datos)
+    const r = await crearActaDeOrigen({ tipo: def.id, userId: req.user.id, componenteId: comp.id, datos, subcomponenteId: sub, visitaId, visita, origenId: envio, huella: await huellaDatos(datos), creado, delTelefono: true })
+    if (!r.acta) throw eliminada()
+    a = r.acta
+    recien = !r.repetida
+  }
+  const def = formatoDe(v, a)
+  if (b.actaId === undefined) datos = completarFuncionario(req, def, datos) // al reintentar un acta nacida en el celular se compara igual
+  else datos = conservarFuncionario(a.datos, datos)
+  const marcas = await marcasDeSubida(a.id)
+  const dia = tieneFecha(def) ? diaDe(a.creado) : null
+  // NOVEDAD:acta-fecha-del-dia impone la suya; en lo nacido en el celular, otra fecha se rechaza
+  if (conSuNovedad && a.estado === 'borrador') datos = conDia(datos, dia)
+  else if (a.estado === 'borrador' && dia && !recien && !entero(b.copiaDe) && (b.actaId === undefined || marcas?.nacidaTelefono) && datos.fecha !== dia) throw noCreible()
+  /**
+   * ¿Lo del teléfono quedó guardado en esa acta ya finalizada? Solo entonces se contesta «bien» (y el teléfono lo quita):
+   * o la finalizó ESTE mismo envío con exactamente este contenido, o lo guardado es idéntico a lo del teléfono. Cualquier campo
+   * distinto, vaciado o quitado (también una firma) cuenta como diferencia.
+   */
+  const quedoGuardado = async (x) => {
+    const m = await marcasDeSubida(x.id)
+    if (m?.subidaId === envio && m.subidaHuella === (await huellaDatos(b.datos))) return true
+    const mio = estable(b.datos)
+    return estable(x.datos) === mio || estable(sinFirmasExternas(x.datos)) === mio
+  }
+  if (a.estado === 'finalizada') {
+    // ya quedó (se perdió la respuesta, u otra petición igual llegó primero): es la misma, sin número nuevo
+    if (await quedoGuardado(a)) return entregar(res, a, true)
+    throw new HttpError(409, `Esa acta ya se finalizó en el servidor (${a.numero}) con otro contenido.`, { code: 'YA_FINALIZADA' })
+  }
+  const igual = estable(a.datos) === estable(datos)
+  if (!recien && !igual) {
+    const actual = await huellaDatos(a.datos)
+    // lo que el teléfono pudo haber recibido: tal cual, sin firmas de fuera y, si la fecha se impone, con la fecha puesta (como la entrega la lectura)
+    const posibles = [a.datos, sinFirmasExternas(a.datos)]
+    const fija = await diaFijo(req, a, def)
+    if (fija) posibles.push(...posibles.map((x) => conDia(x, fija)))
+    const huellas = await Promise.all(posibles.map(huellaDatos))
+    // se reemplaza solo lo que el teléfono conocía, o lo que dejó este mismo pendiente y nadie ha tocado
+    const conocido = huellas.some((x) => bases.includes(x)) || (marcas?.subidaHuella === actual && (marcas.subidaId === envio || marcas.origenId === envio))
+    if (!conocido) throw new HttpError(409, 'Este borrador cambió en el servidor después de que lo abriste en el celular: no se reemplazó.', { code: 'BORRADOR_CAMBIO' })
+  }
+  if (!recien) revisarDatos(datos, await datosValidados(), await rondaActiva(req), { def, previo: a.datos })
+  if (finalizar) {
+    const fin = finDelTelefono(a.creado)
+    preparados ??= await prepararFinal(req, a, v, def, datos)
+    let final
+    try {
+      // la fecha que queda es la del día de la VISITA (nunca la de subida): si se finalizó otro día, la del día del acta
+      const visitado = /^\d{4}-\d{2}-\d{2}$/.test(preparados.fecha) && preparados.fecha >= diaDe(a.creado) && preparados.fecha <= diaDe(fin) ? preparados.fecha : null
+      const fecha = !visitado || visitado === diaDe(fin) ? fin : visitado === diaDe(a.creado) ? a.creado : `${visitado}T17:00:00.000Z`
+      final = await finalizarActa(a.id, { anio: await anioDelNumero(req, a), numerar: V2.numeroActa, datos: preparados, estricto: true, sinSenal: { antes: a.datos, fecha, subidaId: envio, huella: await huellaDatos(b.datos) } })
+    } catch (err) {
+      const otra = err?.status === 409 ? await actaPorId(a.id) : null
+      if (otra?.estado === 'finalizada' && (await quedoGuardado(otra))) return entregar(res, otra, true)
+      throw err
+    }
+    // ya tiene número: si el aviso de la campana falla, la subida no se da por fallida
+    await avisarEvidencias(req, v, a.id, final).catch((err) => console.error('aviso sin señal', err?.message))
+    return entregar(res, final)
+  }
+  if (!recien && !igual) {
+    try {
+      a = await aplicarSubida(a.id, { antes: a.datos, datos, subidaId: envio, huella: await huellaDatos(datos), nacida: b.actaId === undefined })
+    } catch (err) {
+      // otra petición igual llegó primero: lo del teléfono ya quedó guardado, no es un borrador cambiado
+      const otra = err?.status === 409 ? await actaPorId(a.id) : null
+      if (otra?.estado === 'borrador' && estable(otra.datos) === estable(datos)) return entregar(res, otra, true)
+      throw err
+    }
+  }
+  return entregar(res, a, !recien && igual)
 }))
 
 // NOVEDAD:seguridad-ronda-1 — con ella, cada persona puede pedir hasta 60 PDF por hora (generarlos cuesta); sin ella, sin límite como hoy
