@@ -1,5 +1,6 @@
-import type { Content } from '../../shared/control.js'
+import { novedadAprobada, type Content } from '../../shared/control.js'
 import { LIMITES, actasParaPrecargar } from '../../shared/sinSenal.js'
+import { unaPorCuenta } from '../../shared/unaPorCuenta.js' // NOVEDAD:sin-senal-formatos
 import { rutaPermitida } from './acceso-rutas.ts'
 import { api } from './api.ts'
 import { esCopia, motor, sinSenalActivo } from './sinSenal.ts'
@@ -14,8 +15,28 @@ let ultima: { cuenta: number; en: number; generacion: number } | null = null
 let corriendo = false
 const pausa = () => new Promise((ok) => setTimeout(ok, 250))
 
+// NOVEDAD:sin-senal-formatos — sin los formatos no se puede crear un acta sin señal: se piden antes que todo y, mientras no estén guardados,
+// en cada llamada (al entrar y en cada regreso de la señal), aunque la precarga general ya esté corriendo o se haya hecho hace poco
+const FORMATOS = '/actas/formularios'
+const trayendo = unaPorCuenta<boolean>()
+/** → true si se acaban de traer del servidor. Lo que venga en camino de otra cuenta no sirve para esta. */
+function asegurarFormatos(cuenta: number) {
+  return trayendo(`${cuenta}|${motor.generacion()}`, async () => {
+    if (motor.estado().sin || (await motor.fechaCopia(FORMATOS))) return false
+    try {
+      return !esCopia(await api(FORMATOS))
+    } catch {
+      return false
+    }
+  })
+}
+
 export async function precargar(usuario: Usuario, content: Content) {
-  if (corriendo || !sinSenalActivo() || usuario.borradoPedido || usuario.borradoHecho) return
+  if (!sinSenalActivo() || usuario.borradoPedido || usuario.borradoHecho) return
+  const formatosPrimero = novedadAprobada(content, 'sin-senal-formatos') && rutaPermitida(content, usuario, '/actas') // NOVEDAD:sin-senal-formatos
+  let recienTraidos = false
+  if (formatosPrimero) recienTraidos = await asegurarFormatos(usuario.id)
+  if (corriendo) return
   const generacion = motor.generacion()
   if (ultima && ultima.cuenta === usuario.id && ultima.generacion === generacion && Date.now() - ultima.en < OTRA_VEZ) return
   corriendo = true
@@ -33,8 +54,9 @@ export async function precargar(usuario: Usuario, content: Content) {
   }
   try {
     if (rutaPermitida(content, usuario, '/actas')) {
+      if (formatosPrimero && !recienTraidos) await traer(FORMATOS) // NOVEDAD:sin-senal-formatos: se refrescan de primeros
       const lista = await traer<{ actas: { id: number; propia?: boolean; actualizado: string }[] }>('/actas')
-      await traer('/actas/formularios')
+      if (!formatosPrimero) await traer('/actas/formularios')
       for (const a of actasParaPrecargar(lista?.actas ?? [])) {
         const guardada = await motor.fechaCopia(`/actas/${a.id}`)
         if (guardada && guardada > Date.parse(a.actualizado) && Date.now() - guardada < FRESCA) continue

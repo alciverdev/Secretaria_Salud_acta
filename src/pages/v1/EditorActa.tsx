@@ -4,6 +4,12 @@ import { calificar, formulario, type Campo, type Formulario, type Item } from '.
 import { CONCEPTOS_ULTIMA, IDENTIFICACION, MOTIVOS, REQUERIMIENTO_FIJO } from '../../../shared/formularios/v1/inspeccion-comun.js'
 import { fechaCO } from '../../../shared/visitas.js'
 import CampoFechaFija from '../../components/CampoFechaFija.tsx' // NOVEDAD:acta-fecha-del-dia
+import ConflictoActa from '../../components/ConflictoActa.tsx' // NOVEDAD:guardado-sin-pisar
+import { guardadoActa } from '../../lib/guardadoActa.ts' // NOVEDAD:guardado-sin-pisar
+import { useConflictoActa } from '../../lib/conflictoActa.ts' // NOVEDAD:guardado-sin-pisar
+import { useAvisoAlSalir } from '../../lib/salidaActa.ts' // NOVEDAD:guardado-sin-pisar
+import SalirSinGuardar from '../../components/SalirSinGuardar.tsx' // NOVEDAD:guardado-sin-pisar
+import { ACTA_CAMBIO, ID_GUARDADO, SIN_GUARDAR_CAMBIO } from '../../../shared/guardadoSeguro.js' // NOVEDAD:guardado-sin-pisar
 import { ID_FECHA, diaCO, tieneFecha } from '../../../shared/fechaActa.js' // NOVEDAD:acta-fecha-del-dia
 import PanelFirma from '../../components/PanelFirma.tsx'
 import { API, api, leerToken } from '../../lib/api.ts'
@@ -190,15 +196,39 @@ export default function EditorActa({ id }: { id: number }) {
   const [aviso, setAviso] = useState<{ ok: boolean; t: string } | null>(null)
   const ultimo = useRef<Datos | null>(null)
 
+  // NOVEDAD:guardado-sin-pisar — sin ella se guarda como siempre
+  const SEGURO = useNovedad(ID_GUARDADO)
+  const leerActa = () => api<{ acta: Acta; propia: boolean }>(`/actas/${id}`)
+  const ponerLeida = (d: Awaited<ReturnType<typeof leerActa>>) => {
+    setActa(d.acta)
+    setPropia(d.propia)
+    setDatos(d.acta.datos)
+    setPara(d.acta.datos.correo ?? '')
+  }
+  const conf = useConflictoActa({
+    id,
+    activo: SEGURO,
+    leer: leerActa,
+    aplicar: (d) => {
+      ultimo.current = null
+      setFirmando(null)
+      setConfirmar(false)
+      setGuardado('listo')
+      setError('')
+      ponerLeida(d)
+    },
+  })
+  const { conflicto, setConflicto } = conf
+
   useEffect(() => {
-    api<{ acta: Acta; propia: boolean }>(`/actas/${id}`)
+    ;(SEGURO ? guardadoActa.reposo(id).then(leerActa) : leerActa())
       .then((d) => {
-        setActa(d.acta)
-        setPropia(d.propia)
-        setDatos(d.acta.datos)
-        setPara(d.acta.datos.correo ?? '')
+        if (conf.hay.current) return // NOVEDAD:guardado-sin-pisar
+        void guardadoActa.cargada(id, d.acta.datos) // NOVEDAD:guardado-sin-pisar (solo memoria)
+        ponerLeida(d)
       })
       .catch((e) => setError(e.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- no se vuelve a leer porque cambie lo aprobado
   }, [id])
 
   const def: Formulario | null = acta ? formulario(acta.tipo) : null
@@ -213,17 +243,18 @@ export default function EditorActa({ id }: { id: number }) {
   const AUTO = useNovedad('autoguardado-reintento') // NOVEDAD:autoguardado-reintento: sin ella, el guardado se queda como hoy
   const reintentoYa = useRef(false) // NOVEDAD:autoguardado-reintento: el guardado que nace de un reintento sale al instante, sin sumar la espera de 1,5 s
   const cambiar = useCallback((k: string, v: any) => {
+    if (conf.quieto.current) return // NOVEDAD:guardado-sin-pisar: recargando
     setDatos((d) => {
       const n = { ...d, [k]: v }
       ultimo.current = n
       return n
     })
     setGuardado('pendiente')
-  }, [])
+  }, [conf.quieto])
 
   // guardado automático (1,5 s después del último cambio)
   useEffect(() => {
-    if (!editable || guardado !== 'pendiente') return
+    if (!editable || guardado !== 'pendiente' || conflicto) return // NOVEDAD:guardado-sin-pisar
     const inmediato = AUTO && reintentoYa.current
     const t = window.setTimeout(async () => {
       reintentoYa.current = false
@@ -231,9 +262,18 @@ export default function EditorActa({ id }: { id: number }) {
       if (!enviar) return
       setGuardado('guardando')
       try {
-        await api(`/actas/${id}`, { method: 'PUT', body: { datos: enviar } })
+        if (SEGURO) {
+          // NOVEDAD:guardado-sin-pisar: de a uno y diciendo sobre qué versión
+          const lo = fechaFija ? { ...enviar, fecha: fechaFija } : enviar
+          await guardadoActa.guardar(id, lo, (bases) => api<{ acta: Acta }>(`/actas/${id}`, { method: 'PUT', body: { datos: lo, ...(bases ? { bases } : {}) } }))
+        } else await guardadoActa.anotar(id, fechaFija ? { ...enviar, fecha: fechaFija } : enviar, (async () => await api(`/actas/${id}`, { method: 'PUT', body: { datos: enviar } }))()) // NOVEDAD:guardado-sin-pisar: mismo envío, anotado en memoria
         setGuardado(ultimo.current === enviar ? 'guardado' : 'pendiente')
       } catch (e) {
+        // NOVEDAD:guardado-sin-pisar
+        if ((e as { code?: string }).code === ACTA_CAMBIO) {
+          setConflicto(true)
+          return setGuardado('rechazado')
+        }
         if (!AUTO) return setGuardado('error')
         // NOVEDAD:autoguardado-reintento: sin respuesta o servidor caído → reintenta solo; el servidor dijo que no → motivo real, sin reintento a ciegas
         if (ultimo.current !== enviar) return setGuardado('pendiente') // se siguió escribiendo: se guarda la última versión
@@ -243,8 +283,10 @@ export default function EditorActa({ id }: { id: number }) {
       }
     }, inmediato ? 0 : 1500)
     return () => window.clearTimeout(t)
-  }, [datos, guardado, editable, id, AUTO])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lo demás se lee al momento de guardar
+  }, [datos, guardado, editable, id, AUTO, conflicto, SEGURO])
   useReintentoAutoguardado(AUTO, guardado, () => { reintentoYa.current = true; setGuardado('pendiente') }) // NOVEDAD:autoguardado-reintento
+  const salida = useAvisoAlSalir({ conflicto: SEGURO && conflicto, guardado }) // NOVEDAD:guardado-sin-pisar
 
   const cal = useMemo(() => (def?.familia === 'inspeccion' ? calificar(def, datos.respuestas) : null), [def, datos.respuestas])
 
@@ -262,10 +304,12 @@ export default function EditorActa({ id }: { id: number }) {
 
   const finalizar = async () => {
     setConfirmar(false)
+    if (conf.quieto.current || conflicto) return // NOVEDAD:guardado-sin-pisar
     setOcupado('Finalizando…')
     setError('')
     try {
-      const { acta: final } = await api<{ acta: Acta }>(`/actas/${id}/finalizar`, { method: 'POST', body: { datos } })
+      const sobre = (bases: string[] | null) => api<{ acta: Acta }>(`/actas/${id}/finalizar`, { method: 'POST', body: { datos, ...(bases ? { bases } : {}) } })
+      const { acta: final } = await (SEGURO ? guardadoActa.guardar(id, datos, sobre) : sobre(null)) // NOVEDAD:guardado-sin-pisar
       setActa(final)
       setDatos(final.datos)
       setPara(final.datos.correo ?? '')
@@ -273,6 +317,7 @@ export default function EditorActa({ id }: { id: number }) {
       setAviso({ ok: true, t: `Acta finalizada con el número ${final.numero}.` })
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) {
+      if ((e as { code?: string }).code === ACTA_CAMBIO) return setConflicto(true) // NOVEDAD:guardado-sin-pisar
       setError((e as Error).message)
     } finally {
       setOcupado('')
@@ -302,16 +347,19 @@ export default function EditorActa({ id }: { id: number }) {
   }
 
   return (
-    <div className="space-y-4 pb-24">
+    <div ref={conf.raiz} className="space-y-4 pb-24">
       <div className="flex flex-wrap items-center gap-3">
         <a href="#/actas" className="min-h-11 py-2 text-sm text-sky-800 underline">← Actas</a>
-        {editable && <span data-guia={AUTO ? 'acta-autoguardado' : undefined} className={`ml-auto text-xs ${guardado === 'rechazado' ? 'font-semibold text-red-700' : 'text-slate-500'}`} aria-live="polite">{AUTO && (guardado === 'sinconexion' || guardado === 'rechazado') ? textoGuardado(guardado, motivoGuardado) : guardado === 'guardando' ? 'Guardando…' : guardado === 'guardado' ? 'Guardado ✓' : guardado === 'error' ? 'Sin conexión: se guardará al volver' : guardado === 'pendiente' ? 'Cambios sin guardar…' : ''}</span>}
+        {editable && <span data-guia={AUTO ? 'acta-autoguardado' : undefined} className={`ml-auto text-xs ${guardado === 'rechazado' ? 'font-semibold text-red-700' : 'text-slate-500'}`} aria-live="polite">{conflicto ? SIN_GUARDAR_CAMBIO : AUTO && (guardado === 'sinconexion' || guardado === 'rechazado') ? textoGuardado(guardado, motivoGuardado) : guardado === 'guardando' ? 'Guardando…' : guardado === 'guardado' ? 'Guardado ✓' : guardado === 'error' ? 'Sin conexión: se guardará al volver' : guardado === 'pendiente' ? 'Cambios sin guardar…' : ''}</span>}
       </div>
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-sky-800">{acta.estado === 'finalizada' ? 'Acta finalizada' : 'Borrador'}</p>
         <h2 className="text-xl font-bold sm:text-2xl">{acta.numero ?? def.corto}</h2>
         <p className="text-sm text-slate-600">{def.titulo}</p>
       </div>
+
+      {conflicto && <ConflictoActa estado={conf.recarga} alRecargar={conf.recargar} alSeguir={conf.seguir} />}
+      {salida.destino !== null && <SalirSinGuardar alSeguir={salida.seguir} alSalir={salida.salir} />}
 
       {aviso && <p role="status" className={`rounded-xl p-3 text-sm ${aviso.ok ? 'bg-green-50 text-green-900' : 'bg-red-50 text-red-800'}`}>{aviso.t}</p>}
 
@@ -456,7 +504,7 @@ export default function EditorActa({ id }: { id: number }) {
         <div className="pb-safe fixed inset-x-0 bottom-[4.5rem] z-[950] border-t border-slate-200 bg-white/95 p-3 backdrop-blur md:bottom-0 md:left-72">
           <div className="mx-auto flex max-w-6xl flex-wrap justify-end gap-2">
             <button type="button" onClick={verPdf} className="min-h-12 rounded-xl border border-slate-300 px-4 font-medium">Ver PDF</button>
-            <button type="button" disabled={Boolean(ocupado)} onClick={() => setConfirmar(true)} className="min-h-12 rounded-xl bg-sky-700 px-5 font-bold text-white disabled:opacity-60">Finalizar acta</button>
+            <button type="button" disabled={Boolean(ocupado) || conflicto} onClick={() => setConfirmar(true)} className="min-h-12 rounded-xl bg-sky-700 px-5 font-bold text-white disabled:opacity-60">Finalizar acta</button>
           </div>
         </div>
       )}

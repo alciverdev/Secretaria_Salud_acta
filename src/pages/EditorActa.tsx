@@ -28,6 +28,12 @@ import { actaPractica, anotarPractica } from '../lib/actaPractica.ts' // NOVEDAD
 import { useActaEnTelefono } from '../lib/actaEnTelefono.ts' // NOVEDAD:sin-senal-actas
 import { NECESITA_INTERNET, PENDIENTE_NUMERO, SOLO_APARTE, SOLO_EN_ESTE_CELULAR, claseDeFallo } from '../../shared/sinSenalActas.js' // NOVEDAD:sin-senal-actas
 import CampoFechaFija from '../components/CampoFechaFija.tsx' // NOVEDAD:acta-fecha-del-dia
+import ConflictoActa from '../components/ConflictoActa.tsx' // NOVEDAD:guardado-sin-pisar
+import { guardadoActa } from '../lib/guardadoActa.ts' // NOVEDAD:guardado-sin-pisar
+import { useConflictoActa } from '../lib/conflictoActa.ts' // NOVEDAD:guardado-sin-pisar
+import { useAvisoAlSalir } from '../lib/salidaActa.ts' // NOVEDAD:guardado-sin-pisar
+import SalirSinGuardar from '../components/SalirSinGuardar.tsx' // NOVEDAD:guardado-sin-pisar
+import { ACTA_CAMBIO, ID_GUARDADO, SIN_GUARDAR_CAMBIO } from '../../shared/guardadoSeguro.js' // NOVEDAD:guardado-sin-pisar
 import { ID_FECHA, diaCO, tieneFecha } from '../../shared/fechaActa.js' // NOVEDAD:acta-fecha-del-dia
 
 // Editor de un documento: se llena en la visita, se guarda solo mientras se escribe, calcula la calificación en vivo (inspección),
@@ -417,32 +423,60 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
       setError('')
       setGuardado('listo')
       confirmado.current = subida.datos
+      void guardadoActa.cargada(id, subida.datos) // NOVEDAD:guardado-sin-pisar
       setAviso({ ok: true, t: subida.numero ? `Subida. Quedó con el número ${subida.numero}.` : 'Subida al servidor.' })
     },
   })
   const vuelta = useVueltaDeSenal((copia && !tel.pendiente) || Boolean(error && !acta))
+  // NOVEDAD:guardado-sin-pisar — sin ella (y en la práctica) se guarda como siempre
+  const SEGURO = useNovedad(ID_GUARDADO) && !practica
+  const leerActa = () => api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[]; fechaFija?: string }>(`/actas/${id}`)
+  /** Pone en pantalla lo que se acaba de leer del servidor. */
+  const ponerLeida = (d: Awaited<ReturnType<typeof leerActa>>) => {
+    setFechaDelServidor(d.fechaFija ?? '') // NOVEDAD:acta-fecha-del-dia
+    setCopia(esCopia(d))
+    setActa(d.acta)
+    setPropia(d.propia)
+    setDatos(d.acta.datos)
+    setPara(d.acta.datos.correo ?? '')
+    setVisita(d.visita ?? null)
+    setEvidencias(Array.isArray(d.evidencias) ? d.evidencias : null)
+    // NOVEDAD:sin-senal-actas: si hay cambios de este borrador sin subir, se ven esos
+    confirmado.current = d.acta.datos
+  }
+  // NOVEDAD:guardado-sin-pisar
+  const conf = useConflictoActa({
+    id,
+    activo: SEGURO,
+    leer: leerActa,
+    vale: (d) => !esCopia(d),
+    aplicar: (d) => {
+      ultimo.current = null
+      setFirmando(null)
+      setConfirmar(false)
+      setGuardado('listo')
+      setError('')
+      ponerLeida(d)
+    },
+  })
+  const { conflicto, setConflicto } = conf
 
   useEffect(() => {
     if (local) return // NOVEDAD:sin-senal-actas: un acta que solo está en el celular no se pide al servidor
     if (practica) return
-    api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[]; fechaFija?: string }>(`/actas/${id}`)
+    // NOVEDAD:guardado-sin-pisar: si quedó un guardado en camino de esta acta, se espera antes de leerla
+    ;(SEGURO ? guardadoActa.reposo(id).then(leerActa) : leerActa())
       .then((d) => {
-        setFechaDelServidor(d.fechaFija ?? '') // NOVEDAD:acta-fecha-del-dia
-        setCopia(esCopia(d))
+        if (conf.hay.current) return // NOVEDAD:guardado-sin-pisar: con el aviso en pantalla solo «Recargar» cambia lo escrito
+        if (!esCopia(d)) void guardadoActa.cargada(id, d.acta.datos) // NOVEDAD:guardado-sin-pisar (solo memoria; sirve si se enciende con el acta abierta)
         if (vuelta || otraVez) setError('')
-        setActa(d.acta)
-        setPropia(d.propia)
-        setDatos(d.acta.datos)
-        setPara(d.acta.datos.correo ?? '')
-        setVisita(d.visita ?? null)
-        setEvidencias(Array.isArray(d.evidencias) ? d.evidencias : null)
-        // NOVEDAD:sin-senal-actas: si hay cambios de este borrador sin subir, se ven esos
-        confirmado.current = d.acta.datos
+        ponerLeida(d)
         if (d.acta.estado === 'borrador') void tel.buscar().then((p) => p && setDatos(p.datos))
       })
       .catch(async (e) => {
         // NOVEDAD:sin-senal-actas: sin copia para ver (o ya no está en el servidor), pero con lo escrito en este celular
         const p = await tel.buscar()
+        if (conf.hay.current) return // NOVEDAD:guardado-sin-pisar
         if (!p) return setError(e.message)
         setActa({ id, tipo: p.tipo, estado: 'borrador', numero: null, datos: p.datos, finalizadoEn: p.finalizadoEn, envios: [] })
         setDatos(p.datos)
@@ -482,17 +516,18 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
   const AUTO = useNovedad('autoguardado-reintento') // NOVEDAD:autoguardado-reintento: sin ella, el guardado se queda como hoy
   const reintentoYa = useRef(false) // NOVEDAD:autoguardado-reintento: el guardado que nace de un reintento sale al instante, sin sumar la espera de 1,5 s
   const cambiar = useCallback((k: string, v: any) => {
+    if (conf.quieto.current) return // NOVEDAD:guardado-sin-pisar: recargando
     setDatos((d) => {
       const n = { ...d, [k]: v }
       ultimo.current = n
       return n
     })
     setGuardado('pendiente')
-  }, [])
+  }, [conf.quieto])
 
   // guardado automático (1,5 s después del último cambio)
   useEffect(() => {
-    if (!editable || guardado !== 'pendiente') return
+    if (!editable || guardado !== 'pendiente' || conf.quieto.current) return
     // NOVEDAD:sin-senal-actas: en el celular (o ya sin señal) se escribe de inmediato, sin esperas
     if (enTelefono || tel.sinSenal()) {
       const lo = ultimo.current
@@ -507,6 +542,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
       )
       return
     }
+    if (conflicto) return // NOVEDAD:guardado-sin-pisar: no se insiste contra una versión que cambió; lo escrito sigue en pantalla
     const inmediato = AUTO && reintentoYa.current
     const t = window.setTimeout(async () => {
       reintentoYa.current = false
@@ -518,9 +554,20 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
       }
       setGuardado('guardando')
       try {
+        // NOVEDAD:guardado-sin-pisar: de a uno y diciendo sobre qué versión; el servidor no guarda si cambió
+        if (SEGURO) {
+          const lo = fechaFija ? { ...enviar, fecha: fechaFija } : enviar
+          const poner = () => guardadoActa.guardar(id, lo, (bases) => api<{ acta: Acta }>(`/actas/${id}`, { method: 'PUT', body: { datos: lo, ...(bases ? { bases } : {}) } }))
+          if (tel.activa) await tel.enSerie(lo, poner)
+          else await poner()
+        }
         // NOVEDAD:sin-senal-actas: los guardados de un acta van de a uno (uno atrasado no pisa a uno más nuevo)
-        if (tel.activa) await tel.enSerie(enviar, () => api(`/actas/${id}`, { method: 'PUT', body: { datos: enviar } }))
-        else await api(`/actas/${id}`, { method: 'PUT', body: { datos: enviar } })
+        else {
+          // NOVEDAD:guardado-sin-pisar: el envío es el de siempre; solo se anota en memoria qué se mandó
+          const poner = () => guardadoActa.anotar(id, fechaFija ? { ...enviar, fecha: fechaFija } : enviar, (async () => await api(`/actas/${id}`, { method: 'PUT', body: { datos: enviar } }))())
+          if (tel.activa) await tel.enSerie(enviar, poner)
+          else await poner()
+        }
         confirmado.current = enviar // NOVEDAD:sin-senal-actas
         setGuardado(ultimo.current === enviar ? 'guardado' : 'pendiente')
       } catch (e) {
@@ -528,6 +575,11 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
         if (tel.activa && claseDeFallo(e) === 'conexion') {
           const lo = ultimo.current ?? enviar
           return void alTelefono(lo, enviar).then(() => setGuardado(ultimo.current === lo ? 'telefono' : 'pendiente'), () => setGuardado('sinconexion'))
+        }
+        // NOVEDAD:guardado-sin-pisar
+        if ((e as { code?: string }).code === ACTA_CAMBIO) {
+          setConflicto(true)
+          return setGuardado('rechazado')
         }
         if (!AUTO) return setGuardado('error')
         // NOVEDAD:autoguardado-reintento: sin respuesta o servidor caído → reintenta solo; el servidor dijo que no → motivo real, sin reintento a ciegas
@@ -539,8 +591,10 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
     }, inmediato ? 0 : 1500)
     return () => window.clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- las funciones del celular se leen al momento de guardar
-  }, [datos, guardado, editable, id, AUTO, practica, enTelefono])
+  }, [datos, guardado, editable, id, AUTO, practica, enTelefono, conflicto, SEGURO])
   useReintentoAutoguardado(AUTO, guardado, () => { reintentoYa.current = true; setGuardado('pendiente') }) // NOVEDAD:autoguardado-reintento
+  // NOVEDAD:guardado-sin-pisar — en el celular no se pregunta: lo escrito queda en el teléfono
+  const salida = useAvisoAlSalir({ conflicto: SEGURO && conflicto, enTelefono, guardado })
 
   // NOVEDAD:sin-senal-actas — salir del acta antes del guardado (1,5 s) o con el guardado fallido no pierde lo escrito: queda en el celular
   const alSalir = useRef<() => void>(() => {})
@@ -636,6 +690,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
   }
   const finalizar = async () => {
     setConfirmar(false)
+    if (conf.quieto.current || (conflicto && !enTelefono)) return // NOVEDAD:guardado-sin-pisar
     if (!practica && (enTelefono || tel.sinSenal())) return finalizarEnTelefono() // NOVEDAD:sin-senal-actas (sin identificador de un envío anterior)
     if (practica) {
       anotarPractica(datos)
@@ -647,7 +702,8 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
     setError('')
     const envioId = tel.activa ? crypto.randomUUID() : undefined // NOVEDAD:sin-senal-actas
     try {
-      const pedir = () => api<{ acta: Acta }>(`/actas/${id}/finalizar`, { method: 'POST', body: { datos, ...(envioId ? { envioId } : {}) } })
+      const sobre = (bases: string[] | null) => api<{ acta: Acta }>(`/actas/${id}/finalizar`, { method: 'POST', body: { datos, ...(envioId ? { envioId } : {}), ...(bases ? { bases } : {}) } })
+      const pedir = () => (SEGURO ? guardadoActa.guardar(id, datos, sobre) : sobre(null)) // NOVEDAD:guardado-sin-pisar
       const { acta: final } = await (tel.activa ? tel.enSerie(datos, pedir) : pedir()) // NOVEDAD:sin-senal-actas: espera a los guardados en camino
       setActa(final)
       setDatos(final.datos)
@@ -657,6 +713,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) {
       if (tel.activa && claseDeFallo(e) === 'conexion') return await finalizarEnTelefono(envioId) // NOVEDAD:sin-senal-actas: si ya había quedado en el servidor, no se repite
+      if ((e as { code?: string }).code === ACTA_CAMBIO) return setConflicto(true) // NOVEDAD:guardado-sin-pisar
       setError((e as Error).message)
     } finally {
       setOcupado('')
@@ -710,6 +767,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
     try {
       await api(`/actas/${id}`, { method: 'DELETE' })
       ultimo.current = null // NOVEDAD:sin-senal-actas: lo eliminado no se guarda al salir
+      salida.soltar() // NOVEDAD:guardado-sin-pisar: ya no hay acta que cuidar
       navegar('/actas')
     } catch (e) {
       setError((e as Error).message)
@@ -731,16 +789,19 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
   const Envio = copia ? 'fieldset' : 'div'
 
   return (
-    <div data-acta-id={id} className="space-y-4 pb-24">
+    <div ref={conf.raiz} data-acta-id={id} className="space-y-4 pb-24">
       <div className="flex flex-wrap items-center gap-3">
         <a href="#/actas" className="min-h-11 py-2 text-sm text-sky-800 underline">← Actas</a>
-        {editable && <span data-guia={AUTO ? 'acta-autoguardado' : undefined} className={`ml-auto text-xs ${guardado === 'rechazado' ? 'font-semibold text-red-700' : 'text-slate-500'}`} aria-live="polite">{AUTO && (guardado === 'sinconexion' || guardado === 'rechazado') ? textoGuardado(guardado, motivoGuardado) : guardado === 'guardando' ? 'Guardando…' : guardado === 'guardado' ? 'Guardado ✓' : guardado === 'error' ? 'Sin conexión: se guardará al volver' : guardado === 'pendiente' ? 'Cambios sin guardar…' : guardado === 'telefono' ? 'Guardado en este celular ✓' : ''}</span>}
+        {editable && <span data-guia={AUTO ? 'acta-autoguardado' : undefined} className={`ml-auto text-xs ${guardado === 'rechazado' ? 'font-semibold text-red-700' : 'text-slate-500'}`} aria-live="polite">{conflicto && !enTelefono ? SIN_GUARDAR_CAMBIO : AUTO && (guardado === 'sinconexion' || guardado === 'rechazado') ? textoGuardado(guardado, motivoGuardado) : guardado === 'guardando' ? 'Guardando…' : guardado === 'guardado' ? 'Guardado ✓' : guardado === 'error' ? 'Sin conexión: se guardará al volver' : guardado === 'pendiente' ? 'Cambios sin guardar…' : guardado === 'telefono' ? 'Guardado en este celular ✓' : ''}</span>}
       </div>
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-sky-800">{acta.estado === 'finalizada' ? 'Finalizado' : tel.pendiente?.finalizar ? PENDIENTE_NUMERO : 'Borrador'}</p>
         <h2 className="text-xl font-bold sm:text-2xl">{acta.numero ?? def.corto}</h2>
         <p className="text-sm text-slate-600">{def.titulo}</p>
       </div>
+
+      {conflicto && <ConflictoActa estado={conf.recarga} alRecargar={conf.recargar} alSeguir={conf.seguir} />}
+      {salida.destino !== null && <SalirSinGuardar alSeguir={salida.seguir} alSalir={salida.salir} />}
 
       {/* NOVEDAD:sin-senal-actas */}
       {tel.activa && (local || tel.pendiente) && (
@@ -1017,7 +1078,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
               <button type="button" disabled={Boolean(ocupado)} onClick={() => setBorrar(1)} className="mr-auto min-h-12 rounded-xl border border-red-300 px-4 font-medium text-red-800 disabled:opacity-60">Eliminar</button>
             )}
             {!local && !tel.pendiente && <button type="button" onClick={verPdf} className="min-h-12 rounded-xl border border-slate-300 px-4 font-medium">Ver PDF</button>}
-            <button type="button" data-guia="acta-finalizar" disabled={Boolean(ocupado)} onClick={() => setConfirmar(true)} className="min-h-12 rounded-xl bg-sky-700 px-5 font-bold text-white disabled:opacity-60">Finalizar</button>
+            <button type="button" data-guia="acta-finalizar" disabled={Boolean(ocupado) || (conflicto && !enTelefono)} onClick={() => setConfirmar(true)} className="min-h-12 rounded-xl bg-sky-700 px-5 font-bold text-white disabled:opacity-60">Finalizar</button>
           </div>
         </div>
       )}

@@ -72,7 +72,7 @@ test('registro: nueva, con guía de 1 paso, justo después de «filtro-por-conce
   assert.equal(ids.indexOf('guia-ordenada') + 1, ids.indexOf('sin-senal-lectura')) // «sin-senal-lectura» va entre ella y «primera-apertura»
   assert.equal(ids.indexOf('sin-senal-lectura') + 1, ids.indexOf('sin-senal-actas')) // y su parte 2, antes de «primera-apertura»
   assert.equal(ids.indexOf('sin-senal-actas') + 1, ids.indexOf('acta-fecha-del-dia'))
-  assert.equal(ids.indexOf('acta-fecha-del-dia') + 1, ids.indexOf('primera-apertura'))
+  assert.equal(ids.indexOf('acta-fecha-del-dia') + 7, ids.indexOf('primera-apertura')) // entre ellas, seis correcciones
   assert.ok(n.corto.split(/\s+/).length <= 8)
   assert.equal(n.pasos.length, 1)
   assert.ok(existentes.has(n.pasos[0].objetivo))
@@ -95,7 +95,7 @@ test('guía nueva: módulos en orden, topes de pasos y límites de título y tex
   assert.deepEqual(GUIA_ORDENADA.map((m) => m.modulo), ORDEN)
   for (const m of [...GUIA_ORDENADA.filter((x) => x.modulo !== 'llenar'), sinPractica(GUIA_ORDENADA)]) {
     const tope = (({ contratos: 16, llenar: 10, ajustes: 7 })[m.modulo] ?? 6)
-    const cuantos = m.pasos.filter((p) => !['sin-senal-lectura', 'sin-senal-actas'].includes(p.novedad) && !(m.modulo === 'llenar' && p.novedad === 'acta-fecha-del-dia')).length // sin señal: solo Android; el de la fecha SUSTITUYE a otro (abajo se mide lo que de verdad se ve)
+    const cuantos = m.pasos.filter((p) => !['sin-senal-lectura', 'sin-senal-actas', 'sin-senal-formatos'].includes(p.novedad) && !(m.modulo === 'llenar' && p.novedad === 'acta-fecha-del-dia')).length // sin señal: solo Android; el de la fecha SUSTITUYE a otro (abajo se mide lo que de verdad se ve)
     assert.ok(cuantos >= 3 && cuantos <= tope, `${m.modulo}: ${cuantos} pasos`)
     for (const p of m.pasos) {
       assert.ok(p.titulo.split(/\s+/).length <= 4, `${m.modulo}/${p.titulo}: título largo`)
@@ -542,7 +542,7 @@ test('acta de práctica: ninguna acción llega al servidor y solo existe con «g
   const practica = fs.readFileSync(new URL('../src/lib/actaPractica.ts', import.meta.url), 'utf8')
   assert.ok(!/\bapi\b|fetch\(|localStorage|sessionStorage|indexedDB/.test(practica), 'la práctica vive solo en memoria')
   // cada acción del editor sale antes de llamar al servidor
-  for (const corte of ['    if (practica) return\n    api<', '!pideSugerencias || practica', 'anotarPractica(enviar)', "if (practica) return setAviso({ ok: true, t: 'Es una práctica: no se envió", "if (practica) return setAviso({ ok: true, t: 'Es una práctica: no se genera el PDF", '!practica && novedadAprobada(content, \'actas-borrar-borradores\')']) assert.ok(editor.includes(corte), corte)
+  for (const corte of ['    if (practica) return\n    // NOVEDAD:guardado-sin-pisar' /* NOVEDAD:guardado-sin-pisar: la lectura puede esperar un guardado en camino */,'!pideSugerencias || practica', 'anotarPractica(enviar)', "if (practica) return setAviso({ ok: true, t: 'Es una práctica: no se envió", "if (practica) return setAviso({ ok: true, t: 'Es una práctica: no se genera el PDF", '!practica && novedadAprobada(content, \'actas-borrar-borradores\')']) assert.ok(editor.includes(corte), corte)
   assert.ok(editor.indexOf('anotarPractica(datos)') < editor.indexOf('/finalizar`'))
   assert.ok(app.includes("enPractica && completos && novedadAprobada(content, 'guia-acta-practica')") && app.includes('olvidarPractica()'))
   const { actaPractica, anotarPractica, olvidarPractica } = await import('../src/lib/actaPractica.ts').catch(() => ({}))

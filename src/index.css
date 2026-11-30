@@ -172,3 +172,9 @@
   [data-toque44] .min-h-10, [data-toque44] .min-h-11 { min-height: 44px; }
   [data-toque44] .size-10 { width: 44px; height: 44px; }
 }
+
+/* NOVEDAD:toque-44px-menu — el botón de la cuenta (size-11 medía 42 px): App pone data-toque44-menu en <html>. Solo el botón: la
+   tarjeta lateral de la cuenta usa el mismo data-guia y no debe encogerse */
+@media (pointer: coarse), (max-width: 767px) {
+  [data-toque44-menu] button[data-guia='menu-cuenta'] { width: 44px; height: 44px; }
+}

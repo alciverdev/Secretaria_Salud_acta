@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { MENSAJE_PDF_GRANDE, MENSAJE_PDF_NO_ES, TIPOS_CARGA_PDF, TOPE_PDF_BYTES, nombreSeguro, revisarPdf } from '../../shared/almacenPdf.js'
-import { agregarHistorial, anotarHistorialLocal, leerLocal, escribirLocal } from './datos.js'
+import { agregarHistorial, anotarHistorialLocal, leerLocal, escribirLocal, taparSiCorresponde } from './datos.js'
 import { HttpError } from './security.js'
 import { pg } from './store.js'
 
@@ -159,6 +159,7 @@ export async function guardar({ tipo, referencia = '', contratoId = null, nombre
   const ref = String(referencia).slice(0, 60)
   const nombreFinal = nombreSeguro(nombre)
   const { clave, contenido } = await c.poner({ bytes: buf, nombre: nombreFinal })
+  const tapa = await taparSiCorresponde() // NOVEDAD:historial-sin-correo: se mira antes, no dentro de la transacción
   const db = await pg()
   // decide qué hacer con lo ya guardado (síncrono sobre `todas`: las versiones de esa referencia, de la más nueva a la más vieja)
   const decidir = (todas, pedido) => {
@@ -189,7 +190,7 @@ export async function guardar({ tipo, referencia = '', contratoId = null, nombre
         [tipo, ref, contratoId, nombreFinal, buf.length, sha256, subidoPor, d.version, d.previo?.id ?? null, componenteId],
       )
       const nuevo = { ...meta(r.rows[0]), duplicado: false }
-      if (evento) await agregarHistorial(evento(nuevo), { cli })
+      if (evento) await agregarHistorial(tapa(evento(nuevo)), { cli })
       await cli.query('COMMIT')
       return nuevo
     } catch (err) {
@@ -213,7 +214,7 @@ export async function guardar({ tipo, referencia = '', contratoId = null, nombre
   const fila = { id: datos.seq.archivos_pdf, tipo, referencia: ref, contrato_id: contratoId, nombre: nombreFinal, tamano: buf.length, sha256, subido_por: subidoPor, subido_en: new Date().toISOString(), version: d.version, reemplaza_id: d.previo?.id ?? null, componente_id: componenteId }
   datos.archivos_pdf = [...lista, fila]
   const nuevo = { ...meta(fila), duplicado: false }
-  if (evento) anotarHistorialLocal(datos, evento(nuevo))
+  if (evento) anotarHistorialLocal(datos, tapa(evento(nuevo)))
   escribirLocal(datos)
   return nuevo
 }

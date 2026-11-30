@@ -8,6 +8,8 @@ import { eliminarLogicoActivo } from './filtroEliminados.js' // NOVEDAD:eliminar
 import { calcularAdicion, calcularAdicionUnida, finLogico360, unirPagosAdiciones, pagoMezclaDosAdiciones, MENSAJE_DOS_ADICIONES } from '../../shared/contratos/adiciones.js' // NOVEDAD:contratos-adiciones; NOVEDAD:contratos-cronograma-saldos (unirPagosAdiciones, pagoMezclaDosAdiciones)
 import { referenciaDePago } from './referenciaPago.js' // NOVEDAD:contratos-pagos-marcados
 import { estable } from '../../shared/sinSenalActas.js' // NOVEDAD:sin-senal-actas
+import { NOVEDAD_SIN_CORREO, sinCorreos } from './sinCorreo.js' // NOVEDAD:historial-sin-correo
+import { novedadActiva } from './novedadCache.js' // NOVEDAD:historial-sin-correo
 
 // Usuarios y visitas. Con DATABASE_URL viven en Postgres (tablas app_users y app_visits, solo se agregan); sin ella, en un archivo local
 // (server/data/datos.json o DATOS_FILE) para desarrollar y probar sin base.
@@ -887,12 +889,42 @@ export async function guardarDatosActa(id, datos) {
   return acta(a)
 }
 
+// NOVEDAD:guardado-sin-pisar — el borrador cambió en otro equipo o pestaña desde que se leyó: no se pisa
+const actaCambio = () => new HttpError(409, 'Esta acta cambió en otro equipo o pestaña: no se guardó encima. Recarga para ver la versión guardada.', { code: 'ACTA_CAMBIO' })
+/** Como guardarDatosActa, pero SOLO si `sigue(lo guardado)`: la comparación y el cambio van juntos (fila bloqueada, o síncrono en archivo). */
+export async function guardarDatosActaSi(id, datos, sigue) {
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const a = (await cli.query("SELECT datos FROM app_actas WHERE id = $1 AND estado = 'borrador' AND eliminado IS NULL FOR UPDATE", [id])).rows[0]
+      if (!a || !sigue(a.datos)) throw actaCambio()
+      const { rows } = await cli.query('UPDATE app_actas SET datos = $2, actualizado = now() WHERE id = $1 RETURNING *', [id, JSON.stringify(datos)])
+      await cli.query('COMMIT')
+      return acta(rows[0])
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  const d = leer()
+  const a = (d.actas ?? []).find((x) => x.id === id && x.estado === 'borrador' && !x.eliminado)
+  if (!a || !sigue(a.datos)) throw actaCambio()
+  a.datos = datos
+  a.actualizado = new Date().toISOString()
+  escribir(d)
+  return acta(a)
+}
+
 /**
  * Finaliza el acta y le asigna el siguiente número de su componente y año: SSD-SIGLA-AÑO-#.
  * El consecutivo es de todo el componente (lo comparten sus funcionarios) y nunca se repite: en Postgres se toma con una sola sentencia
  * atómica dentro de una transacción (si algo falla, el número no se gasta).
  */
-export async function finalizarActa(id, { anio, numerar, datos, estricto = false, sinSenal = null, diaVisita = false, envio = null }) {
+export async function finalizarActa(id, { anio, numerar, datos, estricto = false, sinSenal = null, diaVisita = false, envio = null, sigue = null }) {
   // NOVEDAD:sin-senal-actas — `sinSenal` = { antes, fecha, subidaId }: solo finaliza si el borrador sigue como se revisó (si no, 409 sin gastar número) y conserva la fecha de la visita
   // NOVEDAD:seguridad-ronda-1 — `estricto`: el acta eliminada no se finaliza (409) y, si la actualización final no toca ninguna fila, se lanza 409 y el ROLLBACK deshace el consecutivo gastado
   const db = await pg()
@@ -903,6 +935,7 @@ export async function finalizarActa(id, { anio, numerar, datos, estricto = false
       const a = (await cli.query(`SELECT * FROM app_actas WHERE id = $1 AND estado = 'borrador'${estricto ? ' AND eliminado IS NULL' : ''} FOR UPDATE`, [id])).rows[0]
       if (!a) throw new HttpError(409, 'Esta acta ya se finalizó.')
       if (sinSenal && estable(a.datos) !== estable(sinSenal.antes)) throw cambioEnServidor() // NOVEDAD:sin-senal-actas
+      if (sigue && !sigue(a.datos)) throw actaCambio() // NOVEDAD:guardado-sin-pisar (antes de gastar número)
       const sigla = (await cli.query('SELECT sigla FROM app_componentes WHERE id = $1', [a.componente_id])).rows[0]?.sigla
       if (!sigla) throw new HttpError(409, 'El componente del acta ya no existe.')
       const n = (
@@ -930,6 +963,7 @@ export async function finalizarActa(id, { anio, numerar, datos, estricto = false
   const a = (d.actas ?? []).find((x) => x.id === id && x.estado === 'borrador' && (!estricto || !x.eliminado))
   if (!a) throw new HttpError(409, 'Esta acta ya se finalizó.')
   if (sinSenal && estable(a.datos) !== estable(sinSenal.antes)) throw cambioEnServidor() // NOVEDAD:sin-senal-actas
+  if (sigue && !sigue(a.datos)) throw actaCambio() // NOVEDAD:guardado-sin-pisar
   const sigla = (d.componentes ?? []).find((c) => c.id === a.componente_id)?.sigla
   if (!sigla) throw new HttpError(409, 'El componente del acta ya no existe.')
   d.consecutivos = d.consecutivos ?? {}
@@ -1095,7 +1129,9 @@ const movimiento = (r) => ({
 })
 
 // `destino` (opcional, lo usa NOVEDAD:almacen-pdf-neutro para dejar la constancia en la MISMA transacción que el PDF): { cli } = cliente de Postgres ya dentro de una transacción. Sin él, todo igual que siempre.
-export async function agregarHistorial(e, destino = {}) {
+export async function agregarHistorial(evento, destino = {}) {
+  // NOVEDAD:historial-sin-correo — dentro de una transacción ajena (`destino.cli`) no se lee nada: quien llama ya lo trae tapado
+  const e = destino.cli ? evento : (await taparSiCorresponde())(evento)
   const db = destino.cli ?? (await pg())
   const vals = [e.userId, e.nombre ?? '', e.rol, e.componenteId, e.objetivo, e.objetivoComponenteId, e.modulo, e.accion, JSON.stringify(e.detalle ?? {}), e.metodo, e.ruta, e.ip]
   if (db) {
@@ -1105,6 +1141,10 @@ export async function agregarHistorial(e, destino = {}) {
   const d = leer()
   anotarHistorialLocal(d, e)
   escribir(d)
+}
+/** NOVEDAD:historial-sin-correo — la función que deja un evento listo para guardar según lo aprobado. */
+export async function taparSiCorresponde() {
+  return (await novedadActiva(NOVEDAD_SIN_CORREO)) ? sinCorreos : (e) => e
 }
 /** Síncrona (sin esperas): agrega el evento a los datos locales que quien llama escribe después. */
 export function anotarHistorialLocal(d, e) {

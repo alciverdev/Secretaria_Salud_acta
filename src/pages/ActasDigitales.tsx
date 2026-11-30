@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { fechaCO } from '../../shared/visitas.js'
 import ConfirmarBorrar from '../components/ConfirmarBorrar.tsx'
@@ -61,7 +61,7 @@ interface MiSub {
 const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 /** Elegir el formato de un documento nuevo (también es la página «Nueva acta»): los 22 formatos por grupo, con buscador. */
-export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
+export function ElegirFormato({ alCerrar, intento = 0 }: { alCerrar?: () => void; intento?: number }) {
   // «Evidencias de las visitas»: después del formato se marca la visita (ubicación y municipio)
   const conVisita = useNovedad('evidencias')
   // «La visita del acta es obligatoria»: sin «Ahora no (la marco después)»
@@ -80,9 +80,25 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
   const [falta, setFalta] = useState<string[]>([])
   const sinSenalActas = useSinSenalActas() // NOVEDAD:sin-senal-actas
   const { usuario } = useSesion()
+  // NOVEDAD:sin-senal-formatos — si la lista no llegó, se vuelve a pedir al volver la señal o la red y al tocar «+ Nueva acta» otra vez
+  const formatosVuelven = useSinSenalActivo()
+  const conReintento = useNovedad('sin-senal-formatos') && formatosVuelven
+  const vuelta = useVueltaDeSenal(conReintento)
+  const [red, setRed] = useState(0)
   useEffect(() => {
+    if (!conReintento) return
+    const ya = () => setRed((n) => n + 1)
+    window.addEventListener('online', ya)
+    return () => window.removeEventListener('online', ya)
+  }, [conReintento])
+  const reintento = conReintento ? `${vuelta}|${red}|${intento}` : ''
+  const cargados = useRef(false)
+  useEffect(() => {
+    if (cargados.current) return
     api<{ formularios: Formato[]; grupos?: Grupo[]; subcomponentes?: MiSub[]; perfilFalta?: string[] }>('/actas/formularios')
       .then((d) => {
+        cargados.current = true
+        if (reintento) setError('')
         setFormatos(d.formularios)
         setFalta(d.perfilFalta ?? [])
         setGrupos(d.grupos ?? [{ id: 'inspeccion', titulo: 'Actas de inspección' }])
@@ -91,8 +107,10 @@ export function ElegirFormato({ alCerrar }: { alCerrar?: () => void }) {
           if (d.subcomponentes.length === 1) setSub(d.subcomponentes[0])
         }
       })
-      .catch((e) => setError(e.message))
-  }, [])
+      .catch((e) => {
+        if (!cargados.current) setError(e.message)
+      })
+  }, [reintento])
   const q = sinTildes(buscar.trim())
   const coincide = (f: Formato) => (!subs || (sub?.formatos.includes(f.id) ?? false)) && (!q || sinTildes(`${f.corto} ${f.titulo}`).includes(q))
   // NOVEDAD:sin-senal-actas — con señal se crea en el servidor (con un identificador, para no duplicar si se pierde la respuesta); sin ella, en este celular
@@ -240,6 +258,7 @@ export default function ActasDigitales() {
   const [actas, setActas] = useState<Resumen[]>([])
   const [error, setError] = useState('')
   const [elegir, setElegir] = useState(false)
+  const [toques, setToques] = useState(0) // NOVEDAD:sin-senal-formatos
   const [filtro, setFiltro] = useState<'todas' | 'borrador' | 'finalizada'>('todas')
   const conFiltroConcepto = useNovedad('filtro-por-concepto') // NOVEDAD:filtro-por-concepto
   const [concepto, setConcepto] = useState<Concepto>('')
@@ -283,13 +302,13 @@ export default function ActasDigitales() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="mr-auto text-xl font-bold sm:text-2xl">Actas</h2>
-        <button type="button" data-guia="actas-nueva" onClick={() => setElegir(true)} className="min-h-11 rounded-xl bg-sky-700 px-5 font-bold text-white">+ Nueva acta</button>
+        <button type="button" data-guia="actas-nueva" onClick={() => { setElegir(true); setToques((n) => n + 1) }} className="min-h-11 rounded-xl bg-sky-700 px-5 font-bold text-white">+ Nueva acta</button>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {aviso && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-900">{aviso}</p>}
       {elegir && (
         <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4">
-          <ElegirFormato alCerrar={() => setElegir(false)} />
+          <ElegirFormato alCerrar={() => setElegir(false)} intento={toques} />
         </div>
       )}
       {sinSenalActas && usuario && <PendientesActas cuenta={usuario.id} />}

@@ -3,6 +3,7 @@ import { readContent, versionContenido } from './store.js'
 import { agregarFalloAgrupado, agregarHistorial, actaCualquiera, usuarioPorId, usuarioPorNombre } from './datos.js'
 import { rondaActiva } from './rondaSeguridad.js' // NOVEDAD:seguridad-ronda-1
 import { NOVEDAD_DETALLE, capturarAntes, construirDetalle, referenciaDeRuta, registrableFallido } from './historialDetalle.js'
+import { NOVEDAD_SIN_CORREO, sinCorreos } from './sinCorreo.js' // NOVEDAD:historial-sin-correo
 
 // NOVEDAD:historial-detalle-completo: ¿está aprobada? Se recuerda 5 segundos (y se vuelve a mirar apenas se guarda algo en el Centro), así que
 // sin la novedad las peticiones no hacen ninguna lectura extra.
@@ -193,13 +194,17 @@ export async function registrarMovimientos(req, res, next) {
   next()
 }
 
-async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null, status = 200) {
+async function guardar(req, rutaCapturada, { id, quePaso: dicho }, body, ok, ctx = null, status = 200) {
   // «Historial: quién lo hizo y a quién»: con la novedad, la ruta capturada al inicio (para saber sobre quién fue); sin ella, como antes
   const contenido = await readContent()
   const ruta = novedadAprobada(contenido, 'historial-quien-a-quien') ? rutaCapturada : req.path
   const seguro = novedadAprobada(contenido, NOVEDAD_CAMPOS_SEGUROS) // NOVEDAD:historial-campos-seguros
   const u = req.user ?? null
-  const [modulo, accion] = quePaso
+  // NOVEDAD:historial-sin-correo: la frase, los campos y el detalle salen del cuerpo ya tapado (antes de recortar nada); `body` sigue
+  // sirviendo para reconocer a quien intentó entrar
+  const sinCorreo = novedadAprobada(contenido, NOVEDAD_SIN_CORREO)
+  const cuerpo = sinCorreo ? sinCorreos(body) : body
+  const [modulo, accion] = sinCorreo ? describir(req.method, rutaCapturada, cuerpo, ok).quePaso : dicho
   // sobre quién o qué: la persona (usuarios, permisos, identidad, componente de la persona) o el acta
   let objetivo = null
   let objetivoComponente = null
@@ -235,7 +240,7 @@ async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null
   const accionFinal = ctx && !ok && ruta !== '/session' ? `Intento rechazado: ${accion}` : accion
   if (ctx) {
     try {
-      const r = await construirDetalle({ m: req.method, p: rutaCapturada, body, status: ctx.status, resp: ctx.resp, ctx, accion: accionFinal, user: u, ua: req.headers['user-agent'] })
+      const r = await construirDetalle({ m: req.method, p: rutaCapturada, body: cuerpo, status: ctx.status, resp: ctx.resp, ctx, accion: accionFinal, user: u, ua: req.headers['user-agent'] })
       completo = r.completo
       // lo que no tenía a quién (una foto, una visita) ahora dice sobre qué fue, y así también lo ve el administrador de ese componente
       if (!objetivo && r.objeto?.nombre) [objetivo, objetivoComponente] = [String(r.objeto.nombre).slice(0, 120), r.componenteId ?? null]
@@ -244,7 +249,7 @@ async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null
     }
   }
   const registrar = ronda ? agregarFalloAgrupado : agregarHistorial
-  await registrar({
+  const registro = {
     userId: quien?.id ?? null,
     nombre: quien?.nombre ?? 'Sin sesión',
     rol: quien?.rol ?? null,
@@ -258,13 +263,14 @@ async function guardar(req, rutaCapturada, { id, quePaso }, body, ok, ctx = null
       ...(seguro
         ? sesionFallida
           ? { ...(usuarioConocido ? { usuario: usuarioConocido.slice(0, 80) } : {}), resultado: 'rechazado' } // NOVEDAD:historial-campos-seguros: nada más de lo que mandó quien intentó entrar
-          : resumenSeguro(body)
-        : resumen(!ok && ruta === '/session' ? { ...body, usuario: undefined } : body)),
+          : resumenSeguro(cuerpo)
+        : resumen(!ok && ruta === '/session' ? { ...cuerpo, usuario: undefined } : cuerpo)),
       ...(ok ? {} : { fallido: true }),
       ...(completo ? { completo } : {}),
     },
     metodo: req.method,
     ruta,
     ip: String(req.ip ?? '').slice(0, 60),
-  })
+  }
+  await registrar(sinCorreo ? sinCorreos(registro) : registro) // NOVEDAD:historial-sin-correo: nada sale sin tapar
 }

@@ -186,6 +186,13 @@ export default function App() {
     else delete document.documentElement.dataset.toque44
   }, [toque44])
 
+  // NOVEDAD:toque-44px-menu — el botón de la cuenta mide 44 px exactos (ver index.css)
+  const toqueMenu = novedadAprobada(content, 'toque-44px-menu')
+  useEffect(() => {
+    if (toqueMenu) document.documentElement.dataset.toque44Menu = ''
+    else delete document.documentElement.dataset.toque44Menu
+  }, [toqueMenu])
+
   // «App accesible»: foco visible, sin animaciones si el equipo pide menos movimiento (ver index.css)
   const accesible = novedadAprobada(content, 'app-accesible')
   useEffect(() => {

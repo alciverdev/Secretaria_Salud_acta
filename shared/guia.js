@@ -17,6 +17,11 @@
 //   sinPerm  solo en GUIA_ORDENADA: el paso NO sale a quien tiene ese permiso (p. ej. el administrador general no ve «Tus datos»)
 //   guia-ordenada  novedad que cambia TODA la guía por GUIA_ORDENADA (hecha desde cero, módulo por módulo): sin ella se usa GUIA tal cual; con ella, solo GUIA_ORDENADA. Cada paso de GUIA_ORDENADA usa los mismos campos de arriba
 
+import { PAGINAS_LEGALES } from './legal.js' // NOVEDAD:guia-legal-solo-visible
+
+//   soloConLegales  NOVEDAD:guia-legal-solo-visible: con ella, el paso sale solo si hay alguna página legal aprobada (si no, la sección no se pinta)
+//   textoCon  { novedad, texto }: con esa novedad aprobada, el paso dice ese texto (mismo resaltado, sin sumar pasos)
+
 export const GUIA = [
   {
     modulo: 'inicio',
@@ -47,9 +52,11 @@ export const GUIA = [
       { conNovedad: 'guia-cubre-todo', fijo: true, objetivo: 'actas-filtro', titulo: 'Filtra tus actas', texto: 'Mira solo borradores o solo finalizadas.' },
       // NOVEDAD:filtro-por-concepto — señala la fila de botones de concepto de Actas
       { ruta: '/actas', fijo: true, conNovedad: 'filtro-por-concepto', novedad: 'filtro-por-concepto', objetivo: 'filtro-concepto', titulo: 'Filtra por concepto', texto: 'Mira solo las actas favorables, con requerimientos o desfavorables.' },
+      // NOVEDAD:sin-senal-formatos — solo sale en la app para Android
+      { conNovedad: 'sin-senal-formatos', fijo: true, novedad: 'sin-senal-formatos', objetivo: 'actas-nueva', titulo: 'Formatos que vuelven', texto: 'Si faltan sin señal, vuelven solos con ella o tocando aquí.' },
       { objetivoExacto: ['actas-fila'], objetivo: 'actas-lista', titulo: 'Tus actas', texto: 'Toca una acta para abrirla. Los borradores se siguen llenando.', ejemplo: { filas: [{ principal: 'SSD-SA-2026-014 · Restaurante El Fogón', secundario: 'Valledupar, 05/11/2026', marca: 'Finalizada' }, { principal: 'SSD-SA-2026-015 · Tienda La Esperanza', secundario: 'Aguachica, 06/11/2026', marca: 'Borrador' }] } },
       // NOVEDAD:autoguardado-reintento
-      { novedad: 'autoguardado-reintento', llevaA: 'borrador', objetivoActa: 'acta-autoguardado', titulo: 'Se guarda solo', texto: 'Sin internet se reintenta solo; si el servidor la rechaza, dice por qué.', ejemploPasos: { etiqueta: 'Dentro de un acta abierta', filas: [{ principal: 'Sin conexión, se guardará solo cuando vuelva', secundario: 'Lo escrito no se pierde', marca: 'Ejemplo' }] } },
+      { novedad: 'autoguardado-reintento', llevaA: 'borrador', objetivoActa: 'acta-autoguardado', titulo: 'Se guarda solo', texto: 'Sin internet se reintenta solo; si el servidor la rechaza, dice por qué.', textoCon: { novedad: 'guardado-sin-pisar', texto: 'Se reintenta solo; si cambió en otro equipo, avisa sin pisarla.' } /* NOVEDAD:guardado-sin-pisar */, ejemploPasos: { etiqueta: 'Dentro de un acta abierta', filas: [{ principal: 'Sin conexión, se guardará solo cuando vuelva', secundario: 'Lo escrito no se pierde', marca: 'Ejemplo' }] } },
       // NOVEDAD:sin-senal-lectura — solo sale en la app para Android
       { conNovedad: 'sin-senal-lectura', sinNovedad: 'sin-senal-actas', novedad: 'sin-senal-lectura', objetivo: 'actas-lista', titulo: 'Actas sin señal', texto: 'Sin señal puedes verlas; para cambiarlas necesita conexión.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Acta 000 · Establecimiento de Ejemplo', secundario: 'Copia guardada en este teléfono', marca: 'Ejemplo' }] } },
       // NOVEDAD:sin-senal-actas — solo sale en la app para Android
@@ -129,6 +136,8 @@ export const GUIA = [
       { objetivoExacto: ['historial-quien'], objetivo: 'historial-lista', novedad: 'historial-quien-a-quien', titulo: 'Quién y a quién', texto: 'Dice quién lo hizo y sobre quién.', ejemplo: { filas: [{ principal: 'Luis Gutiérrez desactivó a Marta Peña', secundario: '04/11/2026 3:15 p. m.' }] } },
       // NOVEDAD:historial-detalle-completo
       { objetivoExacto: ['historial-detalle'], objetivo: 'historial-lista', novedad: 'historial-detalle-completo', titulo: 'Todo el detalle', texto: 'Dice qué cambió, de qué a qué, el resultado y desde dónde.', ejemplo: { filas: [{ principal: 'Quitó el permiso «Ver visitas de todos» y agregó «Evidencias»', secundario: 'Resultado: Hecho · Chrome 120 · Windows' }] } },
+      // NOVEDAD:historial-sin-correo
+      { objetivo: 'historial-lista', novedad: 'historial-sin-correo', titulo: 'Correos tapados', texto: 'Los movimientos nuevos muestran los correos tapados.', ejemplo: { filas: [{ principal: 'Envió el acta por correo a p******@ejemplo.com', secundario: '05/11/2026 9:42 a. m.', marca: 'Ejemplo' }] } },
       { objetivo: 'historial-paginas', novedad: 'historial-paginado', titulo: 'Pasa de página', texto: 'Usa «Anterior» y «Siguiente» para ver los movimientos de 10 en 10.', fijo: true },
     ],
   },
@@ -213,7 +222,7 @@ export const GUIA = [
       { conNovedad: 'guia-cubre-todo', fijo: true, objetivo: 'datos-entidad', novedad: 'legal-datos-entidad', perm: 'usuarios.admin', titulo: 'Datos de la entidad', texto: 'Aquí escribes los datos de la entidad que salen en la privacidad.' },
       { conNovedad: 'guia-cubre-todo', fijo: true, objetivo: 'papelera', novedad: 'papelera', perm: ['usuarios.admin', 'papelera.componente'], titulo: 'Papelera', texto: 'Aquí recuperas lo que se borró.' },
       { conNovedad: 'guia-cubre-todo', fijo: true, objetivo: 'mis-datos', novedad: 'borrar-mis-datos', titulo: 'Tus datos', texto: 'Aquí pides descargar o borrar tus datos personales.' },
-      { conNovedad: 'guia-cubre-todo', fijo: true, objetivo: 'legal-enlaces', titulo: 'Legal', texto: 'Aquí lees la privacidad, las cookies y los términos.' },
+      { conNovedad: 'guia-cubre-todo', fijo: true, objetivo: 'legal-enlaces', titulo: 'Legal', texto: 'Aquí lees la privacidad, las cookies y los términos.', soloConLegales: true /* NOVEDAD:guia-legal-solo-visible */ },
     ],
   },
 ]
@@ -253,6 +262,8 @@ export const GUIA_ORDENADA = [
       { conNovedad: ['actas-formatos-completos', 'sin-senal-actas'], novedad: 'sin-senal-actas', perm: 'actas.descartar', objetivo: 'actas-pendientes', titulo: 'Haz actas sin señal', texto: 'Créalas sin señal; aquí esperan. «Descartar» quita lo no subido.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Pendiente de número · Establecimiento de Ejemplo', secundario: 'Sin subir: se sube sola cuando haya señal', marca: 'Ejemplo' }] } },
       { conNovedad: 'actas-formatos-completos', fijo: true, objetivo: 'actas-filtro', titulo: 'Filtra tus actas', texto: 'Mira solo borradores o solo finalizadas.' },
       { conNovedad: 'actas-formatos-completos', ruta: '/actas', fijo: true, novedad: 'filtro-por-concepto', objetivo: 'filtro-concepto', titulo: 'Filtra por concepto', texto: 'Mira solo las actas favorables, con requerimientos o desfavorables.' },
+      // NOVEDAD:sin-senal-formatos — solo sale en la app para Android
+      { conNovedad: 'actas-formatos-completos', fijo: true, novedad: 'sin-senal-formatos', objetivo: 'actas-nueva', titulo: 'Formatos que vuelven', texto: 'Si faltan sin señal, vuelven solos con ella o tocando aquí.' },
       { objetivo: 'actas-lista', titulo: 'Tus actas', texto: 'Toca una acta para abrirla; los borradores se siguen llenando.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no son actas reales', filas: [{ principal: 'Acta 000 · Establecimiento de Ejemplo', secundario: 'Municipio de Ejemplo, 05/11/2026', marca: 'Finalizada' }, { principal: 'Acta 001 · Establecimiento de Ejemplo', secundario: 'Municipio de Ejemplo, 06/11/2026', marca: 'Borrador' }] } },
     ],
   },
@@ -269,7 +280,7 @@ export const GUIA_ORDENADA = [
       { sinNovedad: 'guia-acta-practica', conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'borrador', llevaATambien: 'finalizada', soloPropia: true, formato: 'inspeccion', objetivoActa: 'acta-medida', titulo: 'Medida sanitaria', texto: 'Responde si se aplica medida sanitaria; es obligatorio.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: '¿Se aplica medida sanitaria? *', secundario: 'Sí o No: hay que responder', marca: 'Ejemplo' }, { principal: 'Observaciones', secundario: 'Lo que dice la autoridad y el establecimiento', marca: 'Ejemplo' }] } },
       { sinNovedad: 'guia-acta-practica', conNovedad: 'guia-lleva-al-acta', llevaA: 'borrador', llevaATambien: 'finalizada', soloPropia: true, objetivoActa: 'acta-firmas', titulo: 'Firmas', texto: 'Firman quienes pide el formato; revisa cada firma antes de finalizar.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Firmas del formato', secundario: 'Cada firmante que pida este formato', marca: 'Firmado' }, { principal: 'Datos de cada firmante', secundario: 'Nombre, cargo y firma', marca: 'Ejemplo' }] } },
       { sinNovedad: 'guia-acta-practica', conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'borrador', soloPropia: true, objetivoActa: 'acta-finalizar', titulo: 'Finaliza el acta', texto: 'El acta recibe su número consecutivo y ya no se puede cambiar.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Finalizar', secundario: 'Recibe el siguiente número de tu componente', marca: 'Listo' }] } },
-      { sinNovedad: 'guia-acta-practica', conNovedad: 'guia-lleva-al-acta', llevaA: 'borrador', soloPropia: true, novedad: 'autoguardado-reintento', objetivoActa: 'acta-autoguardado', titulo: 'Se guarda solo', texto: 'Sin internet se reintenta solo; no cierres el acta hasta ver «Guardado ✓».', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Sin conexión, se guardará solo cuando vuelva', secundario: 'Deja el acta abierta hasta que vuelva', marca: 'Ejemplo' }] } },
+      { sinNovedad: 'guia-acta-practica', conNovedad: 'guia-lleva-al-acta', llevaA: 'borrador', soloPropia: true, novedad: 'autoguardado-reintento', objetivoActa: 'acta-autoguardado', titulo: 'Se guarda solo', texto: 'Sin internet se reintenta solo; no cierres el acta hasta ver «Guardado ✓».', textoCon: { novedad: 'guardado-sin-pisar', texto: 'Se reintenta solo; si cambió en otro equipo, avisa sin pisarla.' } /* NOVEDAD:guardado-sin-pisar */, ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Sin conexión, se guardará solo cuando vuelva', secundario: 'Deja el acta abierta hasta que vuelva', marca: 'Ejemplo' }] } },
       { sinNovedad: 'guia-acta-practica', conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'finalizada', llevaATambien: 'borrador', soloPropia: true, novedad: 'evidencias', objetivoActa: 'acta-evidencias', titulo: 'Fotos de la visita', texto: 'Aquí se ven las fotos de la visita; las subes en tus actas finalizadas.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Evidencias de la visita', secundario: 'Cámara o galería, con marca de agua', marca: 'Ejemplo' }, { principal: 'Foto 1', secundario: 'Se puede quitar o cambiar', marca: 'Ejemplo' }] } },
       { sinNovedad: 'guia-acta-practica', conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'finalizada', soloPropia: true, objetivoActa: 'acta-ver-pdf', titulo: 'PDF y envío', texto: 'Con el acta finalizada, descarga el PDF o envíala por correo.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Descargar PDF', secundario: 'Igual al formato oficial' }, { principal: 'Enviar al correo', secundario: 'persona@ejemplo.com' }] } },
       { sinNovedad: 'guia-acta-practica', conNovedad: ['actas-formatos-completos', 'guia-lleva-al-acta'], llevaA: 'finalizada', soloPropia: true, novedad: 'acta-correo-varios', objetivoActa: 'acta-enviar', titulo: 'Varios correos', texto: 'Escribe o pega hasta 5 correos; cada uno recibe el suyo.', ejemploPasos: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Enviar al correo (2 de 5)', secundario: 'a@ejemplo.com × · b@ejemplo.com ×' }] } },
@@ -280,7 +291,7 @@ export const GUIA_ORDENADA = [
       { ruta: '/actas/practica', conNovedad: ['actas-formatos-completos', 'guia-acta-practica'], fijo: true, novedad: 'actas-ajustes', objetivo: 'acta-hallazgos', titulo: 'Hallazgos', texto: 'Si no es aceptable, escribe el hallazgo: es obligatorio.' },
       { ruta: '/actas/practica', conNovedad: ['actas-formatos-completos', 'guia-acta-practica'], fijo: true, objetivo: 'acta-medida', titulo: 'Medida sanitaria', texto: 'Responde si se aplica medida sanitaria; es obligatorio.' },
       { ruta: '/actas/practica', conNovedad: ['actas-formatos-completos', 'guia-acta-practica'], fijo: true, objetivo: 'acta-firmas', titulo: 'Firmas', texto: 'Firman quienes pide el formato; revisa cada firma antes de finalizar.' },
-      { ruta: '/actas/practica', conNovedad: ['actas-formatos-completos', 'guia-acta-practica'], fijo: true, novedad: 'autoguardado-reintento', objetivo: 'acta-autoguardado', titulo: 'Se guarda solo', texto: 'En tus actas, espera a ver «Guardado ✓» antes de salir.' },
+      { ruta: '/actas/practica', conNovedad: ['actas-formatos-completos', 'guia-acta-practica'], fijo: true, novedad: 'autoguardado-reintento', objetivo: 'acta-autoguardado', titulo: 'Se guarda solo', texto: 'En tus actas, espera a ver «Guardado ✓» antes de salir.', textoCon: { novedad: 'guardado-sin-pisar', texto: 'Espera «Guardado ✓»; si cambió en otro equipo, te avisa.' } /* NOVEDAD:guardado-sin-pisar */ },
       { ruta: '/actas/practica', conNovedad: ['actas-formatos-completos', 'guia-acta-practica'], fijo: true, objetivo: 'acta-finalizar', titulo: 'Finaliza el acta', texto: 'El acta recibe su número consecutivo y ya no se puede cambiar.' },
       { ruta: '/actas/practica/final', conNovedad: ['actas-formatos-completos', 'guia-acta-practica'], fijo: true, objetivo: 'acta-ver-pdf', titulo: 'PDF y envío', texto: 'Con el acta finalizada, descarga el PDF o envíala por correo.' },
       { ruta: '/actas/practica/final', conNovedad: ['actas-formatos-completos', 'guia-acta-practica'], fijo: true, novedad: 'acta-correo-varios', objetivo: 'acta-enviar', titulo: 'Varios correos', texto: 'Escribe o pega hasta 5 correos; cada uno recibe el suyo.' },
@@ -389,6 +400,8 @@ export const GUIA_ORDENADA = [
       { objetivoExacto: ['historial-fila'], objetivo: 'historial-lista', titulo: 'Cada movimiento', texto: 'Cada línea dice qué se hizo y cuándo.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un movimiento real', filas: [{ principal: 'Acta finalizada · 05/11/2026 9:42 a. m.', secundario: 'Persona de Ejemplo' }] } },
       { objetivoExacto: ['historial-quien'], objetivo: 'historial-lista', novedad: 'historial-quien-a-quien', titulo: 'Quién y a quién', texto: 'Dice quién lo hizo y sobre quién.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un movimiento real', filas: [{ principal: 'Persona de Ejemplo desactivó a otra persona', secundario: '04/11/2026 3:15 p. m.' }] } },
       { objetivoExacto: ['historial-detalle'], objetivo: 'historial-lista', novedad: 'historial-detalle-completo', titulo: 'Qué cambió', texto: 'Dice qué cambió, de qué a qué y con qué resultado.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un movimiento real', filas: [{ principal: 'Quitó un permiso y agregó otro', secundario: 'Resultado: Hecho' }] } },
+      // NOVEDAD:historial-sin-correo
+      { objetivo: 'historial-lista', novedad: 'historial-sin-correo', titulo: 'Correos tapados', texto: 'Los movimientos nuevos muestran los correos tapados.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un movimiento real', filas: [{ principal: 'Envió el acta por correo a p******@ejemplo.com', secundario: '05/11/2026 9:42 a. m.', marca: 'Ejemplo' }] } },
     ],
   },
   {
@@ -412,7 +425,7 @@ export const GUIA_ORDENADA = [
       { fijo: true, novedad: 'legal-datos-entidad', perm: 'usuarios.admin', objetivo: 'datos-entidad', titulo: 'Datos de la entidad', texto: 'Escribe los datos de la entidad que salen en la privacidad.' },
       { fijo: true, novedad: 'papelera', perm: ['usuarios.admin', 'papelera.componente'], objetivo: 'papelera', titulo: 'Papelera', texto: 'Toca «Recuperar» para devolver a su lugar un borrador o una foto borrada.' },
       { fijo: true, novedad: 'borrar-mis-datos', sinPerm: 'usuarios.admin', objetivo: 'mis-datos', titulo: 'Tus datos', texto: 'Aquí pides descargar o borrar tus datos personales.' },
-      { fijo: true, objetivo: 'legal-enlaces', titulo: 'Legal', texto: 'Aquí están las páginas legales de la app.' },
+      { fijo: true, objetivo: 'legal-enlaces', titulo: 'Legal', texto: 'Aquí están las páginas legales de la app.', soloConLegales: true /* NOVEDAD:guia-legal-solo-visible */ },
     ],
   },
 ]
@@ -438,6 +451,8 @@ export function pasosDeModulo(m, ctx) {
   return m.pasos
     .map((p) => ({ ...p, ruta: p.ruta ?? m.ruta }))
     .filter((p) => (!p.novedad || ctx.aprobada(p.novedad)) && (!p.conNovedad || lista(p.conNovedad).every((x) => ctx.aprobada(x))) && (!p.sinNovedad || !lista(p.sinNovedad).some((x) => ctx.aprobada(x))) && (!p.perm || lista(p.perm).some((x) => ctx.permitido(x))) && (!p.sinPerm || !ctx.permitido(p.sinPerm)) && ctx.ruta(p.ruta))
+    .filter((p) => !p.soloConLegales || !ctx.aprobada('guia-legal-solo-visible') || PAGINAS_LEGALES.some((x) => ctx.aprobada(x.novedad))) // NOVEDAD:guia-legal-solo-visible
+    .map((p) => (p.textoCon && ctx.aprobada(p.textoCon.novedad) ? { ...p, texto: p.textoCon.texto } : p)) // NOVEDAD:guardado-sin-pisar
 }
 
 /** Novedad «guia-ordenada»: con ella la guía es GUIA_ORDENADA; sin ella, la de siempre. */

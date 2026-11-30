@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto'
 import { Router } from 'express'
+import { ID_GUARDADO } from '../../../shared/guardadoSeguro.js' // NOVEDAD:guardado-sin-pisar
 import { novedadAprobada } from '../../../shared/control.js'
 import * as V2 from '../../../shared/formularios/index.js'
 import * as V1 from '../../../shared/formularios/v1/index.js'
@@ -9,6 +11,7 @@ import { requireAuth, requireIdentidad } from '../auth.js'
 import { enviarCorreo } from '../correo.js'
 import { NOMBRES_MUNICIPIOS } from '../../../shared/municipios.js'
 import { actaPorId, borrarBorrador, componentePorId, listarComponentes, listarSubcomponentes, crearActa, crearAviso, crearVisita, estaDeBaja, finalizarActa, guardarDatosActa, listarActas, listarEvidencias, listarUsuarios, ponerVisitaActa, registrarEnvio, visitaPorId } from '../datos.js'
+import { guardarDatosActaSi } from '../datos.js' // NOVEDAD:guardado-sin-pisar
 import { actaDeOrigen, aplicarSubida, borradoresRecienSubidos, crearActaDeOrigen, marcasDeSubida } from '../datos.js' // NOVEDAD:sin-senal-actas
 import { FECHA_NO_CREIBLE, ID_ACTAS, ID_ENVIO, MAX_BASES, estable, huellaDatos, momentoCreible } from '../../../shared/sinSenalActas.js' // NOVEDAD:sin-senal-actas
 import { horaDelSello, sellar } from '../selloHora.js' // NOVEDAD:sin-senal-actas
@@ -445,7 +448,27 @@ router.put('/:id/visita', h(async (req, res) => {
   res.json({ acta: await ponerVisitaActa(a.id, vi.id), visita: vi })
 }))
 
-// { datos } — guardar el borrador (se llama solo, mientras se llena)
+// NOVEDAD:guardado-sin-pisar — `bases`: huellas de lo que quien guarda sabe que el servidor tiene (o pudo recibir de él). Sin `bases` (apps
+// anteriores) o sin la novedad, gana el último, como siempre. No se recortan (la que vale puede ser la más vieja); el tope es el del cuerpo.
+const huellaDe = (x) => createHash('sha256').update(estable(x ?? {})).digest('hex')
+async function revisionesDe(req) {
+  const b = req.body?.bases
+  if (!Array.isArray(b) || !(hasDevKey(req) || novedadAprobada(await readContent(), ID_GUARDADO))) return null
+  return new Set(b.filter((x) => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x)))
+}
+/** ¿Lo guardado sigue como lo vio? También vale si ya es justo lo que se manda (se guardó y la respuesta se perdió). */
+function sigueComoLaVio(bases, dia, ...nuevos) {
+  const iguales = nuevos.map(estable)
+  return (actual) => {
+    if (iguales.includes(estable(actual))) return true
+    // como la pudo entregar la lectura: sin firmas de fuera y con la fecha impuesta
+    const posibles = [actual, sinFirmasExternas(actual)]
+    if (dia) posibles.push(...posibles.map((x) => conDia(x, dia)))
+    return posibles.some((x) => bases.has(huellaDe(x)))
+  }
+}
+
+// { datos, bases? } — guardar el borrador (se llama solo, mientras se llena)
 router.put('/:id', h(async (req, res) => {
   const a = await actaPermitida(req)
   if (a.userId !== req.user.id) throw new HttpError(403, 'Solo quien hace el acta puede cambiarla.')
@@ -453,8 +476,11 @@ router.put('/:id', h(async (req, res) => {
   const def = formatoDe(await version(req), a)
   let datos = req.body?.datos
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) throw new HttpError(400, 'Datos del acta no válidos.')
-  datos = conDia(datos, await diaFijo(req, a, def)) // NOVEDAD:acta-fecha-del-dia: el servidor la impone
-  res.json({ acta: await guardarDatosActa(a.id, revisarDatos(datos, await datosValidados(), await rondaActiva(req), { def, previo: a.datos })) })
+  const dia = await diaFijo(req, a, def)
+  datos = conDia(datos, dia) // NOVEDAD:acta-fecha-del-dia: el servidor la impone
+  const listos = revisarDatos(datos, await datosValidados(), await rondaActiva(req), { def, previo: a.datos })
+  const bases = await revisionesDe(req) // NOVEDAD:guardado-sin-pisar
+  res.json({ acta: bases ? await guardarDatosActaSi(a.id, listos, sigueComoLaVio(bases, dia, listos)) : await guardarDatosActa(a.id, listos) })
 }))
 
 /** Tamaño de los datos y cada imagen que traen (las firmas) sana: se revisa al guardar el borrador y al finalizar. */
@@ -522,7 +548,9 @@ router.post('/:id/finalizar', h(async (req, res) => {
   const datos = await prepararFinal(req, a, v, def, enviados)
   // NOVEDAD:sin-senal-actas: la app del celular manda un identificador; si la respuesta se pierde, al reintentar se sabe que fue ella (sin la novedad se ignora)
   const envio = typeof req.body?.envioId === 'string' && ID_ENVIO.test(req.body.envioId) && (hasDevKey(req) || novedadAprobada(await readContent(), ID_ACTAS)) ? { id: req.body.envioId, huella: await huellaDatos(enviados) } : null
-  const final = await finalizarActa(a.id, { envio, anio: await anioDelNumero(req, a), numerar: V2.numeroActa, datos, diaVisita: tieneFecha(def) && (await fechaDelDia(req)), estricto: await rondaActiva(req) }) // NOVEDAD:seguridad-ronda-1: estricto = acta eliminada o ya cambiada → 409 (y el consecutivo no se gasta)
+  const bases = await revisionesDe(req) // NOVEDAD:guardado-sin-pisar
+  const sigue = bases ? sigueComoLaVio(bases, await diaFijo(req, a, def), enviados, datos) : null
+  const final = await finalizarActa(a.id, { sigue, envio, anio: await anioDelNumero(req, a), numerar: V2.numeroActa, datos, diaVisita: tieneFecha(def) && (await fechaDelDia(req)), estricto: await rondaActiva(req) }) // NOVEDAD:seguridad-ronda-1: estricto = acta eliminada o ya cambiada → 409 (y el consecutivo no se gasta)
   await avisarEvidencias(req, v, a.id, final)
   res.json({ acta: final })
 }))

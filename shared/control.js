@@ -1247,6 +1247,67 @@ export const NOVEDADES = [
     requiere: ['actas-digitales'],
     pasos: [{ ruta: '/actas', objetivo: 'actas-lista', llevaA: 'borrador', objetivoActa: 'acta-fecha', titulo: 'Fecha fija', texto: 'La fecha es el día en que se creó; no se cambia.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Fecha · 05/11/2026', secundario: 'El día en que se creó el acta', marca: 'Fija' }] } }],
   },
+  // NOVEDAD:sin-senal-formatos
+  {
+    id: 'sin-senal-formatos',
+    modulo: 'App móvil',
+    titulo: 'Los formatos de acta vuelven solos cuando regresa la señal',
+    corto: 'Los formatos vuelven con la señal',
+    desc: 'Solo para la app de Android. Si al abrir «+ Nueva acta» el celular no tenía guardada la lista de formatos y no había señal, quedaba «Necesita conexión» hasta salir de la pantalla. Ahora la lista se vuelve a pedir sola al volver la señal y también al tocar otra vez «+ Nueva acta». Además, la app guarda los formatos antes que cualquier otra cosa y los vuelve a pedir en cada regreso de la señal hasta tenerlos. Sin esta novedad todo sigue como hoy.',
+    requiere: ['sin-senal-actas'],
+    soloAndroid: true,
+    pasos: [{ ruta: '/actas', objetivo: 'actas-nueva', titulo: 'Formatos que vuelven', texto: 'Si faltan sin señal, vuelven solos con ella o tocando aquí.' }],
+  },
+  // NOVEDAD:guardado-sin-pisar
+  {
+    id: 'guardado-sin-pisar',
+    modulo: 'Actas',
+    titulo: 'Un acta abierta en dos equipos ya no se pisa al guardar',
+    corto: 'Guardar sin pisar otros cambios',
+    desc: 'Si el mismo borrador está abierto en dos equipos o pestañas, antes ganaba el último que guardaba y lo otro se perdía sin aviso. Ahora, si el acta cambió en otro lado, no se guarda ni se finaliza encima: sale un aviso, lo escrito sigue en la pantalla y se puede recargar la versión guardada. Los guardados salen de a uno. En la web, si con ese aviso hay cambios sin guardar y se intenta salir del acta (o cerrar la pestaña), se pregunta antes. Una app vieja del celular sigue guardando como antes. Sin esta novedad todo sigue como hoy.',
+    requiere: ['actas-digitales', 'autoguardado-reintento'],
+    pasos: [{ ruta: '/actas', objetivo: 'actas-lista', llevaA: 'borrador', objetivoActa: 'acta-autoguardado', titulo: 'Guardado sin pisar', texto: 'Si el acta cambió en otro equipo, te avisa y no la pisa.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Sin guardar: el acta cambió', secundario: 'Lo escrito sigue en la pantalla', marca: 'Ejemplo' }] } }],
+  },
+  // NOVEDAD:guia-legal-solo-visible
+  {
+    id: 'guia-legal-solo-visible',
+    modulo: 'Guía',
+    titulo: 'El paso «Legal» de la guía solo sale si hay páginas legales',
+    corto: 'Guía legal solo si existe',
+    desc: 'En la guía de Ajustes, el paso «Legal» salía aunque no hubiera ninguna página legal aprobada y no había nada que resaltar. Ahora solo sale cuando la sección está en la pantalla. Sin esta novedad todo sigue como hoy.',
+    requiere: ['guia-por-modulo'],
+    interna: true,
+  },
+  // NOVEDAD:toque-44px-menu
+  {
+    id: 'toque-44px-menu',
+    modulo: 'Diseño',
+    titulo: 'El botón de la cuenta mide 44 px en el celular',
+    corto: 'Botón de cuenta de 44 px',
+    desc: 'El botón redondo de la cuenta, arriba en el celular, medía 42 px en pantallas estrechas. Ahora mide 44 px. Sin esta novedad todo sigue como hoy.',
+    requiere: ['toque-44px'],
+    interna: true,
+  },
+  // NOVEDAD:historial-sin-correo
+  {
+    id: 'historial-sin-correo',
+    modulo: 'Historial',
+    titulo: 'En el Historial los correos salen tapados',
+    corto: 'Historial con los correos tapados',
+    desc: 'El Historial guardaba completo el correo al que se enviaba un acta, y también los correos escritos en otros movimientos. Desde que se aprueba, los movimientos nuevos guardan los correos tapados (por ejemplo p******@ejemplo.com). Los movimientos ya guardados no se cambian. Sin esta novedad todo sigue como hoy.',
+    requiere: ['historial'],
+    perm: ['usuarios.admin', 'usuarios.componente', 'historial.componente'],
+    pasos: [{ ruta: '/historial', objetivo: 'historial-lista', titulo: 'Correos tapados', texto: 'Desde ahora los movimientos nuevos muestran los correos tapados.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un movimiento real', filas: [{ principal: 'Envió el acta por correo a p******@ejemplo.com', secundario: '05/11/2026 9:42 a. m.', marca: 'Ejemplo' }] } }],
+  },
+  // NOVEDAD:entrada-sin-nulos
+  {
+    id: 'entrada-sin-nulos',
+    modulo: 'Seguridad',
+    titulo: 'Un texto con caracteres no válidos se rechaza con un aviso claro',
+    corto: 'Rechazo claro del texto no válido',
+    desc: 'Un carácter invisible no permitido en lo que se envía a la app causaba «Error del servidor». Ahora responde «Texto no válido» y no se guarda nada. Sin esta novedad todo sigue como hoy.',
+    interna: true,
+  },
   {
     id: 'primera-apertura',
     modulo: 'App móvil',

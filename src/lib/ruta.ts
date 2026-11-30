@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { crearRetencion } from '../../shared/retenerRuta.js' // NOVEDAD:guardado-sin-pisar
 
 // Navegación por «#/ruta»: funciona igual en la web, en cualquier servidor y dentro de la app móvil, sin configurar nada en el servidor.
 
@@ -11,7 +12,11 @@ export const configurarEntradaAdmin = (aprobada: boolean) => {
   adminDirecto = aprobada
 }
 const inicial = () => (adminDirecto && enEntradaAdmin() ? '/usuarios' : '/inicio')
-const actual = () => (window.location.hash.replace(/^#/, '') || inicial()).split('?')[0]
+const leida = () => (window.location.hash.replace(/^#/, '') || inicial()).split('?')[0]
+// NOVEDAD:guardado-sin-pisar: sin nada retenido, `actual` es la ruta leída de la dirección
+const retencion = crearRetencion(leida)
+const actual = retencion.actual
+export const retenerRuta = retencion.retener
 
 const suscribir = (aviso: () => void) => {
   window.addEventListener('hashchange', aviso)
