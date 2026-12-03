@@ -18,7 +18,7 @@ import { puede, useSesion } from '../lib/sesion.tsx'
 import { useEscape } from '../lib/teclado.ts'
 import { abrirArchivo, traerArchivo } from '../lib/archivos.ts'
 import { useSucio } from '../lib/consolaLimpia.tsx'
-import { esCopia, sinSenalActivo } from '../lib/sinSenal.ts' // NOVEDAD:sin-senal-lectura
+import { esCopia, motor, sinSenalActivo } from '../lib/sinSenal.ts' // NOVEDAD:sin-senal-lectura
 import { useVueltaDeSenal } from '../lib/sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
 import { clasificarFallo, motivoRechazo, textoGuardado } from '../../shared/autoguardado.js'
 import { ES_COPIA_PDF } from '../../shared/sinSenal.js' // NOVEDAD:sin-senal-lectura
@@ -27,6 +27,8 @@ import { useNovedad } from '../lib/novedad.ts'
 import { actaPractica, anotarPractica } from '../lib/actaPractica.ts' // NOVEDAD:guia-acta-practica
 import { useActaEnTelefono } from '../lib/actaEnTelefono.ts' // NOVEDAD:sin-senal-actas
 import { NECESITA_INTERNET, PENDIENTE_NUMERO, SOLO_APARTE, SOLO_EN_ESTE_CELULAR, claseDeFallo } from '../../shared/sinSenalActas.js' // NOVEDAD:sin-senal-actas
+import { BOTON_PDF, NECESITA_INTERNET_CON_PDF } from '../../shared/sinSenalPdf.js' // NOVEDAD:sin-senal-pdf
+import { usePdfSinSenal, verPdfEnTelefono } from '../lib/pdfTelefono.ts' // NOVEDAD:sin-senal-pdf
 import CampoFechaFija from '../components/CampoFechaFija.tsx' // NOVEDAD:acta-fecha-del-dia
 import ConflictoActa from '../components/ConflictoActa.tsx' // NOVEDAD:guardado-sin-pisar
 import { guardadoActa } from '../lib/guardadoActa.ts' // NOVEDAD:guardado-sin-pisar
@@ -332,10 +334,15 @@ function Firmante({ titulo, p, campos, cambiar, nota, alFirmar, soloImagen }: { 
   )
 }
 
-async function abrirPdf(id: number, numero: string | null, nativo = false) {
+async function abrirPdf(id: number, numero: string | null, nativo = false, alterna?: () => Promise<unknown>) {
   // NOVEDAD:sin-senal-lectura: el PDF descargado queda en el teléfono para verlo sin señal
   if (sinSenalActivo()) {
     const blob = await traerArchivo(`/actas/${id}/pdf`)
+    // NOVEDAD:sin-senal-pdf: si resultó que no hay señal, un borrador se arma aquí con lo que está en pantalla (no se abre una copia vieja)
+    if (alterna && motor.estado().sin) {
+      await alterna()
+      return false
+    }
     if (!blob) throw new Error('No se pudo traer el PDF. Necesita conexión si no lo habías descargado en este teléfono.')
     await abrirArchivo(blob, `${numero ?? `borrador-${id}`}.pdf`, { descargar: true, nativo })
     return esCopia(blob) // para avisar que se abrió la copia guardada
@@ -405,6 +412,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
   const confirmado = useRef<Datos | null>(null) // lo último que se sabe que el servidor tiene
   const [fechaDelServidor, setFechaDelServidor] = useState('') // NOVEDAD:acta-fecha-del-dia (y lo nacido en el celular)
   const conFechaDelDia = useNovedad(ID_FECHA) // NOVEDAD:acta-fecha-del-dia
+  const conPdfAqui = usePdfSinSenal() // NOVEDAD:sin-senal-pdf
   const tel = useActaEnTelefono({
     id,
     local,
@@ -775,13 +783,30 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
       setOcupado('')
     }
   }
+  // NOVEDAD:sin-senal-pdf — el PDF armado en el celular: lo que está solo aquí, o un borrador sin señal. Con señal y en el servidor, como siempre.
+  const pdfAqui = conPdfAqui && !practica && acta.estado === 'borrador' && !acta.numero
+  const armarPdf = async () => {
+    setOcupado('Preparando el PDF…')
+    try {
+      const finalizada = Boolean(tel.pendiente?.finalizar && tel.cerrada)
+      // lo finalizado sin señal sale tal como quedó guardado; y un borrador del servidor sin su fecha confirmada conserva la guardada, nunca la de hoy
+      const guardado = tel.pendiente && (finalizada || (tel.pendiente.actaId && !fechaDelServidor)) ? tel.pendiente.datos : null
+      const fechaPdf = fechaFija && guardado?.fecha ? String(guardado.fecha) : fechaFija
+      const datosPdf = finalizada && guardado ? guardado : fechaPdf ? { ...datos, fecha: fechaPdf } : datos
+      await verPdfEnTelefono({ def, datos: datosPdf, finalizada, finalizadoEn: tel.pendiente?.finalizadoEn ?? null, nacidaAqui: Boolean(tel.pendiente && !tel.pendiente.actaId), fechaFija: fechaPdf, usuario: usuario!, content, nombre: `${finalizada ? 'pendiente-de-numero' : 'borrador'}-${def.id}` })
+    } finally {
+      setOcupado('')
+    }
+  }
   const verPdf = async () => {
     if (practica) return setAviso({ ok: true, t: 'Es una práctica: no se genera el PDF. En un acta real, aquí se descarga.' })
     setAviso(null)
     try {
-      if (await abrirPdf(id, acta.numero, novedadAprobada(content, 'app-abrir-archivos'))) setAviso({ ok: true, t: ES_COPIA_PDF }) // NOVEDAD:sin-senal-lectura
+      if (pdfAqui && (local || tel.pendiente || tel.sinSenal())) return await armarPdf() // NOVEDAD:sin-senal-pdf
+      if (await abrirPdf(id, acta.numero, novedadAprobada(content, 'app-abrir-archivos'), pdfAqui ? armarPdf : undefined)) setAviso({ ok: true, t: ES_COPIA_PDF }) // NOVEDAD:sin-senal-lectura
     } catch (e) {
       setAviso({ ok: false, t: (e as Error).message })
+      if (pdfAqui) window.scrollTo({ top: 0, behavior: 'smooth' }) // NOVEDAD:sin-senal-pdf: el motivo sale arriba
     }
   }
 
@@ -812,9 +837,11 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
             <p><strong>{tel.subiendo ? 'Subiendo…' : tel.pendiente?.finalizar ? `${PENDIENTE_NUMERO}.` : 'Guardada en este celular.'}</strong> {tel.pendiente?.finalizar ? `El número lo pone el servidor al subir; se conserva la fecha en que la finalizaste (${fechaCO(tel.pendiente.finalizadoEn ?? tel.pendiente.creado)}).` : 'Se sube al salir del acta, o con «Subir ahora», cuando haya señal.'}</p>
           )}
           {tel.pendiente && <p className="rounded-lg border border-amber-500 bg-amber-100 p-2 font-semibold">{SOLO_EN_ESTE_CELULAR}</p>}
-          <p>{NECESITA_INTERNET}</p>
+          <p>{pdfAqui ? NECESITA_INTERNET_CON_PDF : NECESITA_INTERNET}</p>{/* NOVEDAD:sin-senal-pdf */}
           {tel.aviso && <p role="status">{tel.aviso}</p>}
           <div className="flex flex-wrap gap-2">
+            {/* NOVEDAD:sin-senal-pdf: finalizada y esperando número ya no tiene la barra de abajo */}
+            {pdfAqui && !editable && <button type="button" disabled={Boolean(ocupado)} onClick={() => void verPdf()} className="min-h-[44px] min-w-[44px] rounded-lg border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">{BOTON_PDF}</button>}
             <button type="button" disabled={tel.subiendo || !tel.pendiente} onClick={() => void tel.subir()} className="min-h-[44px] min-w-[44px] rounded-lg bg-sky-700 px-4 font-semibold text-white disabled:opacity-60">{tel.pendiente?.estado === 'rechazada' ? 'Reintentar' : 'Subir ahora'}</button>
             {tel.pendiente?.estado === 'rechazada' && SOLO_APARTE.includes(tel.pendiente.code) && (
               <button type="button" onClick={() => void tel.aparte()} className="min-h-[44px] min-w-[44px] rounded-lg border border-sky-700 bg-white px-4 font-semibold text-sky-800">Subir como acta aparte</button>
@@ -1077,7 +1104,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
             {puedeBorrar && !enTelefono && (
               <button type="button" disabled={Boolean(ocupado)} onClick={() => setBorrar(1)} className="mr-auto min-h-12 rounded-xl border border-red-300 px-4 font-medium text-red-800 disabled:opacity-60">Eliminar</button>
             )}
-            {!local && !tel.pendiente && <button type="button" onClick={verPdf} className="min-h-12 rounded-xl border border-slate-300 px-4 font-medium">Ver PDF</button>}
+            {(conPdfAqui || (!local && !tel.pendiente)) && <button type="button" onClick={verPdf} className="min-h-12 rounded-xl border border-slate-300 px-4 font-medium">Ver PDF</button>}
             <button type="button" data-guia="acta-finalizar" disabled={Boolean(ocupado) || (conflicto && !enTelefono)} onClick={() => setConfirmar(true)} className="min-h-12 rounded-xl bg-sky-700 px-5 font-bold text-white disabled:opacity-60">Finalizar</button>
           </div>
         </div>

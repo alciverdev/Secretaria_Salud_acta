@@ -16,6 +16,8 @@ export const ES_COPIA_PDF = 'Se abrió la copia guardada en este teléfono: pued
 /** Topes de lo guardado y de lo que se precarga. */
 export const LIMITES = { entradas: 300, bytes: 60 * 1024 * 1024, porEntrada: 8 * 1024 * 1024, actas: 20, contratos: 3, visitas: 10 }
 
+/** NOVEDAD:sin-senal-pdf: dónde se guarda en el teléfono lo de «Mi firma» (no es una dirección del servidor). */
+export const APARTE_FIRMA = 'aparte/mi-firma'
 export const NECESITA_CONEXION = 'Necesita conexión. No se pudo confirmar con el servidor; inténtalo cuando vuelva la señal.'
 export const NO_GUARDADO = 'Necesita conexión: esto no está guardado en este teléfono.'
 export const PARA_ENTRAR = 'Necesita conexión para entrar.'
@@ -323,6 +325,7 @@ export function crearMotor({ respaldo, huella, ahora = () => Date.now(), esperas
     }
     const c = cuenta
     if (c === null || (deCuenta !== undefined && deCuenta !== c)) return
+    if (/^\/perfil(\/firma)?$/.test(ruta)) return enFila(() => respaldo.quitar(`${c}|${APARTE_FIRMA}`)) // NOVEDAD:sin-senal-pdf: cambió «Mi firma»; lo guardado se vuelve a traer
     // las fotos y la visita salen en el PDF del acta: su copia ya no sirve
     const visita = /^\/actas\/(\d+)\/visita$/.exec(ruta)
     const deActa = visita?.[1] ?? (ruta === '/evidencias' ? cuerpo?.actaId : null)
@@ -350,6 +353,13 @@ export function crearMotor({ respaldo, huella, ahora = () => Date.now(), esperas
   return {
     pedir,
     escrito,
+    /** NOVEDAD:sin-senal-pdf: algo que la app guarda a propósito para la cuenta (se borra junto con las copias). */
+    guardarAparte: (clave, datos, deCuenta, g = generacion) => (cuenta === null || cuenta !== deCuenta ? fila : guardar(cuenta, clave, datos, g)),
+    leerAparte: async (clave) => (cuenta === null ? null : ((await leer(`${cuenta}|${clave}`)) ?? null)),
+    quitarAparte: (clave) => {
+      const c = cuenta
+      return c === null ? fila : enFila(() => respaldo.quitar(`${c}|${clave}`))
+    },
     /** NOVEDAD:sin-senal-actas: de quién son las copias ahora (para anotar con qué cuenta salió una petición). */
     cuenta: () => cuenta,
     /** NOVEDAD:sin-senal-actas: la hora más alta que este teléfono ha marcado en la sesión (para notar si devolvieron el reloj). */

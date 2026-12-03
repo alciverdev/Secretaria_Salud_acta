@@ -95,7 +95,7 @@ test('la novedad está registrada: nueva, interna (sin pantalla ni guía), justo
   assert.ok(i > 0)
   assert.equal(NOVEDADES[i - 1].id, 'contratos-adiciones-fechas')
   assert.equal(NOVEDADES[i + 1].id, 'contratos-adiciones-pago-unico') // las dos novedades de adiciones posteriores van entre ella y «primera-apertura»
-  assert.equal(NOVEDADES[i + 26].id, 'primera-apertura')
+  assert.equal(NOVEDADES[i + 27].id, 'primera-apertura')
   assert.equal(NOVEDADES[i].interna, true)
   assert.equal(NOVEDADES[i].pasos, undefined)
   assert.equal(novedadAprobada({}, 'seguridad-ronda-1'), false)

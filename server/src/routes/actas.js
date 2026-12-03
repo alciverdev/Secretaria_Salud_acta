@@ -16,6 +16,7 @@ import { actaDeOrigen, aplicarSubida, borradoresRecienSubidos, crearActaDeOrigen
 import { FECHA_NO_CREIBLE, ID_ACTAS, ID_ENVIO, MAX_BASES, estable, huellaDatos, momentoCreible } from '../../../shared/sinSenalActas.js' // NOVEDAD:sin-senal-actas
 import { horaDelSello, sellar } from '../selloHora.js' // NOVEDAD:sin-senal-actas
 import { ID_FECHA, diaCO as diaDe, tieneFecha } from '../../../shared/fechaActa.js' // NOVEDAD:acta-fecha-del-dia
+import { comoPrimerFuncionario, completarConPersona } from '../../../shared/funcionarioActa.js'
 import { datosIniciales, ponerMunicipio } from '../../../shared/actaInicial.js'
 import { tokenBaja } from './legal.js'
 import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
@@ -532,9 +533,7 @@ async function yoComoFuncionario(req, datos) {
   const p = datosDe(req.user)
   const firma = (await firmaDe(req.user.id)) || yo.firma
   if (!firma) throw new HttpError(400, 'Falta tu firma. Agrégala en Ajustes → Mi firma (dibujada o cargada) o fírmala aquí.', { code: 'SIN_FIRMA' })
-  const real = { ...yo, nombre: req.user.nombre, documento: p.documento || yo.documento || '', cargo: p.cargo || yo.cargo || '', institucion: p.institucion || yo.institucion || '', firma }
-  if ('correo' in yo) real.correo = req.user.email || yo.correo || ''
-  return { ...datos, firmas: { ...datos.firmas, funcionarios: [real, ...(datos.firmas?.funcionarios ?? []).slice(1)] } }
+  return comoPrimerFuncionario(datos, { ...p, nombre: req.user.nombre, email: req.user.email, firma })
 }
 
 // finalizar: revisa lo obligatorio, pone la firma guardada del funcionario y asigna el número del consecutivo del componente
@@ -605,12 +604,8 @@ function hondo(valor, max = 40) {
  * esos datos mientras nadie los escriba: si faltan, se completan; si llegan vacíos es que la persona los vació, y así quedan.
  */
 function completarFuncionario(req, def, datos) {
-  const yo = Array.isArray(datos.firmas?.funcionarios) ? datos.firmas.funcionarios[0] : null
-  if (!yo || typeof yo !== 'object' || !V2.firmasDe(def).some((g) => g.grupo === 'funcionarios')) return datos
-  const p = datosDe(req.user)
-  const lleno = { ...yo }
-  for (const [k, valor] of [['nombre', req.user.nombre], ['documento', p.documento], ['cargo', p.cargo], ['institucion', p.institucion], ['calidad', p.cargo]]) if (lleno[k] === undefined && valor) lleno[k] = valor
-  return { ...datos, firmas: { ...datos.firmas, funcionarios: [lleno, ...datos.firmas.funcionarios.slice(1)] } }
+  if (!V2.firmasDe(def).some((g) => g.grupo === 'funcionarios')) return datos
+  return completarConPersona(datos, { ...datosDe(req.user), nombre: req.user.nombre })
 }
 const primerFuncionario = (d) => (Array.isArray(d?.firmas?.funcionarios) && d.firmas.funcionarios[0] && typeof d.firmas.funcionarios[0] === 'object' ? d.firmas.funcionarios[0] : null)
 /** Un borrador que ya subió y se sigue en el celular: lo que el servidor completó y el teléfono nunca tuvo (no lo manda) se conserva. */

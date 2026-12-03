@@ -72,7 +72,7 @@ test('registro: nueva, con guía de 1 paso, justo después de «filtro-por-conce
   assert.equal(ids.indexOf('guia-ordenada') + 1, ids.indexOf('sin-senal-lectura')) // «sin-senal-lectura» va entre ella y «primera-apertura»
   assert.equal(ids.indexOf('sin-senal-lectura') + 1, ids.indexOf('sin-senal-actas')) // y su parte 2, antes de «primera-apertura»
   assert.equal(ids.indexOf('sin-senal-actas') + 1, ids.indexOf('acta-fecha-del-dia'))
-  assert.equal(ids.indexOf('acta-fecha-del-dia') + 11, ids.indexOf('primera-apertura')) // entre ellas, seis correcciones
+  assert.equal(ids.indexOf('acta-fecha-del-dia') + 12, ids.indexOf('primera-apertura')) // entre ellas, seis correcciones y el PDF sin señal
   assert.ok(n.corto.split(/\s+/).length <= 8)
   assert.equal(n.pasos.length, 1)
   assert.ok(existentes.has(n.pasos[0].objetivo))

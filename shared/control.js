@@ -1349,6 +1349,17 @@ export const NOVEDADES = [
     requiere: ['actas-corrector-ortografico'],
     pasos: [{ ruta: '/actas', objetivo: 'actas-lista', llevaA: 'borrador', objetivoActa: 'acta-corrector', titulo: 'Panel de revisión', texto: 'Muestra los errores; toca una sugerencia o cambia a mano.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Revisión · Ortografía · 1 de 3', secundario: 'observasion · propuesta: observación', marca: 'Siguiente' }] } }],
   },
+  // NOVEDAD:sin-senal-pdf
+  {
+    id: 'sin-senal-pdf',
+    modulo: 'App móvil',
+    titulo: 'En el celular Android se puede ver sin señal el PDF de un acta',
+    corto: 'Ver el PDF del acta sin señal',
+    desc: 'Solo para la app instalada en Android. Sin señal se puede abrir el PDF de un borrador, y el de un acta finalizada sin señal que quedó «Pendiente de número». El PDF se arma en el mismo celular con el mismo diseño del que entrega el servidor, y donde va el número dice «Pendiente de número» (en los formatos que no tienen sitio para el número, sale arriba de cada hoja). No se envía ni se guarda en el servidor; se abre con el lector de PDF del celular, y la visita no necesita número definitivo. Para que un acta finalizada lleve la firma de quien la hace, la app guarda en el teléfono, mientras hay señal, su firma guardada y sus datos de firma; se borran al cerrar la sesión. Si falta algo, no se hace un PDF incompleto: se dice qué falta. El PDF puede cambiar si después, antes de subir, se cambia «Mi firma» en otro equipo. Cuando hay señal y el acta ya tiene número, todo sigue como hoy. Sin esta novedad todo sigue como hoy.',
+    requiere: ['sin-senal-actas'],
+    soloAndroid: true,
+    pasos: [{ ruta: '/actas', objetivo: 'actas-pendientes', titulo: 'PDF sin señal', texto: 'Abre un acta pendiente y toca «Ver PDF»: sale sin número.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Pendiente de número · Establecimiento de Ejemplo', secundario: 'Al abrirla: «Ver PDF»', marca: 'Ejemplo' }] } }],
+  },
   {
     id: 'primera-apertura',
     modulo: 'App móvil',

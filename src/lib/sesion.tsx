@@ -6,6 +6,7 @@ import { precargar } from './precarga.ts' // NOVEDAD:sin-senal-lectura
 import { borrarCopias, esCopia, motor, sinSenalActivo } from './sinSenal.ts' // NOVEDAD:sin-senal-lectura
 import { useSinSenalActivo } from './sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
 import { useSubidaDePendientes } from './colaActas.ts' // NOVEDAD:sin-senal-actas
+import { useGuardarMiFirma } from './pdfTelefono.ts' // NOVEDAD:sin-senal-pdf
 
 export interface Usuario {
   id: number
@@ -148,6 +149,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   }, [sinSenal, usuario, content, refrescar, salir])
 
   useSubidaDePendientes(usuario, content) // NOVEDAD:sin-senal-actas: lo pendiente de ESTA cuenta sube solo (cerrar sesión no lo borra)
+  useGuardarMiFirma(usuario, content) // NOVEDAD:sin-senal-pdf: se guarda mientras hay señal, para el PDF sin ella
 
   return <Ctx.Provider value={{ conAcceso, usuario, cargando, pideConexion, entrar, salir: cerrarSesion, renovar, refrescar }}>{children}</Ctx.Provider>
 }
