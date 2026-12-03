@@ -29,7 +29,7 @@ const GLOBAL = src('components/LayoutEscudo.tsx', 'components/AvisoSinSenal.tsx'
 const ARCHIVOS = {
   '/inicio': [...src('pages/InicioEscudo.tsx', 'pages/InicioResumen.tsx'), ...GLOBAL],
   '/nueva': src('pages/ActasDigitales.tsx', 'components/MarcarVisita.tsx'),
-  '/actas': src('pages/ActasDigitales.tsx', 'components/FiltroConcepto.tsx', 'components/PendientesActas.tsx'),
+  '/actas': src('pages/ActasDigitales.tsx', 'components/FiltroConcepto.tsx', 'components/PendientesActas.tsx', 'components/CorreoEnCola.tsx'),
   '/mi-contrato': src('pages/MiContrato.tsx', 'pages/contratos/Ficha.tsx'),
   '/actas/practica': src('pages/EditorActa.tsx', 'components/CorrectorOrtografico.tsx'),
   '/actas/practica/final': src('pages/EditorActa.tsx'),
@@ -72,7 +72,7 @@ test('registro: nueva, con guía de 1 paso, justo después de «filtro-por-conce
   assert.equal(ids.indexOf('guia-ordenada') + 1, ids.indexOf('sin-senal-lectura')) // «sin-senal-lectura» va entre ella y «primera-apertura»
   assert.equal(ids.indexOf('sin-senal-lectura') + 1, ids.indexOf('sin-senal-actas')) // y su parte 2, antes de «primera-apertura»
   assert.equal(ids.indexOf('sin-senal-actas') + 1, ids.indexOf('acta-fecha-del-dia'))
-  assert.equal(ids.indexOf('acta-fecha-del-dia') + 12, ids.indexOf('primera-apertura')) // entre ellas, seis correcciones y el PDF sin señal
+  assert.equal(ids.indexOf('acta-fecha-del-dia') + 13, ids.indexOf('primera-apertura')) // entre ellas, seis correcciones y el PDF sin señal
   assert.ok(n.corto.split(/\s+/).length <= 8)
   assert.equal(n.pasos.length, 1)
   assert.ok(existentes.has(n.pasos[0].objetivo))
@@ -95,7 +95,7 @@ test('guía nueva: módulos en orden, topes de pasos y límites de título y tex
   assert.deepEqual(GUIA_ORDENADA.map((m) => m.modulo), ORDEN)
   for (const m of [...GUIA_ORDENADA.filter((x) => x.modulo !== 'llenar'), sinPractica(GUIA_ORDENADA)]) {
     const tope = (({ contratos: 17, llenar: 10, ajustes: 7 })[m.modulo] ?? 6)
-    const cuantos = m.pasos.filter((p) => !['sin-senal-lectura', 'sin-senal-actas', 'sin-senal-formatos'].includes(p.novedad) && !(m.modulo === 'llenar' && p.novedad === 'acta-fecha-del-dia')).length // sin señal: solo Android; el de la fecha SUSTITUYE a otro (abajo se mide lo que de verdad se ve)
+    const cuantos = m.pasos.filter((p) => !['sin-senal-lectura', 'sin-senal-actas', 'sin-senal-formatos', 'sin-senal-correo'].includes(p.novedad) && !(m.modulo === 'llenar' && p.novedad === 'acta-fecha-del-dia')).length // sin señal: solo Android; el de la fecha SUSTITUYE a otro (abajo se mide lo que de verdad se ve)
     assert.ok(cuantos >= 3 && cuantos <= tope, `${m.modulo}: ${cuantos} pasos`)
     for (const p of m.pasos) {
       assert.ok(p.titulo.split(/\s+/).length <= 4, `${m.modulo}/${p.titulo}: título largo`)

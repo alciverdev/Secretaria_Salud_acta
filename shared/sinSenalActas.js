@@ -142,7 +142,15 @@ export function crearSerie(max = MAX_BASES) {
  * La cola de pendientes. almacen = { listar() → [pendiente], leer(id), poner(pendiente), quitar(id) }.
  * enviar(cuerpo, token) → { acta } (lanza { status, code, message }). alSubir(pendiente, acta) para poner al día las copias de lectura.
  */
-export function crearCola({ almacen, enviar, nuevoId = () => globalThis.crypto.randomUUID(), ahora = () => new Date().toISOString(), alSubir = async () => {}, enCamino = () => false }) {
+export function crearCola({ almacen, enviar, nuevoId = () => globalThis.crypto.randomUUID(), ahora = () => new Date().toISOString(), alSubir = async () => {}, enCamino = () => false, ganchos = {} }) {
+  // NOVEDAD:sin-senal-correo — quien tenga algo esperando a un acta se entera de lo que le pasa; un fallo suyo nunca frena la cola de actas
+  const contar = async (que, ...datos) => {
+    try {
+      await ganchos[que]?.(...datos)
+    } catch {
+      /* sin efecto en las actas */
+    }
+  }
   const ocupados = new Map() // pendientes abiertos para escribir: no se suben solos hasta salir (o finalizar)
   const subiendo = new Set()
   const oyentes = new Set()
@@ -217,7 +225,9 @@ export function crearCola({ almacen, enviar, nuevoId = () => globalThis.crypto.r
   const descartar = (cuenta, id) =>
     enFila(async () => {
       if (subiendo.has(id) || !(await mio(cuenta, id))) return false
+      const p = await mio(cuenta, id)
       await almacen.quitar(id)
+      await contar('alDescartar', p) // NOVEDAD:sin-senal-correo
       avisar()
       return true
     })
@@ -231,6 +241,7 @@ export function crearCola({ almacen, enviar, nuevoId = () => globalThis.crypto.r
       const otro = { ...p, id: nuevoId(), bases: [], ...(p.actaId ? { copiaDe: p.actaId } : {}), estado: 'pendiente', motivo: '', code: '', version: p.version + 1 }
       delete otro.actaId
       await almacen.poner(otro)
+      await contar('alPasarAparte', p, otro) // NOVEDAD:sin-senal-correo
       await almacen.quitar(id)
       avisar()
       return otro
@@ -261,6 +272,7 @@ export function crearCola({ almacen, enviar, nuevoId = () => globalThis.crypto.r
         if (!ya) return
         // si se escribió algo mientras subía, no se quita: queda pendiente sobre el acta que ya existe
         if (ya.version === p.version) {
+          await contar('antesDeQuitar', p, r.acta) // NOVEDAD:sin-senal-correo: se anota el número ANTES de quitar el pendiente
           await almacen.quitar(id)
           quitado = true
         } else await almacen.poner({ ...ya, actaId: r.acta.id, bases: [huella], estado: 'pendiente', motivo: '', code: '' })
@@ -273,7 +285,10 @@ export function crearCola({ almacen, enviar, nuevoId = () => globalThis.crypto.r
       if (clase !== 'rechazo') return clase
       await enFila(async () => {
         const ya = await mio(cuenta, id)
-        if (ya) await almacen.poner({ ...ya, estado: 'rechazada', motivo: String(e.message || 'El servidor no aceptó el acta.').slice(0, 400), code: String(e.code ?? '').slice(0, 40) })
+        if (!ya) return
+        const motivo = String(e.message || 'El servidor no aceptó el acta.').slice(0, 400)
+        await contar('alRechazar', ya, motivo) // NOVEDAD:sin-senal-correo
+        await almacen.poner({ ...ya, estado: 'rechazada', motivo, code: String(e.code ?? '').slice(0, 40) })
       })
       return 'sigue'
     } finally {

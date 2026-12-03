@@ -105,4 +105,11 @@ export function crearCola(opciones: {
   ahora?: () => string
   alSubir?: (p: Pendiente, acta: { id: number; datos: unknown; estado: string }, token: string) => Promise<unknown>
   enCamino?: (actaId: number) => boolean
+  ganchos?: Ganchos
 }): Cola
+export interface Ganchos {
+  antesDeQuitar?: (p: Pendiente, acta: { id: number; numero?: string | null }) => Promise<unknown>
+  alRechazar?: (p: Pendiente, motivo: string) => Promise<unknown>
+  alDescartar?: (p: Pendiente | null) => Promise<unknown>
+  alPasarAparte?: (p: Pendiente, otro: Pendiente) => Promise<unknown>
+}

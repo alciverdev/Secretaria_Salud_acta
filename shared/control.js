@@ -1360,6 +1360,21 @@ export const NOVEDADES = [
     soloAndroid: true,
     pasos: [{ ruta: '/actas', objetivo: 'actas-pendientes', titulo: 'PDF sin señal', texto: 'Abre un acta pendiente y toca «Ver PDF»: sale sin número.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Pendiente de número · Establecimiento de Ejemplo', secundario: 'Al abrirla: «Ver PDF»', marca: 'Ejemplo' }] } }],
   },
+  // NOVEDAD:sin-senal-correo
+  {
+    id: 'sin-senal-correo',
+    modulo: 'App móvil',
+    titulo: 'En el celular Android el correo del acta queda en cola si no hay señal',
+    corto: 'Correo del acta en cola',
+    desc: 'Solo para la app instalada en Android. Sin señal, o si el envío se corta por falta de red, «Enviar con el PDF» deja el correo en cola en el celular y sale solo cuando vuelve la señal con la app abierta (también al volver a abrirla). Mientras no haya salido se puede cancelar. Se puede dejar en cola también en un acta finalizada sin señal que aún no ha subido: primero sube y recibe su número, después sale el correo; si la subida falla o queda en conflicto el correo no sale, y al descartar el acta se quita. Antes de ponerlo en cola se revisan los correos y la aceptación igual que hoy, y el servidor vuelve a revisar todo al enviar. El mismo correo nunca sale dos veces: cada envío lleva un identificador que el servidor recuerda. Si no se puede saber si salió, no se reenvía solo: se muestra y la persona decide. Si el servidor no está disponible o se llegó a un tope, se reintenta con espera; si lo rechaza, dice «No salió» con el motivo y los botones «Reintentar» y «Quitar». La cola es de cada cuenta: solo sale con la sesión de quien la creó, y cerrar la sesión no la borra. En el celular se guarda solo lo necesario (acta, destinatarios, aceptación, fecha y cuenta); el PDF lo arma el servidor como siempre. Sin esta novedad todo queda como antes.',
+    requiere: ['sin-senal-actas'],
+    soloAndroid: true,
+    // NOVEDAD:sin-senal-correo: la lista suele estar vacía, por eso lleva ejemplo
+    pasos: [
+      { ruta: '/actas', objetivo: 'correos-cola', titulo: 'Correos en cola', texto: 'Sin señal, el correo del acta espera aquí y sale solo.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un correo real', filas: [{ principal: 'Correo para persona@ejemplo.com', secundario: 'En cola: saldrá cuando vuelva la señal', marca: 'Ejemplo' }] } },
+      { ruta: '/actas', objetivo: 'actas-lista', llevaA: 'finalizada', objetivoActa: 'acta-enviar-cola', titulo: 'Envía sin señal', texto: 'En el acta finalizada, «Enviar con el PDF» sirve aun sin señal.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Enviar con el PDF', secundario: 'Sin señal queda en cola', marca: 'Ejemplo' }] } },
+    ],
+  },
   {
     id: 'primera-apertura',
     modulo: 'App móvil',

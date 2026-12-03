@@ -131,7 +131,7 @@ test('la novedad está registrada: nueva, con su guía de 3 pasos solo para el a
   assert.equal(nov.pasos.length, 3)
   // va después de primer-ingreso-cedula y justo antes de primera-apertura
   const ids = NOVEDADES.map((x) => x.id)
-  assert.equal(ids.indexOf('eliminar-logico') + 32, ids.indexOf('primera-apertura')) // «contratos-ficha-unica», «contratos-elegir-dato», «contratos-adiciones», «contratos-adiciones-fechas», «seguridad-ronda-1», «contratos-adiciones-pago-unico» y «contratos-adiciones-rp2-valor» van entre las dos
+  assert.equal(ids.indexOf('eliminar-logico') + 33, ids.indexOf('primera-apertura')) // «contratos-ficha-unica», «contratos-elegir-dato», «contratos-adiciones», «contratos-adiciones-fechas», «seguridad-ronda-1», «contratos-adiciones-pago-unico» y «contratos-adiciones-rp2-valor» van entre las dos
   assert.equal(ids[ids.indexOf('eliminar-logico') + 1], 'contratos-ficha-unica')
   assert.ok(ids.indexOf('primer-ingreso-cedula') < ids.indexOf('eliminar-logico'))
   // los pasos de la GUIA: 3, todos con su novedad y solo para el administrador general

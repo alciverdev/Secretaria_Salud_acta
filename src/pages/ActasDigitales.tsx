@@ -13,6 +13,8 @@ import { navegar } from '../lib/ruta.ts'
 import { puede, useSesion } from '../lib/sesion.tsx'
 // NOVEDAD:sin-senal-actas
 import PendientesActas from '../components/PendientesActas.tsx'
+import { CorreosEnCola } from '../components/CorreoEnCola.tsx' // NOVEDAD:sin-senal-correo
+import { useCorreoEnCola } from '../lib/colaCorreo.ts' // NOVEDAD:sin-senal-correo
 import { cola, momentoParaCrear, useSinSenalActas } from '../lib/colaActas.ts'
 import { motor } from '../lib/sinSenal.ts'
 import { datosIniciales, ponerMunicipio } from '../../shared/actaInicial.js'
@@ -267,6 +269,7 @@ export default function ActasDigitales() {
 
   const vuelta = useVueltaDeSenal() // NOVEDAD:sin-senal-lectura
   const sinSenalActas = useSinSenalActas() // NOVEDAD:sin-senal-actas
+  const conCorreo = useCorreoEnCola() // NOVEDAD:sin-senal-correo
   // NOVEDAD:sin-senal-lectura: mientras llega la lista no se marca vacía (la guía mostraría el ejemplo aunque haya actas)
   const [cargada, setCargada] = useState(false)
   const sinSenal = useSinSenalActivo()
@@ -312,6 +315,7 @@ export default function ActasDigitales() {
         </div>
       )}
       {sinSenalActas && usuario && <PendientesActas cuenta={usuario.id} />}
+      {conCorreo && usuario && <CorreosEnCola cuenta={usuario.id} />}{/* NOVEDAD:sin-senal-correo */}
       {conBuscador && (
         <label className="relative block">
           <span className="sr-only">Buscar acta</span>

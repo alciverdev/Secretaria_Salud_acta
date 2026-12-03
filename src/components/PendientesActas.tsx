@@ -3,6 +3,7 @@ import { formulario, nombreDe } from '../../shared/formularios/index.js'
 import { PENDIENTE_NUMERO, SOLO_APARTE, SOLO_EN_ESTE_CELULAR, SOLO_EN_ESTE_CELULAR_VARIAS, type Pendiente } from '../../shared/sinSenalActas.js'
 import { fechaCO } from '../../shared/visitas.js'
 import { cola, subirAhora, usePendientes } from '../lib/colaActas.ts'
+import { useCorreoEnCola, useCorreos } from '../lib/colaCorreo.ts' // NOVEDAD:sin-senal-correo
 import { puede, useSesion } from '../lib/sesion.tsx'
 import ConfirmarBorrar from './ConfirmarBorrar.tsx'
 
@@ -12,6 +13,8 @@ const boton = 'min-h-[44px] min-w-[44px] rounded-lg border px-3 text-sm font-sem
 
 export default function PendientesActas({ cuenta }: { cuenta: number }) {
   const items = usePendientes(cuenta)
+  const conCorreo = useCorreoEnCola() // NOVEDAD:sin-senal-correo
+  const enCola = useCorreos(conCorreo ? cuenta : null)
   // permiso individual (sin señal vale el que quedó guardado con la cuenta)
   const puedeDescartar = puede(useSesion().usuario, 'actas.descartar')
   const [borrar, setBorrar] = useState<{ p: Pendiente; paso: 1 | 2 } | null>(null)
@@ -76,7 +79,7 @@ export default function PendientesActas({ cuenta }: { cuenta: number }) {
           nombre={borrar.p.formulario}
           textos={{
             titulo: ['¿Quitar lo escrito en este celular?', 'Última confirmación'],
-            texto: [`${borrar.p.formulario}: lo que no se ha subido solo está en este celular. Lo que ya esté en el servidor no se toca.`, 'Se pierde lo escrito y las firmas que no se hayan subido. No se puede deshacer.'],
+            texto: [`${borrar.p.formulario}: lo que no se ha subido solo está en este celular. Lo que ya esté en el servidor no se toca.${enCola?.some((x) => x.local === borrar.p.id) ? ' Su correo en cola también se quita y no sale.' /* NOVEDAD:sin-senal-correo */ : ''}`, 'Se pierde lo escrito y las firmas que no se hayan subido. No se puede deshacer.'],
             boton: ['Sí, quitar', 'Quitar para siempre'],
           }}
           alSeguir={() => (borrar.paso === 1 ? setBorrar({ ...borrar, paso: 2 }) : void descartar(borrar.p))}

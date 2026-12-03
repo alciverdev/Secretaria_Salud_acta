@@ -29,6 +29,10 @@ import { useActaEnTelefono } from '../lib/actaEnTelefono.ts' // NOVEDAD:sin-sena
 import { NECESITA_INTERNET, PENDIENTE_NUMERO, SOLO_APARTE, SOLO_EN_ESTE_CELULAR, claseDeFallo } from '../../shared/sinSenalActas.js' // NOVEDAD:sin-senal-actas
 import { BOTON_PDF, NECESITA_INTERNET_CON_PDF } from '../../shared/sinSenalPdf.js' // NOVEDAD:sin-senal-pdf
 import { usePdfSinSenal, verPdfEnTelefono } from '../lib/pdfTelefono.ts' // NOVEDAD:sin-senal-pdf
+import { revisarEnvio, textoNecesitaInternet } from '../../shared/sinSenalCorreo.js' // NOVEDAD:sin-senal-correo
+import { correos, enviarCola, useCorreoEnCola, useCorreos } from '../lib/colaCorreo.ts' // NOVEDAD:sin-senal-correo
+import { cola as colaDeActas } from '../lib/colaActas.ts' // NOVEDAD:sin-senal-correo
+import { TarjetaCorreo } from '../components/CorreoEnCola.tsx' // NOVEDAD:sin-senal-correo
 import CampoFechaFija from '../components/CampoFechaFija.tsx' // NOVEDAD:acta-fecha-del-dia
 import ConflictoActa from '../components/ConflictoActa.tsx' // NOVEDAD:guardado-sin-pisar
 import { guardadoActa } from '../lib/guardadoActa.ts' // NOVEDAD:guardado-sin-pisar
@@ -436,6 +440,27 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
     },
   })
   const vuelta = useVueltaDeSenal((copia && !tel.pendiente) || Boolean(error && !acta))
+  // NOVEDAD:sin-senal-correo — el correo en cola de esta acta (sin la novedad, en la web y en la práctica, `conCola` es falso y nada cambia)
+  const enColaAprobada = useCorreoEnCola()
+  const conCola = enColaAprobada && !practica && Boolean(usuario)
+  const misCorreos = useCorreos(conCola ? usuario!.id : null)
+  const porSubir = conCola && tel.pendiente?.finalizar && tel.cerrada ? tel.pendiente : null
+  const correoDelActa = misCorreos?.find((x) => Boolean((id && x.actaId === id) || (tel.pendiente && x.local === tel.pendiente.id) || (local && x.local === local))) ?? null
+  const idPorSubir = porSubir?.id
+  const correoEscrito = String(porSubir?.datos.correo ?? '')
+  useEffect(() => {
+    if (idPorSubir) setPara(correoEscrito)
+  }, [idPorSubir, correoEscrito])
+  // si sale con el acta abierta, se ve su «Enviado a»
+  useEffect(() => {
+    if (!conCola || !id) return
+    return correos.alSalir((s) => {
+      if (s.actaId !== id) return
+      void api<{ acta: Acta }>(`/actas/${id}`)
+        .then((d) => !esCopia(d) && setActa(d.acta))
+        .catch(() => {})
+    })
+  }, [conCola, id])
   // NOVEDAD:guardado-sin-pisar — sin ella (y en la práctica) se guarda como siempre
   const SEGURO = useNovedad(ID_GUARDADO) && !practica
   const leerActa = () => api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[]; fechaFija?: string }>(`/actas/${id}`)
@@ -727,6 +752,48 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
       setOcupado('')
     }
   }
+  // NOVEDAD:sin-senal-correo — el correo se anota en el celular ANTES de pedirlo: sin señal (o si se corta) queda en cola con el mismo
+  // identificador, así el servidor nunca lo manda dos veces
+  const enviarPorCola = async (escrito: string) => {
+    const r = revisarEnvio({ para: escrito, varios: variosCorreos, conAceptacion, acepta, respaldo: String(datos.correo ?? '') })
+    if (!r.lista) {
+      if (r.falta) casillaAcepta.current?.focus()
+      return setAviso({ ok: false, t: r.error! })
+    }
+    const cuenta = usuario!.id
+    setAviso(null)
+    try {
+      if (porSubir && !(await colaDeActas.leer(cuenta, porSubir.id))) return setAviso({ ok: false, t: 'El acta acaba de subir. Revisa y vuelve a tocar «Enviar con el PDF».' })
+      const { item, nuevo } = await correos.encolar(cuenta, porSubir ? { local: porSubir.id, actaId: porSubir.actaId ?? null, tipo: acta!.tipo, para: r.lista, acepta } : { actaId: id, numero: acta!.numero, tipo: acta!.tipo, para: r.lista, acepta })
+      if (!nuevo) return setAviso({ ok: false, t: 'Esta acta ya tiene un correo en cola: cancélalo antes de dejar otro.' })
+      setAcepta(false)
+      const conSenal = !porSubir && !copia && !tel.sinSenal() && !motor.estado().sin
+      if (porSubir) void tel.subir()
+      if (!conSenal) return // el estado lo dice la tarjeta del correo, que cambia sola: un mensaje fijo quedaría viejo
+      setOcupado('Enviando…')
+      await enviarCola(item.clave)
+      const queda = await correos.leer(cuenta, item.clave)
+      const salio = correos.salido(item.clave)?.para ?? []
+      correos.entendido(item.clave) // aquí mismo se dice: no hace falta además el aviso flotante
+      if (salio.length) {
+        const d = await api<{ acta: Acta }>(`/actas/${id}`).catch(() => null)
+        if (d && !esCopia(d)) setActa(d.acta)
+      }
+      const enviado = salio.length ? `Enviado a ${salio.join(', ')}.` : ''
+      if (!queda) return setAviso({ ok: true, t: enviado || 'Enviado.' })
+      if (queda.estado === 'fallido') {
+        // el servidor dijo que no: como siempre, se muestra y no queda nada en cola
+        await correos.cancelar(cuenta, item.clave)
+        setPara(queda.destinos.filter((x) => x.estado !== 'enviado').map((x) => x.para).join(', '))
+        return setAviso({ ok: false, t: salio.length ? `${enviado} No se envió a: ${queda.motivo}.` : queda.destinos.length === 1 ? queda.destinos[0].motivo || queda.motivo : queda.motivo })
+      }
+      // lo que sigue en cola o en duda (y a quién ya salió) lo dice la tarjeta
+    } catch {
+      setAviso({ ok: false, t: 'El celular no pudo dejar el correo en cola. Inténtalo de nuevo.' })
+    } finally {
+      setOcupado('')
+    }
+  }
   const enviarCorreo = async () => {
     if (practica) return setAviso({ ok: true, t: 'Es una práctica: no se envió ningún correo.' })
     if (variosCorreos && conAceptacion && !acepta) {
@@ -745,6 +812,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
         setPara(c.valor)
       }
     }
+    if (conCola) return enviarPorCola(para) // NOVEDAD:sin-senal-correo
     setOcupado('Enviando…')
     setAviso(null)
     try {
@@ -811,7 +879,42 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
   }
 
   // NOVEDAD:sin-senal-lectura: en un acta abierta desde la copia, el envío por correo queda apagado (un fieldset apaga todo lo de dentro)
-  const Envio = copia ? 'fieldset' : 'div'
+  const apagado = copia && !conCola // NOVEDAD:sin-senal-correo: desde la copia el correo se puede dejar en cola
+  const Envio = apagado ? 'fieldset' : 'div'
+
+  const formularioEnvio = (
+    <Envio className={apagado ? 'min-w-0 space-y-2' : 'space-y-2'} data-guia={variosCorreos ? 'acta-enviar' : undefined} {...(apagado ? { disabled: true } : {})}>
+      {correoDelActa ? <TarjetaCorreo item={correoDelActa} enActa /> : (<>{/* NOVEDAD:sin-senal-correo */}
+      {variosCorreos ? (
+        <CampoDestinatarios valor={para} cambiar={setPara} confirmarRef={confirmarRef} />
+      ) : (
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">Enviar al correo</span>
+          <input type="email" value={para} onChange={(e) => setPara(e.target.value)} className={inp} />
+        </label>
+      )}
+      {variosCorreos && yaEnviado && <p className="text-sm text-green-900">Ya enviado a {yaEnviado}.</p>}
+      {conAceptacion && (
+        <label className="flex items-start gap-3 rounded-xl bg-white p-3 text-sm">
+          <input ref={casillaAcepta} type="checkbox" className="mt-0.5 size-5 shrink-0" checked={acepta} onChange={(e) => { setAcepta(e.target.checked); if (e.target.checked) setFaltaAcepta(false) }} />
+          <span>Quien atiende la visita aceptó recibir el acta en {variosCorreos && separarDirecciones(para).length > 1 ? 'estos correos' : 'este correo'}.</span>
+        </label>
+      )}
+      <button type="button" data-guia={conCola || (practica && enColaAprobada) ? 'acta-enviar-cola' : undefined} disabled={Boolean(ocupado) || (!variosCorreos && conAceptacion && !acepta)} aria-describedby={variosCorreos && faltaAcepta && !acepta ? 'acepta-falta' : undefined} onPointerDown={variosCorreos ? (e) => e.preventDefault() : undefined} onMouseDown={variosCorreos ? (e) => e.preventDefault() : undefined} onClick={enviarCorreo} className="min-h-11 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">Enviar con el PDF</button>
+      {variosCorreos && conAceptacion && faltaAcepta && !acepta && <p id="acepta-falta" role="alert" className="text-sm font-medium text-red-800">Marca que quien atiende la visita aceptó recibir el acta.</p>}
+      </>)}
+      {acta.envios.length > 0 && (
+        <ul className="text-sm text-slate-700">
+          {acta.envios.map((e, i) => (
+            <li key={i}>
+              Enviado a {e.para} · {fechaCO(e.en)}
+              {e.sinEnviar?.length ? <span className="block text-red-800">No se envió a: {e.sinEnviar.map((x) => `${x.para} (${x.estado === 'omitido' ? 'pidió la baja' : x.motivo ?? 'falló'})`).join('; ')}</span> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Envio>
+  )
 
   return (
     <div ref={conf.raiz} data-acta-id={id} className="space-y-4 pb-24">
@@ -837,7 +940,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
             <p><strong>{tel.subiendo ? 'Subiendo…' : tel.pendiente?.finalizar ? `${PENDIENTE_NUMERO}.` : 'Guardada en este celular.'}</strong> {tel.pendiente?.finalizar ? `El número lo pone el servidor al subir; se conserva la fecha en que la finalizaste (${fechaCO(tel.pendiente.finalizadoEn ?? tel.pendiente.creado)}).` : 'Se sube al salir del acta, o con «Subir ahora», cuando haya señal.'}</p>
           )}
           {tel.pendiente && <p className="rounded-lg border border-amber-500 bg-amber-100 p-2 font-semibold">{SOLO_EN_ESTE_CELULAR}</p>}
-          <p>{pdfAqui ? NECESITA_INTERNET_CON_PDF : NECESITA_INTERNET}</p>{/* NOVEDAD:sin-senal-pdf */}
+          {conCola ? <p>{textoNecesitaInternet(pdfAqui)}</p> /* NOVEDAD:sin-senal-correo */ : <p>{pdfAqui ? NECESITA_INTERNET_CON_PDF : NECESITA_INTERNET}</p>}{/* NOVEDAD:sin-senal-pdf */}
           {tel.aviso && <p role="status">{tel.aviso}</p>}
           <div className="flex flex-wrap gap-2">
             {/* NOVEDAD:sin-senal-pdf: finalizada y esperando número ya no tiene la barra de abajo */}
@@ -850,9 +953,17 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
         </div>
       )}
 
+      {/* NOVEDAD:sin-senal-correo: finalizada sin señal y todavía sin subir: el correo se deja en cola desde aquí */}
+      {conCola && acta.estado !== 'finalizada' && (porSubir || correoDelActa) && (
+        <section data-guia="acta-correo-cola" aria-label="Correo del acta" className="space-y-3 rounded-2xl border border-sky-200 bg-sky-50 p-4">
+          <p className="font-semibold">Correo del acta</p>
+          {formularioEnvio}
+        </section>
+      )}
+
       {copia && !tel.pendiente && (
         <div role="note" className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-          <p className="mr-auto min-w-0 basis-full sm:basis-0 sm:grow"><strong>Copia guardada en este teléfono.</strong> {editable ? 'Puedes llenarla, firmar y finalizar: queda aquí hasta que suba. Para enviar, subir fotos o eliminar necesita conexión.' : 'Solo para ver: para escribir, finalizar, enviar, subir fotos o eliminar necesita conexión.'}</p>
+          <p className="mr-auto min-w-0 basis-full sm:basis-0 sm:grow"><strong>Copia guardada en este teléfono.</strong> {conCola && acta.estado === 'finalizada' ? 'Puedes dejar su correo en cola. Para escribir, subir fotos o eliminar necesita conexión.' /* NOVEDAD:sin-senal-correo */ : editable ? 'Puedes llenarla, firmar y finalizar: queda aquí hasta que suba. Para enviar, subir fotos o eliminar necesita conexión.' : 'Solo para ver: para escribir, finalizar, enviar, subir fotos o eliminar necesita conexión.'}</p>
           <button type="button" onClick={() => setOtraVez((n) => n + 1)} className="min-h-[44px] min-w-[44px] rounded-lg border border-amber-700 bg-white px-3 font-semibold">Actualizar</button>
         </div>
       )}
@@ -871,35 +982,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={verPdf} className="min-h-11 rounded-xl bg-sky-700 px-4 font-semibold text-white">Descargar PDF</button>
           </div>
-          <Envio className={copia ? 'min-w-0 space-y-2' : 'space-y-2'} data-guia={variosCorreos ? 'acta-enviar' : undefined} {...(copia ? { disabled: true } : {})}>
-            {variosCorreos ? (
-              <CampoDestinatarios valor={para} cambiar={setPara} confirmarRef={confirmarRef} />
-            ) : (
-              <label className="block space-y-1">
-                <span className="text-sm font-medium">Enviar al correo</span>
-                <input type="email" value={para} onChange={(e) => setPara(e.target.value)} className={inp} />
-              </label>
-            )}
-            {variosCorreos && yaEnviado && <p className="text-sm text-green-900">Ya enviado a {yaEnviado}.</p>}
-            {conAceptacion && (
-              <label className="flex items-start gap-3 rounded-xl bg-white p-3 text-sm">
-                <input ref={casillaAcepta} type="checkbox" className="mt-0.5 size-5 shrink-0" checked={acepta} onChange={(e) => { setAcepta(e.target.checked); if (e.target.checked) setFaltaAcepta(false) }} />
-                <span>Quien atiende la visita aceptó recibir el acta en {variosCorreos && separarDirecciones(para).length > 1 ? 'estos correos' : 'este correo'}.</span>
-              </label>
-            )}
-            <button type="button" disabled={Boolean(ocupado) || (!variosCorreos && conAceptacion && !acepta)} aria-describedby={variosCorreos && faltaAcepta && !acepta ? 'acepta-falta' : undefined} onPointerDown={variosCorreos ? (e) => e.preventDefault() : undefined} onMouseDown={variosCorreos ? (e) => e.preventDefault() : undefined} onClick={enviarCorreo} className="min-h-11 rounded-xl border border-sky-700 bg-white px-4 font-semibold text-sky-800 disabled:opacity-60">Enviar con el PDF</button>
-            {variosCorreos && conAceptacion && faltaAcepta && !acepta && <p id="acepta-falta" role="alert" className="text-sm font-medium text-red-800">Marca que quien atiende la visita aceptó recibir el acta.</p>}
-            {acta.envios.length > 0 && (
-              <ul className="text-sm text-slate-700">
-                {acta.envios.map((e, i) => (
-                  <li key={i}>
-                    Enviado a {e.para} · {fechaCO(e.en)}
-                    {e.sinEnviar?.length ? <span className="block text-red-800">No se envió a: {e.sinEnviar.map((x) => `${x.para} (${x.estado === 'omitido' ? 'pidió la baja' : x.motivo ?? 'falló'})`).join('; ')}</span> : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Envio>
+          {formularioEnvio}
         </section>
       )}
 

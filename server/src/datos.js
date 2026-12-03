@@ -79,6 +79,11 @@ export function ensureDatosReady() {
     await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS nacida_telefono boolean')
     await db.query('ALTER TABLE app_actas ADD COLUMN IF NOT EXISTS dia_visita boolean')
     await db.query('CREATE UNIQUE INDEX IF NOT EXISTS app_actas_origen ON app_actas (user_id, origen_id) WHERE origen_id IS NOT NULL')
+    // NOVEDAD:sin-senal-correo — qué pasó con cada envío que trae identificador del celular, para no repetirlo nunca. `destino` es una huella
+    // (no se guarda la dirección). Solo se agrega.
+    await db.query(`CREATE TABLE IF NOT EXISTS app_correos_unicos (
+      user_id int NOT NULL, id text NOT NULL, destino text NOT NULL, acta_id int NOT NULL, estado text NOT NULL, en timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, id, destino))`)
     // cumplimiento: correos dados de baja y pedidos de borrar los datos personales (solo se agrega)
     await db.query('CREATE TABLE IF NOT EXISTS app_bajas (correo text PRIMARY KEY, creado timestamptz NOT NULL DEFAULT now())')
     await db.query("ALTER TABLE app_users ADD COLUMN IF NOT EXISTS borrado jsonb NOT NULL DEFAULT '{}'")
@@ -1102,6 +1107,78 @@ export async function registrarEnvio(id, envio) {
     a.envios = [...(a.envios ?? []), envio]
     escribir(d)
   }
+}
+
+// ---------- NOVEDAD:sin-senal-correo: envíos con identificador del celular ----------
+/** Lo que se sabe de ese envío. → [{ destino, actaId, estado, en }] */
+export async function correosUnicos(userId, id) {
+  const db = await pg()
+  const filas = db
+    ? (await db.query('SELECT destino, acta_id, estado, en FROM app_correos_unicos WHERE user_id = $1 AND id = $2', [userId, id])).rows
+    : (leer().correos_unicos ?? []).filter((x) => x.user_id === userId && x.id === id)
+  return filas.map((x) => ({ destino: x.destino, actaId: x.acta_id, estado: x.estado, en: new Date(x.en).toISOString() }))
+}
+
+/** Aparta ese destinatario para enviarlo, UNA sola petición a la vez: solo si nunca se intentó o se sabe que no salió. → true si es de quien llama. */
+export async function tomarCorreoUnico(userId, id, destino, actaId) {
+  const db = await pg()
+  if (db) {
+    const r = await db.query(
+      `INSERT INTO app_correos_unicos (user_id, id, destino, acta_id, estado) VALUES ($1, $2, $3, $4, 'enviando')
+       ON CONFLICT (user_id, id, destino) DO UPDATE SET estado = 'enviando', en = now() WHERE app_correos_unicos.estado = 'fallo' AND app_correos_unicos.acta_id = EXCLUDED.acta_id
+       RETURNING 1`,
+      [userId, id, destino, actaId],
+    )
+    return r.rowCount > 0
+  }
+  // versión en archivo: todo síncrono, así dos peticiones iguales no se cruzan
+  const d = leer()
+  const ya = (d.correos_unicos ?? []).find((x) => x.user_id === userId && x.id === id && x.destino === destino)
+  if (ya && (ya.estado !== 'fallo' || ya.acta_id !== actaId)) return false
+  if (ya) Object.assign(ya, { estado: 'enviando', en: new Date().toISOString() })
+  else d.correos_unicos = [...(d.correos_unicos ?? []), { user_id: userId, id, destino, acta_id: actaId, estado: 'enviando', en: new Date().toISOString() }]
+  escribir(d)
+  return true
+}
+
+/** No salió ('fallo') o no se puede saber ('dudoso'). */
+export async function soltarCorreoUnico(userId, id, destino, estado) {
+  const db = await pg()
+  if (db) {
+    await db.query("UPDATE app_correos_unicos SET estado = $4, en = now() WHERE user_id = $1 AND id = $2 AND destino = $3 AND estado = 'enviando'", [userId, id, destino, estado])
+    return
+  }
+  const d = leer()
+  const x = (d.correos_unicos ?? []).find((y) => y.user_id === userId && y.id === id && y.destino === destino && y.estado === 'enviando')
+  if (!x) return
+  Object.assign(x, { estado, en: new Date().toISOString() })
+  escribir(d)
+}
+
+/** Salió: la marca y el «Enviado a» del acta quedan juntos (los dos o ninguno). */
+export async function confirmarCorreoUnico(userId, id, destino, actaId, envio) {
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      await cli.query("UPDATE app_correos_unicos SET estado = 'enviado', en = now() WHERE user_id = $1 AND id = $2 AND destino = $3", [userId, id, destino])
+      await cli.query('UPDATE app_actas SET envios = envios || $2::jsonb WHERE id = $1', [actaId, JSON.stringify([envio])])
+      await cli.query('COMMIT')
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+    return
+  }
+  const d = leer()
+  const x = (d.correos_unicos ?? []).find((y) => y.user_id === userId && y.id === id && y.destino === destino)
+  if (x) Object.assign(x, { estado: 'enviado', en: new Date().toISOString() })
+  const a = (d.actas ?? []).find((y) => y.id === actaId)
+  if (a) a.envios = [...(a.envios ?? []), envio]
+  escribir(d)
 }
 
 /** Borrado lógico del borrador (y de sus fotos, si quedó alguna): queda guardado con la fecha y quién lo borró. */

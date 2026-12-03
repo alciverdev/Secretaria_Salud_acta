@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { moduloEncendido, novedadAprobada, type Content } from '../../shared/control.js'
-import { ID_ACTAS, SIN_HORA, crearCola, crearSerie, huellaDatos, momentoDelTelefono, type Almacen, type HoraDelServidor, type Pendiente } from '../../shared/sinSenalActas.js'
+import { ID_ACTAS, SIN_HORA, crearCola, crearSerie, huellaDatos, momentoDelTelefono, type Almacen, type Ganchos, type HoraDelServidor, type Pendiente } from '../../shared/sinSenalActas.js'
 import { API, SESION_TERMINADA, api, leerToken } from './api.ts'
 import { useNovedad } from './novedad.ts'
 import { motor } from './sinSenal.ts'
@@ -80,7 +80,8 @@ async function alSubir(p: Pendiente, acta: ActaSubida, token: string) {
 
 /** Los guardados con señal de cada acta, en fila (ver shared). */
 export const serie = crearSerie()
-export const cola = crearCola({ almacen, enviar, alSubir, enCamino: serie.enCamino })
+export const ganchos: Ganchos = {} // NOVEDAD:sin-senal-correo: los llena lib/colaCorreo.ts
+export const cola = crearCola({ almacen, enviar, alSubir, enCamino: serie.enCamino, ganchos })
 // cuando termina lo que iba en camino, sube lo que esperaba
 serie.alLiberar(() => void subirAhora())
 

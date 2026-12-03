@@ -142,8 +142,9 @@ test('pantallas: la copia no deja nada que cambie algo, y sin la novedad no camb
   assert.match(leer('src/lib/sesion.tsx'), /motor\.alVolver\(\(\) => \{\r?\n\s*alDia\(\)/)
   assert.match(leer('src/pages/contratos/Ficha.tsx'), /if \(sinSenal\) setError\(''\)/)
   const editor = leer('src/pages/EditorActa.tsx')
-  assert.match(editor, /const Envio = copia \? 'fieldset' : 'div'/)
-  assert.match(editor, /\{\.\.\.\(copia \? \{ disabled: true \} : \{\}\)\}/)
+  assert.match(editor, /const apagado = copia && !conCola/) // sin «sin-senal-correo», apagado = copia, como siempre
+  assert.match(editor, /const Envio = apagado \? 'fieldset' : 'div'/)
+  assert.match(editor, /\{\.\.\.\(apagado \? \{ disabled: true \} : \{\}\)\}/)
   assert.match(editor, /<EvidenciasActa soloVer=\{copia\}/)
   assert.equal(leer('src/components/EvidenciasActa.tsx').match(/disabled=\{soloVer/g).length, 4)
   const lista = leer('src/pages/ActasDigitales.tsx')

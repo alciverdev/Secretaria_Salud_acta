@@ -20,6 +20,7 @@ import { comoPrimerFuncionario, completarConPersona } from '../../../shared/func
 import { datosIniciales, ponerMunicipio } from '../../../shared/actaInicial.js'
 import { tokenBaja } from './legal.js'
 import { requireModulo, requireNovedad, requireUso } from '../guardNovedad.js'
+import { correoUnico, soloConNovedadDeCola } from '../correoUnico.js' // NOVEDAD:sin-senal-correo
 import { pdfActa as pdfV2 } from '../pdf/actas.js'
 import { pdfActa as pdfV1 } from '../pdf/v1.js'
 import { HttpError, hasDevKey, rateLimit } from '../security.js'
@@ -101,7 +102,7 @@ function destinatariosDe(body, respaldo) {
 }
 
 // NOVEDAD:acta-correo-varios — un correo por destinatario con el mismo PDF (cada uno con su enlace de baja y sin ver a los demás)
-async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy, original = a) {
+async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy, original = a, unico = null /* NOVEDAD:sin-senal-correo */) {
   const lista = destinatariosDe(req.body, original.datos.correo) // NOVEDAD:seguridad-ronda-1: los destinatarios salen del dato ORIGINAL (la copia con palabras partidas es solo para el PDF y el cuerpo)
   const pideAceptacion = hasDevKey(req) || novedadAprobada(c, 'correo-acepta-baja')
   if (pideAceptacion && req.body?.acepta !== true) throw new HttpError(400, 'Confirma que quien atiende la visita aceptó recibir el acta por correo.', { code: 'SIN_ACEPTACION' })
@@ -112,7 +113,7 @@ async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy, original = a
     for (const f of filas) if (f?.en && diaCO(new Date(f.en)) === diaCO()) yaHoy.add(String(f.para).toLowerCase())
   }
   const quedan = ENVIOS_POR_DIA - llevaHoy
-  const porEnviar = lista.filter((d) => !yaHoy.has(d)).length
+  const porEnviar = lista.filter((d) => !yaHoy.has(d) && !['enviado', 'dudoso'].includes(unico?.estado(d)) /* NOVEDAD:sin-senal-correo */).length
   if (porEnviar > quedan) throw new HttpError(429, `Hoy solo te quedan ${quedan} correos de los ${ENVIOS_POR_DIA} que cada persona puede enviar, y este envío es a ${porEnviar} destinatarios. Quita ${porEnviar - quedan} o sigue mañana; si es urgente, entrega el acta impresa.`, { code: 'TOPE_ENVIOS' })
   const v = await version(req)
   const def = formatoDe(v, a)
@@ -132,6 +133,12 @@ async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy, original = a
   const enviados = []
   let copiaDada = false
   for (const para of lista) {
+    // NOVEDAD:sin-senal-correo: lo que ese mismo envío ya mandó (o no se sabe si salió) no se vuelve a intentar
+    const previo = unico?.estado(para)
+    if (previo === 'enviado' || previo === 'dudoso') {
+      resultados.push({ para, estado: previo === 'enviado' ? 'ya-enviado' : 'dudoso' })
+      continue
+    }
     if (pideAceptacion && (await estaDeBaja(para))) {
       resultados.push({ para, estado: 'omitido', motivo: 'Pidió no recibir más correos de la Secretaría. Entrégale el acta impresa.' })
       continue
@@ -148,8 +155,21 @@ async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy, original = a
       encabezados = { 'List-Unsubscribe': `<${pie.web}/api/legal/baja?t=${t}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
     }
     const adjunto = await pdfListo()
+    const mandar = () => enviarCorreo({ para, copia: copiaDada ? undefined : req.user.email || undefined, asunto, texto, encabezados, adjuntos: [{ filename: `${a.numero}.pdf`, content: adjunto, contentType: 'application/pdf' }] })
+    // NOVEDAD:sin-senal-correo: con identificador, cada destinatario queda anotado (y en «Enviado a») apenas sale
+    if (unico) {
+      const en = new Date().toISOString()
+      const r = await unico.enviar(para, { para, en, por: req.user.id, ...(pideAceptacion ? { acepta: true } : {}), detalle: [{ para, en }] }, mandar)
+      if (r.estado === 'enviado') {
+        copiaDada = true
+        await sumarIntento(claveEnvios, 2 * 86400)
+        enviados.push({ para, en })
+      }
+      resultados.push({ para, estado: r.estado, ...(r.estado === 'fallo' ? { motivo: r.motivo, definitivo: r.definitivo } : {}) })
+      continue
+    }
     try {
-      await enviarCorreo({ para, copia: copiaDada ? undefined : req.user.email || undefined, asunto, texto, encabezados, adjuntos: [{ filename: `${a.numero}.pdf`, content: adjunto, contentType: 'application/pdf' }] })
+      await mandar()
       copiaDada = true
       await sumarIntento(claveEnvios, 2 * 86400)
       enviados.push({ para, en: new Date().toISOString() })
@@ -158,6 +178,8 @@ async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy, original = a
       resultados.push({ para, estado: 'fallo', motivo: err?.expose && err.message ? err.message : 'No se pudo enviar a esta dirección. Revisa que esté bien escrita e inténtalo de nuevo.' })
     }
   }
+  // NOVEDAD:sin-senal-correo: nada salió ahora y algo está en camino o en duda
+  if (!enviados.length && resultados.some((r) => r.estado === 'en-curso' || r.estado === 'dudoso')) return unico.responder(res, resultados)
   if (!enviados.length && resultados.every((r) => r.estado !== 'fallo') && resultados.some((r) => r.estado === 'ya-enviado')) return res.json({ ok: true, envio: null, resultados })
   if (!enviados.length) {
     const todosBaja = resultados.every((r) => r.estado === 'omitido')
@@ -174,7 +196,7 @@ async function enviarAVarios(req, res, a, c, claveEnvios, llevaHoy, original = a
     detalle: enviados,
     ...(resultados.some((r) => r.estado === 'fallo' || r.estado === 'omitido') ? { sinEnviar: resultados.filter((r) => r.estado === 'fallo' || r.estado === 'omitido').map((r) => ({ para: r.para, estado: r.estado, motivo: r.motivo })) } : {}),
   }
-  await registrarEnvio(a.id, envio)
+  if (!unico) await registrarEnvio(a.id, envio) // NOVEDAD:sin-senal-correo: con identificador ya quedó anotado uno por uno
   res.json({ ok: true, envio, resultados })
 }
 
@@ -794,7 +816,10 @@ router.get('/:id/pdf', limitePdf, h(async (req, res) => {
 }))
 
 // { para? } — enviar el PDF al correo del establecimiento (por defecto el que quedó en el acta), con copia a quien la hizo
-router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3600 }), h(async (req, res) => {
+router.post('/:id/enviar', soloConNovedadDeCola /* NOVEDAD:sin-senal-correo */, rateLimit({ name: 'acta-envio', max: 30, windowSec: 3600 }), h(async (req, res) => {
+  // NOVEDAD:sin-senal-correo: con identificador del celular, lo que ya salió se contesta sin volver a enviar (aunque se haya perdido la respuesta)
+  const unico = await correoUnico(req)
+  if (unico?.todoEnviado) return unico.responder(res, unico.lista.map((para) => ({ para, estado: 'ya-enviado' })))
   const cruda = await actaPermitida(req)
   const a = await paraLeer(cruda, req) // NOVEDAD:actas-datos-validados: tolera datos mal formados
   // NOVEDAD:seguridad-ronda-1: el destinatario sale del dato ORIGINAL (sin palabras partidas); el corte es solo para el PDF y el texto del cuerpo
@@ -807,7 +832,7 @@ router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3
   if (llevaHoy >= ENVIOS_POR_DIA) throw new HttpError(429, `Ya enviaste ${ENVIOS_POR_DIA} actas por correo hoy, que es el máximo por persona. Mañana puedes seguir; si es urgente, entrega el acta impresa o habla con el administrador.`, { code: 'TOPE_ENVIOS' })
   const c = await readContent()
   // NOVEDAD:acta-correo-varios — varios destinatarios: un correo por cada uno
-  if (hasDevKey(req) || novedadAprobada(c, 'acta-correo-varios')) return enviarAVarios(req, res, a, c, claveEnvios, llevaHoy, original)
+  if (hasDevKey(req) || novedadAprobada(c, 'acta-correo-varios')) return enviarAVarios(req, res, a, c, claveEnvios, llevaHoy, original, unico)
   const para = String(req.body?.para || original.datos.correo || '').trim().toLowerCase()
   if (!CORREO_OK.test(para)) throw new HttpError(400, 'Escribe un correo válido para el establecimiento.')
   // «Correo del acta: aceptación y baja»: solo si quien atiende aceptó recibirla por correo, y nunca a un correo dado de baja
@@ -829,9 +854,16 @@ router.post('/:id/enviar', rateLimit({ name: 'acta-envio', max: 30, windowSec: 3
     texto += `\n\nSi no desea recibir más correos de la Secretaría en esta dirección, use este enlace (un clic): ${web}/#/baja?t=${t}`
     encabezados = { 'List-Unsubscribe': `<${web}/api/legal/baja?t=${t}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
   }
-  await enviarCorreo({ para, copia: req.user.email || undefined, asunto, texto, encabezados, adjuntos: [{ filename: `${a.numero}.pdf`, content: pdf, contentType: 'application/pdf' }] })
-  await sumarIntento(claveEnvios, 2 * 86400)
+  const mandar = () => enviarCorreo({ para, copia: req.user.email || undefined, asunto, texto, encabezados, adjuntos: [{ filename: `${a.numero}.pdf`, content: pdf, contentType: 'application/pdf' }] })
   const envio = { para, en: new Date().toISOString(), por: req.user.id, ...(conAceptacion ? { acepta: true } : {}) }
+  // NOVEDAD:sin-senal-correo
+  if (unico) {
+    const r = await unico.enviar(para, envio, mandar)
+    if (r.estado === 'enviado') await sumarIntento(claveEnvios, 2 * 86400)
+    return unico.responder(res, [{ para, estado: r.estado, ...(r.estado === 'fallo' ? { motivo: r.motivo, definitivo: r.definitivo, code: r.code } : {}) }], r.estado === 'enviado' ? envio : null)
+  }
+  await mandar()
+  await sumarIntento(claveEnvios, 2 * 86400)
   await registrarEnvio(a.id, envio)
   res.json({ ok: true, envio })
 }))

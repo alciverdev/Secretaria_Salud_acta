@@ -30,6 +30,9 @@ export async function enviarCorreo({ para, copia, asunto, texto, html, adjuntos,
     lista.push({ para, copia: copia ?? null, asunto, texto, ...(encabezados ? { encabezados } : {}), adjuntos: (adjuntos ?? []).map((a) => ({ nombre: a.filename, bytes: a.content.length, inicio: a.content.subarray(0, 5).toString() })), at: new Date().toISOString() })
     fs.mkdirSync(path.dirname(simulado), { recursive: true })
     fs.writeFileSync(simulado, JSON.stringify(lista, null, 2))
+    // solo pruebas: CORREO_SIMULADO_ESPERA=<ms> tarda en contestar; CORREO_SIMULADO_SIN_SABER=<direcciones> lo entrega y se corta (no se sabe si salió)
+    if (process.env.CORREO_SIMULADO_ESPERA) await new Promise((ok) => setTimeout(ok, Number(process.env.CORREO_SIMULADO_ESPERA)))
+    if (process.env.CORREO_SIMULADO_SIN_SABER?.split(',').includes(String(para))) throw Object.assign(new Error('Timeout'), { code: 'ETIMEDOUT', command: 'CONN', timeoutType: 'SOCKET_TIMEOUT' })
     return
   }
   const c = await configCorreo()
