@@ -15,6 +15,8 @@ import { puede, useSesion } from '../lib/sesion.tsx'
 import PendientesActas from '../components/PendientesActas.tsx'
 import { CorreosEnCola } from '../components/CorreoEnCola.tsx' // NOVEDAD:sin-senal-correo
 import { useCorreoEnCola } from '../lib/colaCorreo.ts' // NOVEDAD:sin-senal-correo
+import { FotosPendientes } from '../components/FotosEnCola.tsx' // NOVEDAD:sin-senal-fotos
+import { fotos, useFotos, useFotosEnCola } from '../lib/colaFotos.ts' // NOVEDAD:sin-senal-fotos
 import { cola, momentoParaCrear, useSinSenalActas } from '../lib/colaActas.ts'
 import { motor } from '../lib/sinSenal.ts'
 import { datosIniciales, ponerMunicipio } from '../../shared/actaInicial.js'
@@ -270,6 +272,8 @@ export default function ActasDigitales() {
   const vuelta = useVueltaDeSenal() // NOVEDAD:sin-senal-lectura
   const sinSenalActas = useSinSenalActas() // NOVEDAD:sin-senal-actas
   const conCorreo = useCorreoEnCola() // NOVEDAD:sin-senal-correo
+  const conFotos = useFotosEnCola() // NOVEDAD:sin-senal-fotos
+  const misFotos = useFotos(conFotos && usuario ? usuario.id : null)
   // NOVEDAD:sin-senal-lectura: mientras llega la lista no se marca vacía (la guía mostraría el ejemplo aunque haya actas)
   const [cargada, setCargada] = useState(false)
   const sinSenal = useSinSenalActivo()
@@ -286,6 +290,7 @@ export default function ActasDigitales() {
   useEffect(cargar, [cargar])
   // NOVEDAD:sin-senal-actas: cuando algo sube, la lista del servidor se vuelve a pedir
   useEffect(() => (sinSenalActas ? cola.alSubida(() => cargar()) : undefined), [sinSenalActas, cargar])
+  useEffect(() => (conFotos ? fotos.alSubir(() => cargar()) : undefined), [conFotos, cargar]) // NOVEDAD:sin-senal-fotos
 
   const eliminar = async (a: Resumen) => {
     setBorrar(null)
@@ -316,6 +321,7 @@ export default function ActasDigitales() {
       )}
       {sinSenalActas && usuario && <PendientesActas cuenta={usuario.id} />}
       {conCorreo && usuario && <CorreosEnCola cuenta={usuario.id} />}{/* NOVEDAD:sin-senal-correo */}
+      {conFotos && usuario && <FotosPendientes cuenta={usuario.id} />}{/* NOVEDAD:sin-senal-fotos */}
       {conBuscador && (
         <label className="relative block">
           <span className="sr-only">Buscar acta</span>
@@ -349,7 +355,11 @@ export default function ActasDigitales() {
                   <a href={`#/actas/${a.id}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 p-3 hover:bg-slate-50">
                     <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${a.estado === 'finalizada' ? 'bg-green-100 text-green-900' : 'bg-amber-100 text-amber-900'}`}>{a.estado === 'finalizada' ? 'Finalizada' : 'Borrador'}</span>
                     <span className="font-bold">{a.numero ?? 'Sin número'}</span>
-                    {a.estado === 'finalizada' && a.evidencias === 0 && <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">Faltan evidencias</span>}
+                    {(['cola', 'fallido'] as const).map((estado) => {
+                      const n = misFotos?.filter((x) => x.actaId === a.id && !x.local && x.estado === estado).length
+                      return n ? <span key={estado} className={`rounded-md px-2 py-0.5 text-xs font-semibold ${estado === 'cola' ? 'bg-amber-100 text-amber-900' : 'bg-red-100 text-red-900'}`}>{estado === 'cola' ? `${n} en cola` : n === 1 ? '1 no subió' : `${n} no subieron`}</span> : null
+                    })}{/* NOVEDAD:sin-senal-fotos */}
+                    {a.estado === 'finalizada' && a.evidencias === 0 && !misFotos?.some((x) => x.actaId === a.id && x.estado === 'cola') && <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">Faltan evidencias</span>}
                     {a.estado === 'finalizada' && Boolean(a.evidencias) && <span className="text-xs text-slate-600">{a.evidencias} foto{a.evidencias === 1 ? '' : 's'}</span>}
                     <span className="min-w-0 basis-full truncate text-sm text-slate-700 sm:basis-auto sm:flex-1">
                       {a.formulario}

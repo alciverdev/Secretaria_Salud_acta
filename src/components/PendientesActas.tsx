@@ -4,6 +4,8 @@ import { PENDIENTE_NUMERO, SOLO_APARTE, SOLO_EN_ESTE_CELULAR, SOLO_EN_ESTE_CELUL
 import { fechaCO } from '../../shared/visitas.js'
 import { cola, subirAhora, usePendientes } from '../lib/colaActas.ts'
 import { useCorreoEnCola, useCorreos } from '../lib/colaCorreo.ts' // NOVEDAD:sin-senal-correo
+import { SIN_ENLACE, SIN_SEPARAR, SEPARADA_A_MEDIAS, avisoAlDescartar, cuantasFotos } from '../../shared/sinSenalFotos.js' // NOVEDAD:sin-senal-fotos
+import { fotos, useFotos, useFotosEnCola } from '../lib/colaFotos.ts' // NOVEDAD:sin-senal-fotos
 import { puede, useSesion } from '../lib/sesion.tsx'
 import ConfirmarBorrar from './ConfirmarBorrar.tsx'
 
@@ -15,6 +17,9 @@ export default function PendientesActas({ cuenta }: { cuenta: number }) {
   const items = usePendientes(cuenta)
   const conCorreo = useCorreoEnCola() // NOVEDAD:sin-senal-correo
   const enCola = useCorreos(conCorreo ? cuenta : null)
+  const conFotos = useFotosEnCola() // NOVEDAD:sin-senal-fotos
+  const misFotos = useFotos(conFotos ? cuenta : null)
+  const fotosDe = (id: string) => (conFotos ? (misFotos?.filter((x) => x.local === id).length ?? 0) : 0)
   // permiso individual (sin señal vale el que quedó guardado con la cuenta)
   const puedeDescartar = puede(useSesion().usuario, 'actas.descartar')
   const [borrar, setBorrar] = useState<{ p: Pendiente; paso: 1 | 2 } | null>(null)
@@ -27,12 +32,19 @@ export default function PendientesActas({ cuenta }: { cuenta: number }) {
   }
   const aparte = async (p: Pendiente) => {
     setAviso('')
-    const otro = await cola.comoNueva(cuenta, p.id)
-    if (otro) await reintentar(otro)
+    try {
+      const otro = await cola.comoNueva(cuenta, p.id)
+      if (otro) await reintentar(otro)
+    } catch (e) {
+      setAviso((e as Error).message === SEPARADA_A_MEDIAS ? SEPARADA_A_MEDIAS : SIN_SEPARAR) // NOVEDAD:sin-senal-fotos
+    }
   }
   const descartar = async (p: Pendiente) => {
     setBorrar(null)
-    if (await cola.descartar(cuenta, p.id)) setAviso('Se quitó de este celular.')
+    const conSusFotos = fotosDe(p.id) > 0 // NOVEDAD:sin-senal-fotos: solo se quitan si la pregunta lo advirtió
+    if (!(await cola.descartar(cuenta, p.id))) return
+    if (conSusFotos) await fotos.quitarDeActa(cuenta, p.id)
+    setAviso('Se quitó de este celular.')
   }
 
   return (
@@ -54,7 +66,10 @@ export default function PendientesActas({ cuenta }: { cuenta: number }) {
                 <span className="min-w-0 break-words text-sm font-semibold">{p.formulario}{nombre ? ` · ${nombre}` : ''}</span>
               </p>
               <p className="text-xs text-slate-600">{p.finalizar ? 'Finalizada' : 'Empezada'} el {fechaCO(p.finalizadoEn ?? p.creado)}</p>
-              {rechazada ? (
+              {fotosDe(p.id) > 0 && <p className="text-sm font-semibold text-amber-900">{cuantasFotos(fotosDe(p.id))}</p>}{/* NOVEDAD:sin-senal-fotos */}
+              {conFotos && fotos.faltaEnlazar(p.id) ? (
+                <p role="alert" className="break-words text-sm text-red-800">{SIN_ENLACE}</p> /* NOVEDAD:sin-senal-fotos */
+              ) : rechazada ? (
                 <p role="alert" className="break-words text-sm text-red-800"><strong>No se pudo subir:</strong> {p.motivo} Lo escrito sigue guardado en este celular.</p>
               ) : (
                 <p className="text-sm text-slate-700">{subiendo ? 'Subiendo…' : 'Sin subir: se sube sola cuando haya señal.'}</p>
@@ -79,7 +94,7 @@ export default function PendientesActas({ cuenta }: { cuenta: number }) {
           nombre={borrar.p.formulario}
           textos={{
             titulo: ['¿Quitar lo escrito en este celular?', 'Última confirmación'],
-            texto: [`${borrar.p.formulario}: lo que no se ha subido solo está en este celular. Lo que ya esté en el servidor no se toca.${enCola?.some((x) => x.local === borrar.p.id) ? ' Su correo en cola también se quita y no sale.' /* NOVEDAD:sin-senal-correo */ : ''}`, 'Se pierde lo escrito y las firmas que no se hayan subido. No se puede deshacer.'],
+            texto: [`${borrar.p.formulario}: lo que no se ha subido solo está en este celular. Lo que ya esté en el servidor no se toca.${enCola?.some((x) => x.local === borrar.p.id) ? ' Su correo en cola también se quita y no sale.' /* NOVEDAD:sin-senal-correo */ : ''}${fotosDe(borrar.p.id) ? avisoAlDescartar(fotosDe(borrar.p.id)) /* NOVEDAD:sin-senal-fotos */ : ''}`, `Se pierde lo escrito y las firmas que no se hayan subido${fotosDe(borrar.p.id) ? `, y ${cuantasFotos(fotosDe(borrar.p.id))}` : ''}. No se puede deshacer.`],
             boton: ['Sí, quitar', 'Quitar para siempre'],
           }}
           alSeguir={() => (borrar.paso === 1 ? setBorrar({ ...borrar, paso: 2 }) : void descartar(borrar.p))}

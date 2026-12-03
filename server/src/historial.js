@@ -177,6 +177,7 @@ export async function registrarMovimientos(req, res, next) {
       const ok = res.statusCode < 400 && !(m === 'GET' && res.statusCode === 204) // NOVEDAD:consola-limpia: un 204 es «no hay archivo», no una vista
       // los fallidos no se guardan, salvo los intentos de entrada (NOVEDAD:historial-detalle-completo: y los rechazados por permisos y los errores)
       if (!ok && !(m === 'POST' && p === '/session') && !(ctx && registrableFallido(res.statusCode, ctx.resp?.code))) return
+      if (res.locals?.sinHistorial) return // NOVEDAD:sin-senal-fotos: confirmar una foto que ya había llegado no es otro movimiento
       if (ctx) ctx.status = res.statusCode
       const d = describir(m, p, body, ok)
       if (!d) return

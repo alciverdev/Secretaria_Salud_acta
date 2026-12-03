@@ -33,6 +33,8 @@ import { revisarEnvio, textoNecesitaInternet } from '../../shared/sinSenalCorreo
 import { correos, enviarCola, useCorreoEnCola, useCorreos } from '../lib/colaCorreo.ts' // NOVEDAD:sin-senal-correo
 import { cola as colaDeActas } from '../lib/colaActas.ts' // NOVEDAD:sin-senal-correo
 import { TarjetaCorreo } from '../components/CorreoEnCola.tsx' // NOVEDAD:sin-senal-correo
+import { textoNecesitaInternet as textoConFotos } from '../../shared/sinSenalFotos.js' // NOVEDAD:sin-senal-fotos
+import { fotos, useFotosEnCola } from '../lib/colaFotos.ts' // NOVEDAD:sin-senal-fotos
 import CampoFechaFija from '../components/CampoFechaFija.tsx' // NOVEDAD:acta-fecha-del-dia
 import ConflictoActa from '../components/ConflictoActa.tsx' // NOVEDAD:guardado-sin-pisar
 import { guardadoActa } from '../lib/guardadoActa.ts' // NOVEDAD:guardado-sin-pisar
@@ -461,6 +463,17 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
         .catch(() => {})
     })
   }, [conCola, id])
+  // NOVEDAD:sin-senal-fotos — sin la novedad, en la web y en la práctica `conFotos` es falso y nada cambia
+  const fotosAprobadas = useFotosEnCola()
+  const conFotos = fotosAprobadas && !practica && Boolean(usuario)
+  // si una foto sube con el acta abierta, se ve entre sus evidencias
+  useEffect(() => {
+    if (!conFotos || !id) return
+    return fotos.alSubir((s) => {
+      const e = s.evidencia as Evidencia | null
+      if (s.actaId === id && e) setEvidencias((l) => (l ? [...l.filter((x) => x.id !== e.id), e] : l))
+    })
+  }, [conFotos, id])
   // NOVEDAD:guardado-sin-pisar — sin ella (y en la práctica) se guarda como siempre
   const SEGURO = useNovedad(ID_GUARDADO) && !practica
   const leerActa = () => api<{ acta: Acta; propia: boolean; visita?: VisitaActa | null; evidencias?: Evidencia[]; fechaFija?: string }>(`/actas/${id}`)
@@ -882,6 +895,9 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
   const apagado = copia && !conCola // NOVEDAD:sin-senal-correo: desde la copia el correo se puede dejar en cola
   const Envio = apagado ? 'fieldset' : 'div'
 
+  // NOVEDAD:sin-senal-fotos: con las fotos en cola, la copia ya no dice que subir fotos necesita conexión
+  const textoDeCopia = (t: string) => (conFotos && propia ? `${t.replace(', subir fotos', '')}${acta.estado === 'finalizada' ? ' Las fotos que tomes quedan en cola.' : ''}` : t)
+
   const formularioEnvio = (
     <Envio className={apagado ? 'min-w-0 space-y-2' : 'space-y-2'} data-guia={variosCorreos ? 'acta-enviar' : undefined} {...(apagado ? { disabled: true } : {})}>
       {correoDelActa ? <TarjetaCorreo item={correoDelActa} enActa /> : (<>{/* NOVEDAD:sin-senal-correo */}
@@ -940,7 +956,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
             <p><strong>{tel.subiendo ? 'Subiendo…' : tel.pendiente?.finalizar ? `${PENDIENTE_NUMERO}.` : 'Guardada en este celular.'}</strong> {tel.pendiente?.finalizar ? `El número lo pone el servidor al subir; se conserva la fecha en que la finalizaste (${fechaCO(tel.pendiente.finalizadoEn ?? tel.pendiente.creado)}).` : 'Se sube al salir del acta, o con «Subir ahora», cuando haya señal.'}</p>
           )}
           {tel.pendiente && <p className="rounded-lg border border-amber-500 bg-amber-100 p-2 font-semibold">{SOLO_EN_ESTE_CELULAR}</p>}
-          {conCola ? <p>{textoNecesitaInternet(pdfAqui)}</p> /* NOVEDAD:sin-senal-correo */ : <p>{pdfAqui ? NECESITA_INTERNET_CON_PDF : NECESITA_INTERNET}</p>}{/* NOVEDAD:sin-senal-pdf */}
+          {conFotos && propia ? <p>{textoConFotos({ pdf: pdfAqui, correo: conCola })}</p> /* NOVEDAD:sin-senal-fotos */ : conCola ? <p>{textoNecesitaInternet(pdfAqui)}</p> /* NOVEDAD:sin-senal-correo */ : <p>{pdfAqui ? NECESITA_INTERNET_CON_PDF : NECESITA_INTERNET}</p>}{/* NOVEDAD:sin-senal-pdf */}
           {tel.aviso && <p role="status">{tel.aviso}</p>}
           <div className="flex flex-wrap gap-2">
             {/* NOVEDAD:sin-senal-pdf: finalizada y esperando número ya no tiene la barra de abajo */}
@@ -963,7 +979,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
 
       {copia && !tel.pendiente && (
         <div role="note" className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-          <p className="mr-auto min-w-0 basis-full sm:basis-0 sm:grow"><strong>Copia guardada en este teléfono.</strong> {conCola && acta.estado === 'finalizada' ? 'Puedes dejar su correo en cola. Para escribir, subir fotos o eliminar necesita conexión.' /* NOVEDAD:sin-senal-correo */ : editable ? 'Puedes llenarla, firmar y finalizar: queda aquí hasta que suba. Para enviar, subir fotos o eliminar necesita conexión.' : 'Solo para ver: para escribir, finalizar, enviar, subir fotos o eliminar necesita conexión.'}</p>
+          <p className="mr-auto min-w-0 basis-full sm:basis-0 sm:grow"><strong>Copia guardada en este teléfono.</strong> {textoDeCopia(conCola && acta.estado === 'finalizada' ? 'Puedes dejar su correo en cola. Para escribir, subir fotos o eliminar necesita conexión.' /* NOVEDAD:sin-senal-correo */ : editable ? 'Puedes llenarla, firmar y finalizar: queda aquí hasta que suba. Para enviar, subir fotos o eliminar necesita conexión.' : 'Solo para ver: para escribir, finalizar, enviar, subir fotos o eliminar necesita conexión.')}</p>
           <button type="button" onClick={() => setOtraVez((n) => n + 1)} className="min-h-[44px] min-w-[44px] rounded-lg border border-amber-700 bg-white px-3 font-semibold">Actualizar</button>
         </div>
       )}
@@ -990,10 +1006,25 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
         <EvidenciasActa soloVer={copia} acta={acta} def={def} propia={propia} visita={visita} evidencias={evidencias} cambiarVisita={setVisita} cambiarEvidencias={setEvidencias} />
       )}
 
+      {/* NOVEDAD:sin-senal-fotos: finalizada sin señal y todavía sin subir: sus fotos se pueden tomar ya y esperan en cola */}
+      {conFotos && propia && tel.pendiente?.finalizar && (
+        <EvidenciasActa
+          soloVer
+          porSubir={{ local: tel.pendiente.id, actaId: tel.pendiente.actaId ?? null, cerrada: tel.cerrada }}
+          acta={{ ...acta, datos, estado: 'finalizada', numero: null }}
+          def={def}
+          propia
+          visita={visita ?? (tel.pendiente.visita ? { id: 0, ...tel.pendiente.visita, at: tel.pendiente.creado } : null)}
+          evidencias={evidencias ?? []}
+          cambiarVisita={setVisita}
+          cambiarEvidencias={setEvidencias}
+        />
+      )}
+
       {practica && novedadAprobada(content, 'evidencias') && (
         <section data-guia="acta-evidencias" className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
           <h3 className="font-bold">Evidencias de la visita</h3>
-          <p className="text-sm text-slate-600">En un acta real, al finalizarla cargas aquí las fotos de la visita: llevan solas la marca de agua. En la práctica no se suben fotos.</p>
+          <p data-guia={fotosAprobadas ? 'acta-fotos-cola' : undefined} className="text-sm text-slate-600">En un acta real, al finalizarla cargas aquí las fotos de la visita: llevan solas la marca de agua. En la práctica no se suben fotos.</p>
         </section>
       )}
 

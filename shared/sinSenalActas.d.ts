@@ -108,6 +108,9 @@ export function crearCola(opciones: {
   ganchos?: Ganchos
 }): Cola
 export interface Ganchos {
+  /** NOVEDAD:sin-senal-fotos — si lanza, el pendiente no se quita */
+  enlazar?: (p: Pendiente, acta: { id: number; numero?: string | null }) => Promise<unknown>
+  enlazarAparte?: (p: Pendiente, otro: Pendiente) => Promise<unknown>
   antesDeQuitar?: (p: Pendiente, acta: { id: number; numero?: string | null }) => Promise<unknown>
   alRechazar?: (p: Pendiente, motivo: string) => Promise<unknown>
   alDescartar?: (p: Pendiente | null) => Promise<unknown>

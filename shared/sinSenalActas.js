@@ -241,6 +241,14 @@ export function crearCola({ almacen, enviar, nuevoId = () => globalThis.crypto.r
       const otro = { ...p, id: nuevoId(), bases: [], ...(p.actaId ? { copiaDe: p.actaId } : {}), estado: 'pendiente', motivo: '', code: '', version: p.version + 1 }
       delete otro.actaId
       await almacen.poner(otro)
+      // NOVEDAD:sin-senal-fotos: si no pasó ninguna foto, se deshace la copia; si pasó una parte, quedan las dos
+      try {
+        await ganchos.enlazarAparte?.(p, otro)
+      } catch (e) {
+        if (!e?.movidas) await almacen.quitar(otro.id)
+        avisar()
+        throw e
+      }
       await contar('alPasarAparte', p, otro) // NOVEDAD:sin-senal-correo
       await almacen.quitar(id)
       avisar()
@@ -272,6 +280,12 @@ export function crearCola({ almacen, enviar, nuevoId = () => globalThis.crypto.r
         if (!ya) return
         // si se escribió algo mientras subía, no se quita: queda pendiente sobre el acta que ya existe
         if (ya.version === p.version) {
+          // NOVEDAD:sin-senal-fotos: si sus fotos no se pueden enlazar, el pendiente NO se quita (reenviarlo no duplica el acta)
+          try {
+            await ganchos.enlazar?.(p, r.acta)
+          } catch {
+            return
+          }
           await contar('antesDeQuitar', p, r.acta) // NOVEDAD:sin-senal-correo: se anota el número ANTES de quitar el pendiente
           await almacen.quitar(id)
           quitado = true

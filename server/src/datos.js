@@ -109,6 +109,9 @@ export function ensureDatosReady() {
       await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado timestamptz`)
       await db.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS eliminado_por int`)
     }
+    // NOVEDAD:sin-senal-fotos — el identificador hecho en el celular con que llegó una foto: reintentar nunca la repite. Solo se agrega.
+    await db.query('ALTER TABLE app_evidencias ADD COLUMN IF NOT EXISTS origen_id text')
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS app_evidencias_origen ON app_evidencias (user_id, origen_id) WHERE origen_id IS NOT NULL')
     // NOVEDAD:contratos-carga — estado de acceso de la cuenta, `acceso.estado` (null = como siempre; 'pendiente' = creada por un contrato, aún sin ingreso; 'completa' [NOVEDAD:contratos-actas-inicio] = tiene contrato Y acta de inicio: lista para activar, pero SIGUE inactiva y sin correo; activarla es la novedad posterior 'primer-ingreso-cedula') y los contratos (solo se agrega)
     await db.query('ALTER TABLE app_users ADD COLUMN IF NOT EXISTS acceso text')
     await db.query(`CREATE TABLE IF NOT EXISTS app_contratos (
@@ -1514,6 +1517,65 @@ export async function crearEvidencia(e, { max = null } = {}) {
   d.evidencias = [...(d.evidencias ?? []), r]
   escribir(d)
   return evidencia(r)
+}
+
+// NOVEDAD:sin-senal-fotos — la foto que llega con identificador del celular. `eliminada`: está en la papelera (el servidor la tiene igual).
+const CON_ORIGEN = 'SELECT id, acta_id, user_id, lat, lng, precision, municipio, tomada, creado, (eliminado IS NOT NULL) AS borrada FROM app_evidencias WHERE user_id = $1 AND origen_id = $2'
+const deOrigen = (r) => r && { actaId: r.acta_id, evidencia: r.borrada || r.eliminado ? null : evidencia(r) }
+
+/** → { actaId, evidencia (null si está en la papelera) } o null si nunca llegó. */
+export async function evidenciaDeOrigen(userId, origen) {
+  const db = await pg()
+  if (db) return deOrigen((await db.query(CON_ORIGEN, [userId, origen])).rows[0]) ?? null
+  return deOrigen((leer().evidencias ?? []).find((x) => x.user_id === userId && x.origen_id === origen)) ?? null
+}
+
+/**
+ * Guarda la foto UNA sola vez por identificador, aunque lleguen dos peticiones iguales a la vez, y con el tope por acta dentro de la
+ * misma operación. → { actaId, evidencia, repetida } o null si el acta ya está llena.
+ */
+export async function crearEvidenciaUnica(e, origen, max) {
+  const db = await pg()
+  if (db) {
+    const cli = await db.connect()
+    try {
+      await cli.query('BEGIN')
+      const acta = (await cli.query('SELECT id FROM app_actas WHERE id = $1 FOR UPDATE', [e.actaId])).rows[0]
+      let ya = deOrigen((await cli.query(CON_ORIGEN, [e.userId, origen])).rows[0])
+      const n = acta ? Number((await cli.query('SELECT count(*)::int AS n FROM app_evidencias WHERE acta_id = $1 AND eliminado IS NULL', [e.actaId])).rows[0].n) : max
+      if (ya || !acta || n >= max) {
+        await cli.query('ROLLBACK')
+        return ya ? { ...ya, repetida: true } : null
+      }
+      const { rows } = await cli.query(
+        'INSERT INTO app_evidencias (acta_id, user_id, lat, lng, precision, municipio, tomada, mime, datos, origen_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (user_id, origen_id) WHERE origen_id IS NOT NULL DO NOTHING RETURNING id, acta_id, user_id, lat, lng, precision, municipio, tomada, creado',
+        [e.actaId, e.userId, e.lat, e.lng, e.precision, e.municipio, e.tomada, e.mime, e.datos, origen],
+      )
+      if (rows[0]) {
+        await cli.query('COMMIT')
+        return { actaId: e.actaId, evidencia: evidencia(rows[0]), repetida: false }
+      }
+      // otra petición con el mismo identificador (en otra acta) ganó
+      await cli.query('ROLLBACK')
+      ya = deOrigen((await cli.query(CON_ORIGEN, [e.userId, origen])).rows[0])
+      return ya ? { ...ya, repetida: true } : null
+    } catch (err) {
+      await cli.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      cli.release()
+    }
+  }
+  // versión en archivo: todo síncrono, así dos peticiones iguales no se cruzan
+  const d = leer()
+  const ya = deOrigen((d.evidencias ?? []).find((x) => x.user_id === e.userId && x.origen_id === origen))
+  if (ya) return { ...ya, repetida: true }
+  if ((d.evidencias ?? []).filter((x) => x.acta_id === e.actaId && !x.eliminado).length >= max) return null
+  d.seq.evidencias = (d.seq.evidencias ?? 0) + 1
+  const r = { id: d.seq.evidencias, acta_id: e.actaId, user_id: e.userId, lat: e.lat, lng: e.lng, precision: e.precision, municipio: e.municipio, tomada: e.tomada, mime: e.mime, datos: e.datos.toString('base64'), creado: new Date().toISOString(), origen_id: origen }
+  d.evidencias = [...(d.evidencias ?? []), r]
+  escribir(d)
+  return { actaId: e.actaId, evidencia: evidencia(r), repetida: false }
 }
 
 /** Las evidencias de varias actas (sin la imagen). */

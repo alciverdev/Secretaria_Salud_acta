@@ -7,6 +7,7 @@ import { borrarCopias, esCopia, motor, sinSenalActivo } from './sinSenal.ts' // 
 import { useSinSenalActivo } from './sinSenalPantalla.ts' // NOVEDAD:sin-senal-lectura
 import { useSubidaDePendientes } from './colaActas.ts' // NOVEDAD:sin-senal-actas
 import { useEnvioDeCorreos } from './colaCorreo.ts' // NOVEDAD:sin-senal-correo
+import { useSubidaDeFotos } from './colaFotos.ts' // NOVEDAD:sin-senal-fotos
 import { useGuardarMiFirma } from './pdfTelefono.ts' // NOVEDAD:sin-senal-pdf
 
 export interface Usuario {
@@ -151,6 +152,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
 
   useSubidaDePendientes(usuario, content) // NOVEDAD:sin-senal-actas: lo pendiente de ESTA cuenta sube solo (cerrar sesión no lo borra)
   useEnvioDeCorreos(usuario) // NOVEDAD:sin-senal-correo: los correos en cola de ESTA cuenta salen solos (cerrar sesión no los borra)
+  useSubidaDeFotos(usuario) // NOVEDAD:sin-senal-fotos: las fotos en cola de ESTA cuenta suben solas (cerrar sesión no las borra)
   useGuardarMiFirma(usuario, content) // NOVEDAD:sin-senal-pdf: se guarda mientras hay señal, para el PDF sin ella
 
   return <Ctx.Provider value={{ conAcceso, usuario, cargando, pideConexion, entrar, salir: cerrarSesion, renovar, refrescar }}>{children}</Ctx.Provider>

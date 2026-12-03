@@ -5,6 +5,7 @@ import { CANCELAR, EN_COLA, EN_COLA_SIN_NUMERO, PUDO_SALIR, SOLO_CON_TU_SESION, 
 import { correos, enviarCola, useCorreos, useVersionCorreos } from '../lib/colaCorreo.ts'
 import { useSesion } from '../lib/sesion.tsx'
 import { useRuta } from '../lib/ruta.ts'
+import { NotaFotosDelActa } from './FotosEnCola.tsx' // NOVEDAD:sin-senal-fotos
 
 // NOVEDAD:sin-senal-correo — los correos de actas que esperan en este celular (solo los de la cuenta que entró): en el acta, en la lista de
 // Actas y en el aviso de arriba.
@@ -44,6 +45,7 @@ export function TarjetaCorreo({ item, enActa = false }: { item: CorreoPendiente;
       {enCola && !saliendo && item.motivo && <p className="break-words text-slate-600">Último intento: {item.motivo}</p>}
       {enCola && !saliendo && item.sinRespuesta && <p className="text-slate-600">{PUDO_SALIR}</p>}
       {enActa && <p className="text-slate-600">{SOLO_CON_TU_SESION}</p>}
+      <NotaFotosDelActa actaId={item.actaId} local={item.local} />{/* NOVEDAD:sin-senal-fotos */}
       <p role="status" className="empty:hidden">{aviso}</p>
       <div className="flex flex-wrap gap-2">
         {!enActa && <a href={hrefActa(item)} className={`${boton} inline-flex items-center border-sky-700 text-sky-800`}>Abrir acta</a>}

@@ -129,7 +129,7 @@ function tiff(v: DataView, t: number): { pos: Posicion | null; fecha: Date | nul
   return { pos, fecha }
 }
 
-async function imagenDe(archivo: File): Promise<CanvasImageSource & { width: number; height: number }> {
+async function imagenDe(archivo: Blob): Promise<CanvasImageSource & { width: number; height: number }> {
   try {
     // respeta la orientación de la foto del celular
     return await createImageBitmap(archivo, { imageOrientation: 'from-image' })
@@ -149,7 +149,7 @@ async function imagenDe(archivo: File): Promise<CanvasImageSource & { width: num
 }
 
 /** Achica la foto (máximo 1600 px) y le pone abajo la marca de agua con las líneas dadas. Devuelve un JPG (data URL). */
-export async function prepararFoto(archivo: File, lineas: string[]): Promise<string> {
+export async function prepararFoto(archivo: Blob, lineas: string[], calidad = 0.82): Promise<string> {
   const img = await imagenDe(archivo)
   const MAX = 1600
   const escala = Math.min(1, MAX / Math.max(img.width, img.height))
@@ -165,14 +165,14 @@ export async function prepararFoto(archivo: File, lineas: string[]): Promise<str
   const letra = Math.max(14, Math.round(w / 46))
   const alto = Math.round(lineas.length * letra * 1.35 + letra)
   ctx.fillStyle = 'rgba(0, 0, 0, 0.58)'
-  ctx.fillRect(0, h - alto, w, alto)
+  if (lineas.length) ctx.fillRect(0, h - alto, w, alto) // NOVEDAD:sin-senal-fotos: sin líneas (acta aún sin número) la marca se pone al subir
   ctx.fillStyle = '#ffffff'
   ctx.textBaseline = 'top'
   lineas.forEach((t, i) => {
     ctx.font = `${i === 0 ? '700' : '500'} ${letra}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`
     ctx.fillText(t, Math.round(letra * 0.6), h - alto + Math.round(letra * 0.5) + Math.round(i * letra * 1.35), w - letra)
   })
-  return lienzo.toDataURL('image/jpeg', 0.82)
+  return lienzo.toDataURL('image/jpeg', calidad)
 }
 
 /** Fecha y hora cortas de Colombia: «05/11/2026, 3:42 p. m.» */

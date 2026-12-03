@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { SEPARADA_A_MEDIAS, SIN_SEPARAR } from '../../shared/sinSenalFotos.js' // NOVEDAD:sin-senal-fotos
 import { firmasDe, faltantes, type Formulario } from '../../shared/formularios/index.js'
 import { faltantesLocales, huellaDatos, type Pendiente } from '../../shared/sinSenalActas.js'
 import { cola, enviarEnSerie, momentoActual, serie, subirAhora, tieneFirmaGuardada, useSinSenalActas, useVersionCola } from './colaActas.ts'
@@ -165,7 +166,12 @@ export function useActaEnTelefono({ id, local, practica, alCargarLocal, alSubir 
     },
     aparte: async () => {
       if (!actual.current) return
-      const otro = await cola.comoNueva(cuenta!, actual.current.id)
+      let otro
+      try {
+        otro = await cola.comoNueva(cuenta!, actual.current.id)
+      } catch (e) {
+        return setAviso((e as Error).message === SEPARADA_A_MEDIAS ? SEPARADA_A_MEDIAS : SIN_SEPARAR) // NOVEDAD:sin-senal-fotos
+      }
       if (!otro) return
       poner(null)
       navegar('/actas')

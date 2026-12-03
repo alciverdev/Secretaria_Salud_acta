@@ -53,7 +53,7 @@ function DatosEntidad({ e }: { e: Entidad }) {
   )
 }
 
-function Privacidad({ e, conBorrado, conSinSenal, conPendientes, conPdf, conCorreos }: { e: Entidad; conBorrado: boolean; conSinSenal: boolean; conPendientes: boolean; conPdf: boolean; conCorreos: boolean }) {
+function Privacidad({ e, conBorrado, conSinSenal, conPendientes, conPdf, conCorreos, conFotos }: { e: Entidad; conBorrado: boolean; conSinSenal: boolean; conPendientes: boolean; conPdf: boolean; conCorreos: boolean; conFotos: boolean }) {
   const canal = e.correo ? <>al correo <Enlace href={`mailto:${e.correo}`}>{e.correo}</Enlace></> : <>en la sede y por los canales oficiales de atención de la entidad</>
   return (
     <>
@@ -110,6 +110,8 @@ function Privacidad({ e, conBorrado, conSinSenal, conPendientes, conPdf, conCorr
         {conPendientes && <p>Las actas hechas sin señal, con sus datos y firmas, quedan guardadas en el celular hasta que suben al servidor, aunque se cierre la sesión. Solo la cuenta que las hizo puede verlas y subirlas.</p>}
         {/* NOVEDAD:sin-senal-correo */}
         {conCorreos && <p>Si dejas en cola el correo de un acta, los destinatarios, la aceptación de quien atiende, la fecha y tu cuenta quedan guardados en el celular hasta que salga o lo canceles, aunque cierres la sesión. El PDF no se guarda en el celular: lo arma el servidor al enviarlo.</p>}
+        {/* NOVEDAD:sin-senal-fotos */}
+        {conFotos && <p>Las fotos de evidencia que tomes o cargues en la app para Android quedan guardadas en el celular, con su fecha, hora, ubicación, municipio, el nombre de quien las tomó y tu cuenta, hasta que el servidor confirma que las recibió o hasta que las quites, aunque cierres la sesión. Mientras el acta no tiene número también se guardan el nombre del establecimiento, el tipo de acta, el municipio, de dónde salió la ubicación (la foto, el GPS del celular o el punto de la visita) y el nombre de quien tomó la foto. Solo tu cuenta puede verlas y subirlas en la app.</p>}
         {/* NOVEDAD:sin-senal-pdf */}
         {conPdf && <p>Para ver sin señal el PDF de un acta, la app para Android guarda además en el teléfono tu firma guardada y tus datos de firma; se borran al cerrar la sesión.</p>}
       </Seccion>
@@ -164,7 +166,7 @@ function Terminos({ e }: { e: Entidad }) {
   )
 }
 
-function Cookies({ conSinSenal, conPendientes, conPdf, conCorreos }: { conSinSenal: boolean; conPendientes: boolean; conPdf: boolean; conCorreos: boolean }) {
+function Cookies({ conSinSenal, conPendientes, conPdf, conCorreos, conFotos }: { conSinSenal: boolean; conPendientes: boolean; conPdf: boolean; conCorreos: boolean; conFotos: boolean }) {
   const filas: [string, string, string][] = [
     // NOVEDAD:sin-senal-lectura
     ...(conSinSenal ? [['sin-senal (solo en la app para Android)', 'Ver sin señal lo que ya consultaste: tu cuenta (sin la contraseña), actas, tu contrato y sus documentos descargados, y visitas.', 'Hasta cerrar la sesión. Sin conectarte, sirve máximo 1 día.'] as [string, string, string]] : []),
@@ -172,6 +174,8 @@ function Cookies({ conSinSenal, conPendientes, conPdf, conCorreos }: { conSinSen
     ...(conPdf ? [['sin-senal, tu firma (solo en la app para Android)', 'Tu firma guardada y tus datos de firma, para ver sin señal el PDF de un acta.', 'Hasta cerrar la sesión.'] as [string, string, string]] : []),
     // NOVEDAD:sin-senal-correo
     ...(conCorreos ? [['sin-senal-correos (solo en la app para Android)', 'Guardar los correos de actas dejados en cola: destinatarios, aceptación, fecha y cuenta.', 'Hasta que salen o los cancelas. Cerrar la sesión no los borra.'] as [string, string, string]] : []),
+    // NOVEDAD:sin-senal-fotos
+    ...(conFotos ? [['sin-senal-fotos (solo en la app para Android)', 'Guardar las fotos de evidencia en cola, con su fecha, ubicación y cuenta, hasta subirlas al servidor. Mientras el acta no tiene número, también el nombre del establecimiento, el tipo de acta, el municipio, el origen de la ubicación y el nombre de quien tomó la foto.', 'Hasta que suben o las quitas. Cerrar la sesión no las borra.'] as [string, string, string]] : []),
     // NOVEDAD:sin-senal-actas
     ...(conPendientes ? [['sin-senal-cola (solo en la app para Android)', 'Guardar las actas hechas sin señal, con sus datos y firmas, hasta subirlas al servidor (y recordar si tienes una firma guardada y la hora de tu última conexión).', 'Hasta que suben o las quitas. Cerrar la sesión no las borra.'] as [string, string, string]] : []),
     ['sesion-token', 'Mantener tu sesión abierta para no pedirte la contraseña a cada rato.', 'Hasta que cierres la sesión.'],
@@ -353,9 +357,9 @@ export default function PaginaLegal({ ruta }: { ruta: string }) {
   const p = PAGINAS_LEGALES.find((x) => x.ruta === ruta)!
   return (
     <Marco titulo={p.titulo} conVigencia>
-      {ruta === '/privacidad' && <Privacidad e={e} conBorrado={novedadAprobada(content, 'borrar-mis-datos')} conSinSenal={novedadAprobada(content, 'sin-senal-lectura')} conPendientes={novedadAprobada(content, 'sin-senal-actas')} conPdf={novedadAprobada(content, 'sin-senal-pdf')} conCorreos={novedadAprobada(content, 'sin-senal-correo')} />}
+      {ruta === '/privacidad' && <Privacidad e={e} conBorrado={novedadAprobada(content, 'borrar-mis-datos')} conSinSenal={novedadAprobada(content, 'sin-senal-lectura')} conPendientes={novedadAprobada(content, 'sin-senal-actas')} conPdf={novedadAprobada(content, 'sin-senal-pdf')} conCorreos={novedadAprobada(content, 'sin-senal-correo')} conFotos={novedadAprobada(content, 'sin-senal-fotos')} />}
       {ruta === '/terminos' && <Terminos e={e} />}
-      {ruta === '/cookies' && <Cookies conSinSenal={novedadAprobada(content, 'sin-senal-lectura')} conPendientes={novedadAprobada(content, 'sin-senal-actas')} conPdf={novedadAprobada(content, 'sin-senal-pdf')} conCorreos={novedadAprobada(content, 'sin-senal-correo')} />}
+      {ruta === '/cookies' && <Cookies conSinSenal={novedadAprobada(content, 'sin-senal-lectura')} conPendientes={novedadAprobada(content, 'sin-senal-actas')} conPdf={novedadAprobada(content, 'sin-senal-pdf')} conCorreos={novedadAprobada(content, 'sin-senal-correo')} conFotos={novedadAprobada(content, 'sin-senal-fotos')} />}
       {ruta === '/licencias' && <Licencias />}
     </Marco>
   )

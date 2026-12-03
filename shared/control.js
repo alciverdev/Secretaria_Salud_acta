@@ -1375,6 +1375,21 @@ export const NOVEDADES = [
       { ruta: '/actas', objetivo: 'actas-lista', llevaA: 'finalizada', objetivoActa: 'acta-enviar-cola', titulo: 'Envía sin señal', texto: 'En el acta finalizada, «Enviar con el PDF» sirve aun sin señal.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Enviar con el PDF', secundario: 'Sin señal queda en cola', marca: 'Ejemplo' }] } },
     ],
   },
+  // NOVEDAD:sin-senal-fotos
+  {
+    id: 'sin-senal-fotos',
+    modulo: 'App móvil',
+    titulo: 'En el celular Android las fotos de evidencia quedan en cola si no hay señal',
+    corto: 'Fotos de la visita sin señal',
+    desc: 'Solo para la app instalada en Android (y con «Evidencias de las visitas» aprobada). Sin señal, o si la subida se corta por falta de red, las fotos de evidencia se pueden tomar o cargar: quedan en cola en el celular y suben solas, de a una, cuando vuelve la señal con la app abierta (también al volver a abrirla). Sirve también en un acta finalizada sin señal que aún no ha subido: primero sube el acta y después sus fotos, que reciben ahí la marca de agua con el número. Llevan la misma marca, tamaño, fecha y hora de la toma y ubicación que hoy, y el servidor vuelve a revisar todo al recibirlas. La misma foto nunca queda dos veces: cada una lleva un identificador que el servidor recuerda. La cola no vence ni borra nada: una foto solo sale del celular cuando el servidor confirma que la tiene, o si la persona la quita con una confirmación. Si el servidor la rechaza (sin permiso, acta que no admite más) o el acta se rechaza, queda «No subió» con el motivo y los botones «Reintentar» y «Quitar». Descartar un acta pendiente avisa cuántas fotos se van con ella. La cola es de cada cuenta y cerrar la sesión no la borra. El PDF y el correo del acta no llevan las fotos. Sin esta novedad todo queda como antes.',
+    requiere: ['sin-senal-actas'],
+    soloAndroid: true,
+    // NOVEDAD:sin-senal-fotos: la lista suele estar vacía, por eso lleva ejemplo
+    pasos: [
+      { ruta: '/actas', objetivo: 'fotos-cola', titulo: 'Fotos en cola', texto: 'Sin señal, las fotos esperan aquí y suben solas.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una foto real', filas: [{ principal: 'Foto del acta · Establecimiento de Ejemplo', secundario: 'En cola: subirá cuando vuelva la señal', marca: 'Ejemplo' }] } },
+      { ruta: '/actas', objetivo: 'actas-lista', llevaA: 'finalizada', objetivoActa: 'acta-fotos-cola', titulo: 'Fotos sin señal', texto: 'En el acta finalizada, toma o carga fotos aun sin señal.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Tomar foto · Cargar fotos', secundario: 'Sin señal quedan en cola', marca: 'Ejemplo' }] } },
+    ],
+  },
   {
     id: 'primera-apertura',
     modulo: 'App móvil',
