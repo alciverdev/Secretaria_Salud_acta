@@ -1339,6 +1339,16 @@ export const NOVEDADES = [
     requiere: ['actas-digitales'],
     pasos: [{ ruta: '/actas', objetivo: 'actas-lista', llevaA: 'borrador', objetivoActa: 'acta-corrector', titulo: 'Corrige al escribir', texto: 'Si escribes mal una palabra, toca la corrección que sale abajo.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'observasion', secundario: 'Propuesta: observación', marca: 'Cambiar' }] } }],
   },
+  // NOVEDAD:corrector-toda-el-acta
+  {
+    id: 'corrector-toda-el-acta',
+    modulo: 'Actas',
+    titulo: 'Panel de revisión de ortografía, siempre activo, para toda el acta',
+    corto: 'Panel de ortografía para toda el acta',
+    desc: 'El corrector mostraba solo los errores del cuadro donde se estaba escribiendo. Ahora hay un panel «Revisión · Ortografía», como el de un procesador de textos, siempre activo mientras se llena el acta: revisa todos los cuadros a la vez, muestra la frase con la palabra marcada, y las sugerencias; no hay opción de omitir: se toma una sugerencia o se toca «Cambiar a mano», y con «Anterior» y «Siguiente» lleva a cada error. En computador ancho va a un lado; en celular, abajo. Sigue sin cambiar nada solo. Sin esta novedad todo sigue como hoy.',
+    requiere: ['actas-corrector-ortografico'],
+    pasos: [{ ruta: '/actas', objetivo: 'actas-lista', llevaA: 'borrador', objetivoActa: 'acta-corrector', titulo: 'Panel de revisión', texto: 'Muestra los errores; toca una sugerencia o cambia a mano.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Revisión · Ortografía · 1 de 3', secundario: 'observasion · propuesta: observación', marca: 'Siguiente' }] } }],
+  },
   {
     id: 'primera-apertura',
     modulo: 'App móvil',

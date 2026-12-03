@@ -368,7 +368,7 @@ test('la novedad está registrada: nueva, con su guía, justo antes de «primera
   assert.deepEqual(n.requiere, ['contratos-ficha-unica'])
   assert.deepEqual(n.perm, ['usuarios.admin', 'contratos.adiciones'])
   assert.ok(n.corto.split(' ').length <= 8, n.corto)
-  assert.equal(NOVEDADES.indexOf(n) + 27, NOVEDADES.findIndex((x) => x.id === 'primera-apertura')) // «contratos-adiciones-fechas», «seguridad-ronda-1», «contratos-adiciones-pago-unico» y «contratos-adiciones-rp2-valor» van entre las dos
+  assert.equal(NOVEDADES.indexOf(n) + 28, NOVEDADES.findIndex((x) => x.id === 'primera-apertura')) // «contratos-adiciones-fechas», «seguridad-ronda-1», «contratos-adiciones-pago-unico» y «contratos-adiciones-rp2-valor» van entre las dos
   assert.equal(NOVEDADES[NOVEDADES.indexOf(n) - 1].id, 'contratos-elegir-dato')
   assert.deepEqual(n.pasos.map((p) => p.objetivo), ['cargar-adiciones', 'adiciones-origen', 'adiciones-vista-previa'])
   const { PERMISOS, permisosOfrecidos } = await import('../shared/visitas.js')

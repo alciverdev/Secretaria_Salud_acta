@@ -240,7 +240,7 @@ export default function App() {
   const local = sinSenalActas ? RUTA_LOCAL.exec(ruta)?.[1] : undefined // NOVEDAD:sin-senal-actas: un acta que solo está en este celular
   // NOVEDAD:actas-corrector-ortografico: el hueco queda siempre, para que aprobarla no vuelva a montar el acta abierta
   const corrector = novedadAprobada(content, 'actas-corrector-ortografico')
-  const conCorrector = (editor: ReactNode) => <>{corrector && <CorrectorOrtografico />}{editor}</>
+  const conCorrector = (editor: ReactNode) => <>{corrector && <CorrectorOrtografico todo={novedadAprobada(content, 'corrector-toda-el-acta') /* NOVEDAD:corrector-toda-el-acta */} />}{editor}</>
   const paginaDe = (s: Seccion) =>
     digitales && s.ruta === '/actas'
       ? enPractica && completos && novedadAprobada(content, 'guia-acta-practica') // NOVEDAD:guia-acta-practica

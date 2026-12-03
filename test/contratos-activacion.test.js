@@ -101,7 +101,7 @@ test('la novedad está registrada: nueva, con su guía de 3 pasos, solo para qui
   assert.equal(n.pasos.length, 3)
   assert.ok(n.corto.split(/\s+/).length <= 8, n.corto)
   assert.equal(NOVEDADES.indexOf(n) - 1, NOVEDADES.findIndex((x) => x.id === 'contratos-actas-inicio'))
-  assert.equal(NOVEDADES.indexOf(n) + 31, NOVEDADES.findIndex((x) => x.id === 'primera-apertura')) // «eliminar-logico», «contratos-ficha-unica», «contratos-elegir-dato», «contratos-adiciones», «contratos-adiciones-fechas», «seguridad-ronda-1», «contratos-adiciones-pago-unico» y «contratos-adiciones-rp2-valor» van entre las dos
+  assert.equal(NOVEDADES.indexOf(n) + 32, NOVEDADES.findIndex((x) => x.id === 'primera-apertura')) // «eliminar-logico», «contratos-ficha-unica», «contratos-elegir-dato», «contratos-adiciones», «contratos-adiciones-fechas», «seguridad-ronda-1», «contratos-adiciones-pago-unico» y «contratos-adiciones-rp2-valor» van entre las dos
   assert.deepEqual(n.pasos.map((p) => p.ruta), ['/contratos', '/contratos', '/contratos'])
   assert.equal(new Set(n.pasos.map((p) => p.objetivo)).size, 3)
   // los tres objetivos existen en las pantallas reales; los dos que viven en la ficha de un contrato real traen su ejemplo rotulado

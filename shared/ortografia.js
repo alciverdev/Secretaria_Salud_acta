@@ -158,7 +158,7 @@ export function crearCorrector(aff, dic, extras = []) {
    * palabra que aún se está escribiendo. No se revisan correos, enlaces, códigos con números, siglas cortas ni nombres
    * propios (mayúscula en medio de la frase), salvo que solo les falte la tilde.
    */
-  function revisar(texto, { escribiendo = -1, ignoradas = new Set(), max = 5 } = {}) {
+  function revisar(texto, { escribiendo = -1, ignoradas = new Set(), max = 5, propuestas: cuantas = 3 } = {}) {
     const limpio = String(texto).replace(/\S*(?:@|:\/\/|www\.)\S*/g, (m) => ' '.repeat(m.length))
     const todoMayus = limpio === limpio.toLocaleUpperCase('es') && /\s/.test(limpio.trim())
     const errores = []
@@ -171,7 +171,7 @@ export function crearCorrector(aff, dic, extras = []) {
       const mayus = palabra === palabra.toLocaleUpperCase('es')
       if (mayus && (palabra.length <= (todoMayus ? 3 : 5))) continue
       const propio = !mayus && /^\p{Lu}/u.test(palabra) && !/(^|[.!?:\n])\s*$/.test(limpio.slice(0, inicio))
-      let propuestas = sugerencias(palabra)
+      let propuestas = sugerencias(palabra, cuantas)
       if (propio) {
         const plano = (s) => s.toLocaleLowerCase('es').replace(/[áéíóúü]/g, (c) => SIN_TILDE[c])
         propuestas = propuestas.filter((s) => plano(s) === plano(palabra))
