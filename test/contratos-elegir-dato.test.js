@@ -74,7 +74,7 @@ test('la novedad está registrada: nueva, requiere la ficha única, corto de 8 p
   assert.equal(n.pasos.length, 1)
   assert.deepEqual(n.perm, ['usuarios.admin', 'contratos.actas', 'contratos.cargar'])
   assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 1].id, 'contratos-adiciones') // «contratos-adiciones» va entre las dos
-  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 32].id, 'primera-apertura')
+  assert.equal(NOVEDADES[NOVEDADES.indexOf(n) + 33].id, 'primera-apertura')
   assert.match(n.pasos[0].ejemplo.etiqueta, /ilustrativo/i)
   assert.ok(n.pasos[0].ejemplo.filas.every((f) => f.principal.length <= 70 && (f.secundario ?? '').length <= 70))
   const ficha = fs.readFileSync('src/pages/contratos/Ficha.tsx', 'utf8')

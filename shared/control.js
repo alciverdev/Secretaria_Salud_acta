@@ -1390,6 +1390,18 @@ export const NOVEDADES = [
       { ruta: '/actas', objetivo: 'actas-lista', llevaA: 'finalizada', objetivoActa: 'acta-fotos-cola', titulo: 'Fotos sin señal', texto: 'En el acta finalizada, toma o carga fotos aun sin señal.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'Tomar foto · Cargar fotos', secundario: 'Sin señal quedan en cola', marca: 'Ejemplo' }] } },
     ],
   },
+  // NOVEDAD:toque-44px-acta
+  {
+    id: 'toque-44px-acta',
+    modulo: 'Diseño',
+    titulo: 'Cinco botones pequeños del celular son más fáciles de tocar',
+    corto: 'Botones pequeños más fáciles de tocar',
+    desc: 'En el celular o la tableta, unos pocos botones que todavía quedaban un poco pequeños para el dedo crecen un poco: la campana de «Notificaciones», el enlace «la página de datos personales» junto a las firmas del acta, los botones de acercar y alejar el mapa al marcar la visita, el botón «No» cuando se pregunta si quitar una foto y la etiqueta de un correo muy corto al escribir a quién enviar el acta. Nada más cambia, y en el computador todo se ve igual. Sin esta novedad todo sigue como hoy.',
+    pasos: [
+      { ruta: '/inicio', objetivo: 'campana', titulo: 'La campana', texto: 'En el celular, la campana ahora es más fácil de tocar.' },
+      { ruta: '/actas', objetivo: 'actas-lista', llevaA: 'finalizada', objetivoActa: 'acta-privacidad', titulo: 'Enlace de datos', texto: 'En las firmas del acta, este enlace ahora se toca mejor.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'la página de datos personales', secundario: 'Enlace junto a las firmas de quien atiende', marca: 'Ejemplo' }] } },
+    ],
+  },
   {
     id: 'primera-apertura',
     modulo: 'App móvil',

@@ -401,6 +401,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
   const puedeBorrar = !practica && novedadAprobada(content, 'actas-borrar-borradores') && puede(usuario, 'actas.borrar')
   // «Política de tratamiento de datos»: aviso de privacidad antes de que firme quien atiende la visita
   const conPrivacidad = novedadAprobada(content, 'legal-privacidad')
+  const conEnlaceGuiado = novedadAprobada(content, 'toque-44px-acta') // NOVEDAD:toque-44px-acta — la guía señala el enlace de datos personales
   // «Correo del acta: aceptación y baja»: el correo solo sale si quien atiende aceptó recibirlo
   const conAceptacion = novedadAprobada(content, 'correo-acepta-baja')
   const [acepta, setAcepta] = useState(false)
@@ -1189,7 +1190,7 @@ export default function EditorActa({ id, practica, local }: { id: number; practi
                 {conPrivacidad && g.grupo === 'establecimiento' && (
                   <p className="rounded-xl bg-sky-50 p-3 text-xs text-slate-700">
                     <strong>Aviso de privacidad para quien atiende la visita:</strong> la Secretaría de Salud Departamental del Cesar trata los datos de este documento para ejercer sus funciones de inspección, vigilancia y control sanitario (Ley 1581 de 2012). Puede conocerlos, actualizarlos y rectificarlos; la política está en{' '}
-                    <a href="#/privacidad" target="_blank" rel="noopener" className="font-medium text-sky-800 underline">la página de datos personales</a>.
+                    <a href="#/privacidad" data-guia={conEnlaceGuiado ? 'acta-privacidad' : undefined} target="_blank" rel="noopener" className="font-medium text-sky-800 underline">la página de datos personales</a>.
                   </p>
                 )}
                 {Array.from({ length: g.cantidad }, (_, i) => (

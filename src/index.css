@@ -178,3 +178,15 @@
 @media (pointer: coarse), (max-width: 767px) {
   [data-toque44-menu] button[data-guia='menu-cuenta'] { width: 44px; height: 44px; }
 }
+
+/* NOVEDAD:toque-44px-acta — lo poco que seguía por debajo de 44 px con «toque-44px» y «toque-44px-menu»: App pone data-toque44-acta en <html> */
+@media (pointer: coarse), (max-width: 767px) {
+  /* la campana de «Notificaciones» (size-11 medía 42 px) */
+  [data-toque44-acta] button[data-guia='campana'] { width: 44px; height: 44px; }
+  /* los angostos: «No» al quitar una foto y la etiqueta de un correo muy corto */
+  [data-toque44-acta] [data-acta-id] button[data-toque-no-quitar], [data-toque44-acta] [data-acta-id] button[aria-label^='Editar a '] { min-width: 44px; min-height: 44px; }
+  /* el enlace de datos personales junto a las firmas: crece el área de toque sin separar los renglones */
+  [data-toque44-acta] [data-acta-id] a[href='#/privacidad'] { display: inline-flex; align-items: center; min-height: 44px; padding-block: 0; margin-block: -0.75rem; }
+  /* acercar y alejar el mapa de la visita («celular-comodo» los deja en 2.75rem, que en pantallas angostas no llega a 44) */
+  [data-toque44-acta] [data-guia='actas-visita'] .leaflet-control-zoom a { width: 44px !important; height: 44px !important; line-height: 44px !important; }
+}

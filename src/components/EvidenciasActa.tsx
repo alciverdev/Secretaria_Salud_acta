@@ -296,7 +296,7 @@ export default function EvidenciasActa({ acta, def, propia, visita, evidencias, 
                         <span className="flex items-center gap-2 text-sm">
                           ¿Quitar esta foto?
                           <button type="button" onClick={() => borrar(e.id)} className="min-h-11 rounded-lg bg-red-700 px-3 font-semibold text-white">Sí, quitar</button>
-                          <button type="button" onClick={() => setQuitar(null)} className="min-h-11 rounded-lg border border-slate-300 px-3">No</button>
+                          <button type="button" data-toque-no-quitar onClick={() => setQuitar(null)} className="min-h-11 rounded-lg border border-slate-300 px-3">No</button>
                         </span>
                       )}
                     </div>

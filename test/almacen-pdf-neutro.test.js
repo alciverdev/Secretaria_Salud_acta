@@ -28,7 +28,7 @@ test('registro: interna, sin guía, justo después de arranque-recuperable y ant
   const i = ids.indexOf('almacen-pdf-neutro')
   assert.equal(ids[i - 1], 'arranque-recuperable')
   assert.equal(ids[i + 1], 'pdf-guardado-cargas')
-  assert.equal(ids[i + 22], 'primera-apertura')
+  assert.equal(ids[i + 23], 'primera-apertura')
   assert.equal(NOVEDADES[i].interna, true)
   assert.ok(!NOVEDADES[i].pasos)
   assert.ok(NOVEDADES[i].corto.split(' ').length <= 8)

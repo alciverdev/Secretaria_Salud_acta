@@ -337,7 +337,7 @@ test('registro y guía: antes de «primera-apertura», requiere la parte 2, solo
   const x = NOVEDADES.find((y) => y.id === ID_FOTOS)
   assert.ok(x && x.soloAndroid && !x.interna && !x.retro && x.pasos.length === 2)
   assert.deepEqual(x.requiere, ['sin-senal-actas'])
-  assert.equal(ids.indexOf(ID_FOTOS) + 1, ids.indexOf('primera-apertura'))
+  assert.equal(ids.indexOf(ID_FOTOS) + 2, ids.indexOf('primera-apertura')) // entre ellas, los botones pequeños de «toque-44px-acta»
   assert.ok(x.corto.split(/\s+/).length <= 8)
   assert.equal(novedadAprobada({}, ID_FOTOS), false)
   assert.ok(leer('src/components/FotosEnCola.tsx').includes('data-guia="fotos-cola"'))

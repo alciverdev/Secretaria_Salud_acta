@@ -178,7 +178,7 @@ test('registro y guía: antes de «primera-apertura», requiere la parte 2, solo
   const n = NOVEDADES.find((x) => x.id === ID_PDF)
   assert.ok(n && n.soloAndroid && !n.interna && !n.retro && n.pasos.length === 1)
   assert.deepEqual(n.requiere, ['sin-senal-actas'])
-  assert.equal(ids.indexOf(ID_PDF) + 3, ids.indexOf('primera-apertura')) // entre ellas, el correo en cola
+  assert.equal(ids.indexOf(ID_PDF) + 4, ids.indexOf('primera-apertura')) // entre ellas, el correo en cola
   assert.ok(n.corto.split(/\s+/).length <= 8)
   assert.equal(novedadAprobada({}, ID_PDF), false)
   assert.ok(leer('src/components/PendientesActas.tsx').includes('data-guia="actas-pendientes"'))

@@ -194,6 +194,13 @@ export default function App() {
     else delete document.documentElement.dataset.toque44Menu
   }, [toqueMenu])
 
+  // NOVEDAD:toque-44px-acta — los pocos botones que seguían por debajo de 44 px en el celular (ver index.css)
+  const toqueActa = novedadAprobada(content, 'toque-44px-acta')
+  useEffect(() => {
+    if (toqueActa) document.documentElement.dataset.toque44Acta = ''
+    else delete document.documentElement.dataset.toque44Acta
+  }, [toqueActa])
+
   // «App accesible»: foco visible, sin animaciones si el equipo pide menos movimiento (ver index.css)
   const accesible = novedadAprobada(content, 'app-accesible')
   useEffect(() => {

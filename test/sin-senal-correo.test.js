@@ -350,7 +350,7 @@ test('registro y guía: antes de «primera-apertura», requiere la parte 2, solo
   const x = NOVEDADES.find((y) => y.id === ID_CORREO)
   assert.ok(x && x.soloAndroid && !x.interna && !x.retro && x.pasos.length === 2)
   assert.deepEqual(x.requiere, ['sin-senal-actas'])
-  assert.equal(ids.indexOf(ID_CORREO) + 2, ids.indexOf('primera-apertura')) // entre ellas, las fotos en cola
+  assert.equal(ids.indexOf(ID_CORREO) + 3, ids.indexOf('primera-apertura')) // entre ellas, las fotos en cola
   assert.ok(x.corto.split(/\s+/).length <= 8)
   assert.equal(novedadAprobada({}, ID_CORREO), false)
   assert.ok(leer('src/components/CorreoEnCola.tsx').includes('data-guia="correos-cola"'))
