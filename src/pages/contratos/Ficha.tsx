@@ -68,7 +68,7 @@ function TextoLargo({ t, nombre }: { t: string; nombre: string }) {
   const [abierto, setAbierto] = useState(false)
   if (t.length <= LARGO) return <>{t}</>
   return (
-    <div className="max-w-prose space-y-2">
+    <div data-guia="ficha-texto-largo" className="max-w-prose space-y-2">
       {abierto ? t.split(/(?=PAR[AÁ]GRAFO\s)/i).map((p, i) => <p key={i}>{p.trim()}</p>) : <p>{t.slice(0, t.lastIndexOf(' ', LARGO) || LARGO)}…</p>}
       <button type="button" aria-expanded={abierto} aria-label={`${abierto ? 'Ver menos' : 'Ver todo'}: ${nombre}`} onClick={() => setAbierto(!abierto)} className="min-h-[44px] min-w-[44px] font-semibold text-sky-800 underline">{abierto ? 'Ver menos' : 'Ver todo'}</button>
     </div>
@@ -388,6 +388,8 @@ export default function FichaContrato({ id, propia = false }: { id: number; prop
   const [d, setD] = useState<Detalle | null>(null)
   const [error, setError] = useState('')
   const claro = useNovedad('mi-contrato-mas-claro') && propia // NOVEDAD:mi-contrato-mas-claro: en «Mi contrato» no sale ese aviso (aunque la persona tenga permisos) y los textos largos van recogidos
+  const recogidosAdmin = useNovedad('contratos-textos-recogidos') && !propia // NOVEDAD:contratos-textos-recogidos: en «Contratos» los textos largos van a todo lo ancho, recortados y por párrafos
+  const recoger = claro || recogidosAdmin
   const sinSenal = useSinSenalActivo() // NOVEDAD:sin-senal-lectura: al cargar bien se quita el aviso de fallo anterior (solo en Android con la novedad)
   const cargar = useCallback(() => api<{ contrato: Detalle }>(`/contratos/${id}`).then((r) => { if (sinSenal) setError(''); setD(r.contrato) }).catch((e) => setError(e instanceof ApiError ? e.message : 'No se pudo cargar la ficha.')), [id, sinSenal])
   const vuelta = useVueltaDeSenal(propia) // NOVEDAD:sin-senal-lectura: «Mi contrato» se refresca al volver la señal
@@ -423,13 +425,13 @@ export default function FichaContrato({ id, propia = false }: { id: number; prop
           {d.adiciones?.length ? <SeccionAdiciones lista={d.adiciones} total={d.valorContrato} id={d.id} puedeRp2={!propia && d.puedeEscribirRp2} alCambiar={() => void cargar()} /> : null}
           {!propia && d.activacion ? <ActivarCuenta id={d.id} cuenta={d.cuenta} act={d.activacion} alCambiar={() => void cargar()} /> : null}
           {!claro && vig?.diferencias.length ? <AvisoDiferencias lista={vig.diferencias} id={d.id} elegir={vig.puedeElegir !== undefined} puede={!propia && Boolean(vig.puedeElegir)} alCambiar={() => void cargar()} /> : null}
-          {vig ? <SeccionCdp v={vig} claro={claro} /> : null}
+          {vig ? <SeccionCdp v={vig} claro={recoger} /> : null}
           {GRUPOS.filter((g) => !(vig && g.titulo === 'CDP y rubro')).map((g) => (
             <section key={g.titulo} className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
               <h3 className="font-bold">{g.titulo}</h3>
               <dl className="grid gap-2 text-sm sm:grid-cols-2">
                 {g.campos.filter(([k]) => f[k] !== undefined && f[k] !== '' && f[k] !== null).map(([k, r]) => (
-                  <div key={k} className={k === 'objeto' || (claro && String(vig?.campos[k]?.valor ?? f[k]).length > LARGO) ? 'sm:col-span-2' : ''}><dt className="text-slate-500">{r}{vig?.campos[k] ? <Origen o={vig.campos[k].origen} /> : null}</dt><dd className="break-words">{claro ? <TextoLargo t={String(vig?.campos[k]?.valor ?? f[k])} nombre={r} /> : vig?.campos[k] ? String(vig.campos[k].valor) : String(f[k])}</dd></div>
+                  <div key={k} className={k === 'objeto' || (recoger && String(vig?.campos[k]?.valor ?? f[k]).length > LARGO) ? 'sm:col-span-2' : ''}><dt className="text-slate-500">{r}{vig?.campos[k] ? <Origen o={vig.campos[k].origen} /> : null}</dt><dd className="break-words">{recoger ? <TextoLargo t={String(vig?.campos[k]?.valor ?? f[k])} nombre={r} /> : vig?.campos[k] ? String(vig.campos[k].valor) : String(f[k])}</dd></div>
                 ))}
               </dl>
             </section>

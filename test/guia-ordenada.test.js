@@ -31,7 +31,7 @@ const ARCHIVOS = {
   '/nueva': src('pages/ActasDigitales.tsx', 'components/MarcarVisita.tsx'),
   '/actas': src('pages/ActasDigitales.tsx', 'components/FiltroConcepto.tsx', 'components/PendientesActas.tsx'),
   '/mi-contrato': src('pages/MiContrato.tsx', 'pages/contratos/Ficha.tsx'),
-  '/actas/practica': src('pages/EditorActa.tsx'),
+  '/actas/practica': src('pages/EditorActa.tsx', 'components/CorrectorOrtografico.tsx'),
   '/actas/practica/final': src('pages/EditorActa.tsx'),
   '/contratos': src('pages/Contratos.tsx'),
   '/contratos/cargar': src('pages/contratos/Cargar.tsx', 'components/GuardarPdf.tsx'),
@@ -47,7 +47,7 @@ const ARCHIVOS = {
   '/ajustes': src('pages/Ajustes.tsx', 'components/MiFirma.tsx', 'components/FotoPerfil.tsx', 'components/AjustesLegal.tsx', 'components/Papelera.tsx'),
 }
 const LLEVA = {
-  borrador: src('pages/EditorActa.tsx', 'components/EvidenciasActa.tsx'),
+  borrador: src('pages/EditorActa.tsx', 'components/EvidenciasActa.tsx', 'components/CorrectorOrtografico.tsx'),
   finalizada: src('pages/EditorActa.tsx', 'components/EvidenciasActa.tsx'),
   contrato: src('pages/contratos/Ficha.tsx'),
   'contrato-activable': src('pages/contratos/Ficha.tsx'),
@@ -72,7 +72,7 @@ test('registro: nueva, con guía de 1 paso, justo después de «filtro-por-conce
   assert.equal(ids.indexOf('guia-ordenada') + 1, ids.indexOf('sin-senal-lectura')) // «sin-senal-lectura» va entre ella y «primera-apertura»
   assert.equal(ids.indexOf('sin-senal-lectura') + 1, ids.indexOf('sin-senal-actas')) // y su parte 2, antes de «primera-apertura»
   assert.equal(ids.indexOf('sin-senal-actas') + 1, ids.indexOf('acta-fecha-del-dia'))
-  assert.equal(ids.indexOf('acta-fecha-del-dia') + 7, ids.indexOf('primera-apertura')) // entre ellas, seis correcciones
+  assert.equal(ids.indexOf('acta-fecha-del-dia') + 10, ids.indexOf('primera-apertura')) // entre ellas, seis correcciones
   assert.ok(n.corto.split(/\s+/).length <= 8)
   assert.equal(n.pasos.length, 1)
   assert.ok(existentes.has(n.pasos[0].objetivo))
@@ -94,7 +94,7 @@ test('guía nueva: módulos en orden, topes de pasos y límites de título y tex
   const { GUIA_ORDENADA } = await import('../shared/guia.js')
   assert.deepEqual(GUIA_ORDENADA.map((m) => m.modulo), ORDEN)
   for (const m of [...GUIA_ORDENADA.filter((x) => x.modulo !== 'llenar'), sinPractica(GUIA_ORDENADA)]) {
-    const tope = (({ contratos: 16, llenar: 10, ajustes: 7 })[m.modulo] ?? 6)
+    const tope = (({ contratos: 17, llenar: 10, ajustes: 7 })[m.modulo] ?? 6)
     const cuantos = m.pasos.filter((p) => !['sin-senal-lectura', 'sin-senal-actas', 'sin-senal-formatos'].includes(p.novedad) && !(m.modulo === 'llenar' && p.novedad === 'acta-fecha-del-dia')).length // sin señal: solo Android; el de la fecha SUSTITUYE a otro (abajo se mide lo que de verdad se ve)
     assert.ok(cuantos >= 3 && cuantos <= tope, `${m.modulo}: ${cuantos} pasos`)
     for (const p of m.pasos) {
@@ -529,7 +529,7 @@ test('«Llenar un acta» recorre el acta de práctica: no pide ningún acta crea
   const todo = GUIA_ORDENADA.find((x) => x.modulo === 'llenar')
   const m = { ...todo, pasos: todo.pasos.filter((p) => [p.conNovedad].flat().includes('guia-acta-practica')) }
   assert.equal(m.ruta, '/actas') // mismo acceso que Actas
-  assert.deepEqual(m.pasos.map((p) => p.objetivo), ['acta-practica', 'acta-datos', 'acta-fecha', 'acta-aspectos', 'acta-hallazgos', 'acta-medida', 'acta-firmas', 'acta-autoguardado', 'acta-finalizar', 'acta-ver-pdf', 'acta-enviar', 'acta-evidencias'])
+  assert.deepEqual(m.pasos.map((p) => p.objetivo), ['acta-practica', 'acta-corrector', 'acta-datos', 'acta-fecha', 'acta-aspectos', 'acta-hallazgos', 'acta-medida', 'acta-firmas', 'acta-autoguardado', 'acta-finalizar', 'acta-ver-pdf', 'acta-enviar', 'acta-evidencias'])
   // ningún paso busca, abre ni depende de un acta de la persona
   for (const p of m.pasos) assert.ok(p.ruta.startsWith('/actas/practica') && !p.llevaA && !p.soloPropia && !p.objetivoActa, p.titulo)
   const base = { aprobada: (id) => id === 'actas-formatos-completos' || id === 'guia-acta-practica', permitido: () => true, ruta: () => true }

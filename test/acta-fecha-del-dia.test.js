@@ -208,7 +208,7 @@ test('registro, guía y pantallas', async () => {
   const n = NOVEDADES.find((x) => x.id === 'acta-fecha-del-dia')
   assert.ok(n && !n.interna && !n.retro && !n.soloAndroid)
   assert.deepEqual(n.requiere, ['actas-digitales'], 'no depende del trabajo sin señal')
-  assert.equal(ids.indexOf(n.id) + 7, ids.indexOf('primera-apertura'))
+  assert.equal(ids.indexOf(n.id) + 10, ids.indexOf('primera-apertura'))
   assert.ok(n.corto.split(/\s+/).length <= 8)
   assert.equal(novedadAprobada({}, n.id), false)
   assert.equal(n.pasos.length, 1)

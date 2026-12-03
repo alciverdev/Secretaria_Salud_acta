@@ -122,6 +122,10 @@ export default function Evidencias() {
   const conFiltroConcepto = useNovedad('filtro-por-concepto') // NOVEDAD:filtro-por-concepto
   const [concepto, setConcepto] = useState<Concepto>('')
   const porAnio = useNovedad('evidencias-por-anio')
+  const conFiltroPersona = useNovedad('evidencias-filtro-persona') // NOVEDAD:evidencias-filtro-persona
+  const [persona, setPersona] = useState('')
+  const cargaron = useMemo(() => [...new Map((actas ?? []).filter((a) => a.evidencias.length).map((a) => [String(a.autor.id), a.autor.nombre || 'Sin nombre']))].sort((x, y) => orden(x[1], y[1])), [actas])
+  const quien = conFiltroPersona && cargaron.some(([id]) => id === persona) ? persona : ''
   const NIVELES_USO = porAnio ? NIVELES_ANIO : NIVELES
 
   const recargar = useCallback(() => {
@@ -132,7 +136,7 @@ export default function Evidencias() {
   useEffect(recargar, [recargar])
 
   // las actas del nivel donde se está (lo elegido en cada nivel anterior)
-  const base = useMemo(() => (actas ?? []).filter((a) => !conFiltroConcepto || !concepto || a.concepto === concepto), [actas, conFiltroConcepto, concepto]) // NOVEDAD:filtro-por-concepto
+  const base = useMemo(() => (actas ?? []).filter((a) => (!conFiltroConcepto || !concepto || a.concepto === concepto) && (!quien || (String(a.autor.id) === quien && a.evidencias.length > 0))), [actas, conFiltroConcepto, concepto, quien] /* NOVEDAD:evidencias-filtro-persona */) // NOVEDAD:filtro-por-concepto
   const enCamino = useMemo(() => base.filter((a) => camino.every((k, i) => NIVELES_USO[i].clave(a) === k)), [base, camino])
   const nivel = camino.length < NIVELES_USO.length ? NIVELES_USO[camino.length] : null
   const opciones = useMemo(() => {
@@ -181,17 +185,26 @@ export default function Evidencias() {
           ))}
         </nav>
         {conFiltroConcepto && <FiltroConcepto valor={concepto} alCambiar={setConcepto} />}
+        {conFiltroPersona && (
+          <label data-guia="evid-persona" data-vacio={actas !== null && !cargaron.length ? '' : undefined} className="block space-y-1 text-sm">
+            <span className="font-semibold">Quién cargó evidencias</span>
+            <select value={quien} onChange={(e) => { setPersona(e.target.value); setCamino([]) }} className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 sm:max-w-md">
+              <option value="">Todas las personas</option>
+              {cargaron.map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
+            </select>
+          </label>
+        )}
       </div>
 
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {!actas && !error && <p className="text-slate-500">Cargando las evidencias…</p>}
       {actas && !actas.length && <p className="text-slate-600">Todavía no hay actas finalizadas. Al finalizar un acta, carga sus fotos desde el acta.</p>}
 
-      {actas && actas.length > 0 && conFiltroConcepto && concepto && !base.length && <p className="text-slate-600">Ninguna acta tiene ese concepto.</p>}
+      {actas && actas.length > 0 && conFiltroConcepto && concepto && !base.length && <p className="text-slate-600">{quien ? 'Esa persona no tiene actas con ese concepto.' : 'Ninguna acta tiene ese concepto.'}</p>}
       {actas && actas.length > 0 && !viendoActas && nivel && (
         <section data-evid-nivel={nivel.titulo} data-guia="evid-carpetas" className="space-y-2">
           <h3 className="text-xs font-semibold tracking-wider text-sky-800 uppercase">{nivel.plural}</h3>
-          <Paginado items={opciones} siempre reinicio={`${camino.join('/')}|${concepto}`} etiqueta={nivel.plural.toLowerCase()}>
+          <Paginado items={opciones} siempre reinicio={`${camino.join('/')}|${concepto}|${quien}`} etiqueta={nivel.plural.toLowerCase()}>
             {(pagina) => (
               <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
                 {pagina.map((o) => (
@@ -218,7 +231,7 @@ export default function Evidencias() {
         <section data-evid-nivel="actas" className="space-y-2">
           <h3 className="text-xs font-semibold tracking-wider text-sky-800 uppercase">{buscar.trim() ? `Resultados · ${contar(resultados)}` : `Actas · ${contar(resultados)}`}</h3>
           {!resultados.length && <p className="text-sm text-slate-600">Ningún acta coincide con «{buscar}»{camino.length ? ' aquí. Prueba desde «Todas».' : '.'}</p>}
-          <Paginado items={resultados} siempre reinicio={`${camino.join('/')}|${buscar}|${concepto}`} etiqueta="actas">
+          <Paginado items={resultados} siempre reinicio={`${camino.join('/')}|${buscar}|${concepto}|${quien}`} etiqueta="actas">
             {(pagina) => <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">{pagina.map((a) => <TarjetaActa key={a.id} a={a} recargar={recargar} />)}</ul>}
           </Paginado>
         </section>

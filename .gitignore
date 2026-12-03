@@ -33,6 +33,7 @@ documents/
 .env*
 server/descargas/
 public/modelos/
+public/diccionario/
 
 graphify-out/
 

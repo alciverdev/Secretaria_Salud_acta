@@ -1308,6 +1308,37 @@ export const NOVEDADES = [
     desc: 'Un carácter invisible no permitido en lo que se envía a la app causaba «Error del servidor». Ahora responde «Texto no válido» y no se guarda nada. Sin esta novedad todo sigue como hoy.',
     interna: true,
   },
+  // NOVEDAD:contratos-textos-recogidos
+  {
+    id: 'contratos-textos-recogidos',
+    modulo: 'Usuarios',
+    titulo: 'En la ficha del contrato los textos largos salen recogidos y por párrafos',
+    corto: 'Textos largos recogidos en la ficha',
+    desc: 'En «Contratos», los textos largos de la ficha (como la forma de pago) salen a todo lo ancho, recortados, con el botón «Ver todo», y al abrirlos van separados por parágrafos. El texto no cambia. Sin esta novedad todo sigue como hoy.',
+    requiere: ['contratos-carga'],
+    perm: ['usuarios.admin', 'contratos.ver', 'contratos.cargar', 'contratos.actas'],
+    pasos: [{ ruta: '/contratos', llevaA: 'contrato', objetivoActa: 'ficha-texto-largo', objetivo: 'ficha-texto-largo', titulo: 'Textos más cortos', texto: 'Los textos largos salen recortados: toca «Ver todo» para leerlos por párrafos.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es una ficha real', filas: [{ principal: 'Forma de pago: EL DEPARTAMENTO PAGARÁ…', secundario: 'Recortado; se abre por párrafos', marca: 'Ver todo' }] } }],
+  },
+  // NOVEDAD:evidencias-filtro-persona
+  {
+    id: 'evidencias-filtro-persona',
+    modulo: 'Evidencias',
+    titulo: 'En Evidencias se puede escoger quién cargó las fotos',
+    corto: 'Evidencias por quien las cargó',
+    desc: 'En Evidencias aparece una lista desplegable «Quién cargó evidencias» con los nombres de quienes han subido fotos (solo de las actas que cada quien ya puede ver). Al escoger un nombre, las carpetas y la búsqueda muestran sus actas con fotos; «Todas las personas» vuelve a todo. Sin esta novedad todo sigue como hoy.',
+    requiere: ['evidencias'],
+    pasos: [{ ruta: '/evidencias', objetivo: 'evid-persona', titulo: 'Escoge la persona', texto: 'Mira las evidencias de quien las cargó.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no son personas reales', filas: [{ principal: 'Quién cargó evidencias', secundario: 'Persona de Ejemplo', marca: 'Escoger' }] } }],
+  },
+  // NOVEDAD:actas-corrector-ortografico
+  {
+    id: 'actas-corrector-ortografico',
+    modulo: 'Actas',
+    titulo: 'Corrector de ortografía al llenar las actas',
+    corto: 'Corrector de ortografía en las actas',
+    desc: 'Al llenar un acta, si una palabra queda mal escrita sale enseguida un recuadro con la palabra y sus correcciones: se cambia con un toque, o se toca «Dejar así». Nunca cambia nada solo. Usa un diccionario de español de Colombia que viaja con la app: lo que se escribe no se envía a ningún servicio y funciona sin señal. No revisa nombres, direcciones, correos, números ni siglas cortas, y no detecta una palabra que existe pero va en otro sentido (por ejemplo «esta» en vez de «está»). Sin esta novedad todo sigue como hoy.',
+    requiere: ['actas-digitales'],
+    pasos: [{ ruta: '/actas', objetivo: 'actas-lista', llevaA: 'borrador', objetivoActa: 'acta-corrector', titulo: 'Corrige al escribir', texto: 'Si escribes mal una palabra, toca la corrección que sale abajo.', ejemplo: { etiqueta: 'Ejemplo ilustrativo, no es un acta real', filas: [{ principal: 'observasion', secundario: 'Propuesta: observación', marca: 'Cambiar' }] } }],
+  },
   {
     id: 'primera-apertura',
     modulo: 'App móvil',

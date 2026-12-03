@@ -15,6 +15,7 @@ import Permisos from './pages/Permisos.tsx'
 import Componentes from './pages/Componentes.tsx'
 import ActasDigitales, { ElegirFormato } from './pages/ActasDigitales.tsx'
 import EditorActa from './pages/EditorActa.tsx'
+import CorrectorOrtografico from './components/CorrectorOrtografico.tsx' // NOVEDAD:actas-corrector-ortografico
 import ActasDigitalesV1, { ElegirFormato as ElegirFormatoV1 } from './pages/v1/ActasDigitales.tsx'
 import EditorActaV1 from './pages/v1/EditorActa.tsx'
 import Evidencias from './pages/Evidencias.tsx'
@@ -237,14 +238,17 @@ export default function App() {
   const completos = novedadAprobada(content, 'actas-formatos-completos')
   const idActa = Number(ruta.split('/')[2])
   const local = sinSenalActas ? RUTA_LOCAL.exec(ruta)?.[1] : undefined // NOVEDAD:sin-senal-actas: un acta que solo está en este celular
+  // NOVEDAD:actas-corrector-ortografico: el hueco queda siempre, para que aprobarla no vuelva a montar el acta abierta
+  const corrector = novedadAprobada(content, 'actas-corrector-ortografico')
+  const conCorrector = (editor: ReactNode) => <>{corrector && <CorrectorOrtografico />}{editor}</>
   const paginaDe = (s: Seccion) =>
     digitales && s.ruta === '/actas'
       ? enPractica && completos && novedadAprobada(content, 'guia-acta-practica') // NOVEDAD:guia-acta-practica
-        ? <EditorActa key={ruta} id={0} practica={ruta.endsWith('/final') ? 'finalizada' : 'borrador'} />
+        ? conCorrector(<EditorActa key={ruta} id={0} practica={ruta.endsWith('/final') ? 'finalizada' : 'borrador'} />)
         : local && completos // NOVEDAD:sin-senal-actas
-        ? <EditorActa key={local} id={0} local={local} />
+        ? conCorrector(<EditorActa key={local} id={0} local={local} />)
         : idActa
-        ? completos ? <EditorActa key={idActa} id={idActa} /> : <EditorActaV1 key={idActa} id={idActa} />
+        ? conCorrector(completos ? <EditorActa key={idActa} id={idActa} /> : <EditorActaV1 key={idActa} id={idActa} />)
         : completos ? <ActasDigitales /> : <ActasDigitalesV1 />
       : digitales && s.ruta === '/nueva'
         ? completos ? <ElegirFormato /> : <ElegirFormatoV1 />

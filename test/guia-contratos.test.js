@@ -97,7 +97,7 @@ test('guía de Contratos: cada novedad sigue siendo nueva y condicionada, y todo
   const m = GUIA.find((x) => x.modulo === 'contratos')
   const usadas = new Set()
   for (const p of m.pasos) {
-    assert.ok(p.novedad && [...CONTRATOS, UNICA, ELEGIR, ADICIONES, FECHAS, PAGO_UNICO, RP2_VALOR, SALDOS, PAGOS, PDF_GUARDADO, RP2_NUM].includes(p.novedad), `${p.titulo}: sin novedad de contratos`)
+    assert.ok(p.novedad && [...CONTRATOS, UNICA, ELEGIR, ADICIONES, FECHAS, PAGO_UNICO, RP2_VALOR, SALDOS, PAGOS, PDF_GUARDADO, RP2_NUM, 'contratos-textos-recogidos'].includes(p.novedad), `${p.titulo}: sin novedad de contratos`)
     if (p.novedad === SALDOS || p.novedad === PAGOS) { // NOVEDAD:contratos-cronograma-saldos / contratos-pagos-marcados
       assert.ok(p.perm.includes('usuarios.admin'))
       for (const o of [p.objetivo, p.objetivoActa].flat().filter(Boolean)) assert.ok(existentes.has(o), `el data-guia «${o}» no existe en src`)
@@ -126,6 +126,12 @@ test('guía de Contratos: cada novedad sigue siendo nueva y condicionada, y todo
     if (p.novedad === ADICIONES) {
       assert.deepEqual(p.perm, ['usuarios.admin', 'contratos.adiciones'])
       for (const o of [p.objetivo, p.objetivoActa].flat().filter(Boolean)) assert.ok(existentes.has(o), `el data-guia «${o}» no existe en src`)
+      continue
+    }
+    if (p.novedad === 'contratos-textos-recogidos') { // NOVEDAD:contratos-textos-recogidos
+      assert.deepEqual(p.perm, ['usuarios.admin', 'contratos.ver', 'contratos.cargar', 'contratos.actas'])
+      assert.ok(p.llevaA === 'contrato' && existentes.has(p.objetivo))
+      assert.match(p.ejemplo.etiqueta, /ilustrativo/i)
       continue
     }
     if (p.novedad === ELEGIR) {

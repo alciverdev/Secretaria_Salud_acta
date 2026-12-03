@@ -23,4 +23,7 @@ copiar(nm('tesseract.js', 'dist', 'worker.min.js'), path.join(out, 'texto', 'wor
 for (const f of fs.readdirSync(nm('tesseract.js-core')).filter((f) => /^tesseract-core(-simd)?-lstm\.(wasm\.js|wasm|js)$/.test(f))) copiar(nm('tesseract.js-core', f), path.join(out, 'texto', f))
 copiar(path.join(root, 'modelos-extra', 'eng.traineddata.gz'), path.join(out, 'texto', 'eng.traineddata.gz'))
 
+// NOVEDAD:actas-corrector-ortografico — diccionario de español de Colombia; va fuera de public/modelos para que viaje dentro de la app (sin señal)
+for (const [de, a] of [['index.aff', 'es.aff'], ['index.dic', 'es.dic'], ['license', 'LICENCIA.txt']]) copiar(nm('dictionary-es-co', de), path.join(root, 'public', 'diccionario', a))
+
 console.log('Modelos copiados en public/modelos')

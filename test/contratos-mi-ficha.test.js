@@ -29,7 +29,7 @@ test('«Mi contrato» más claro: novedad aparte, en pantalla y servidor, sin qu
   assert.ok(n.pasos.length === 1 && n.corto.split(/\s+/).length <= 8)
   assert.ok(leer('server/src/routes/contratos.js').includes("c.userId === req.user.id && !puedeElegir(req.user, c) && (await novedadActiva('mi-contrato-mas-claro'))"))
   const ficha = leer('src/pages/contratos/Ficha.tsx')
-  assert.ok(ficha.includes("useNovedad('mi-contrato-mas-claro') && propia") && ficha.includes('!claro && vig?.diferencias.length') && ficha.includes('claro ? <TextoLargo'))
+  assert.ok(ficha.includes("useNovedad('mi-contrato-mas-claro') && propia") && ficha.includes('!claro && vig?.diferencias.length') && ficha.includes('recoger ? <TextoLargo'))
 })
 
 test('«Mi contrato»: la ficha propia no trae botones de gestión', () => {

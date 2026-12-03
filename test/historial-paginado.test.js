@@ -231,7 +231,7 @@ test('«guia-recorre-carpetas»: novedad nueva; sin ella los pasos son los de ho
   const ids = NOVEDADES.map((x) => x.id)
   assert.equal(ids.indexOf('guia-recorre-carpetas') + 1, ids.indexOf('guia-senala-lo-exacto'))
   const ev = GUIA.find((m) => m.modulo === 'evidencias')
-  const ctx = (nueva) => ({ aprobada: (id) => id !== 'guia-recorre-carpetas' || nueva, permitido: () => true, ruta: () => true })
+  const ctx = (nueva) => ({ aprobada: (id) => id !== 'evidencias-filtro-persona' && (id !== 'guia-recorre-carpetas' || nueva), permitido: () => true, ruta: () => true })
   const sin = pasosDeModulo(ev, ctx(false))
   const con = pasosDeModulo(ev, ctx(true))
   assert.deepEqual(sin.map((p) => p.titulo), ['Carpetas', 'Por año', 'Buscar', 'Fotos', 'Filtra por concepto'].filter((t) => sin.some((p) => p.titulo === t)))
