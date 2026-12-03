@@ -52,6 +52,7 @@ export default function CorrectorOrtografico({ todo = false }: { todo?: boolean 
   const [hayCampos, setHayCampos] = useState(false) // el aviso solo sale si en la pantalla se puede escribir
   const revisarYa = useRef<() => void>(() => {})
   const panel = useRef<HTMLElement | null>(null)
+  const barra = useRef<HTMLElement | null>(null) // NOVEDAD:corrector-toda-el-acta: en celular, en vez del panel
   const ahora = useRef<Hallada | undefined>(undefined)
   const pedido = useRef<Campo | null>(null) // campo recién tocado: se muestra su primer error
   const repasar = useRef<() => void>(() => {}) // como revisarYa, pero sin olvidar lo ya revisado
@@ -82,9 +83,10 @@ export default function CorrectorOrtografico({ todo = false }: { todo?: boolean 
   useEffect(() => {
     // con `todo`, lo que no se debe tapar es el cuadro donde está el cursor, aunque el error mostrado sea de otro
     const el = todo ? (revisable(document.activeElement) ? document.activeElement : null) : actual?.el
-    if (!actual || !el || !panel.current || !el.isConnected) return
-    const tapa = el.getBoundingClientRect().bottom + 8 - panel.current.getBoundingClientRect().top
-    const lado = el.getBoundingClientRect().right <= panel.current.getBoundingClientRect().left
+    const caja = [panel.current, barra.current].find((x) => x?.offsetHeight)
+    if (!actual || !el || !caja || !el.isConnected) return
+    const tapa = el.getBoundingClientRect().bottom + 8 - caja.getBoundingClientRect().top
+    const lado = el.getBoundingClientRect().right <= caja.getBoundingClientRect().left
     if (tapa > 0 && !lado) window.scrollBy({ top: Math.min(tapa, Math.max(0, el.getBoundingClientRect().top - 130)) })
   }, [actual, salto, todo])
 
@@ -207,7 +209,7 @@ export default function CorrectorOrtografico({ todo = false }: { todo?: boolean 
   return (
     <>
       {(hayCampos || fallo) && <p data-guia="acta-corrector" className="mb-3 rounded-lg bg-sky-50 p-3 text-sm text-sky-950">
-        {fallo ? 'El corrector de ortografía no se pudo cargar. Vuelve a abrir el acta.' : todo ? 'Corrector de ortografía activo: el panel «Revisión» muestra los errores de todo el acta.' : 'Corrector de ortografía: si una palabra queda mal escrita, sale abajo con su corrección.'}
+        {fallo ? 'El corrector de ortografía no se pudo cargar. Vuelve a abrir el acta.' : todo ? 'Corrector de ortografía activo: muestra los errores de todo el acta con sus sugerencias.' : 'Corrector de ortografía: si una palabra queda mal escrita, sale abajo con su corrección.'}
       </p>}
       <div aria-live="polite">
         {!todo && actual && (
@@ -227,13 +229,27 @@ export default function CorrectorOrtografico({ todo = false }: { todo?: boolean 
         )}
       </div>
       {/* NOVEDAD:corrector-toda-el-acta — panel «Revisión», siempre activo mientras haya donde escribir */}
-      {conPanel && (!abierto || !actual) && (
-        <button type="button" data-sin-corrector onPointerDown={quieto} onClick={() => { cerradoCon.current = 0; setAbierto(true) }} className={`fixed right-2 bottom-36 z-40 min-h-[44px] rounded-full border px-4 text-sm font-semibold shadow-lg sm:right-4 sm:bottom-24 ${lista.length ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-emerald-300 bg-emerald-50 text-emerald-950'} ${abierto ? 'xl:hidden' : ''}`}>
-          {lista.length ? `Ortografía: ${lista.length} por revisar` : 'Ortografía: sin errores ✓'}
+      {conPanel && !abierto && lista.length > 0 && (
+        <button type="button" data-sin-corrector onPointerDown={quieto} onClick={() => { cerradoCon.current = 0; setAbierto(true) }} aria-label={`Ortografía: ${lista.length} por revisar`} className="fixed right-2 bottom-36 z-40 min-h-[44px] min-w-[44px] rounded-full border border-amber-400 bg-amber-50 px-3 text-sm font-semibold text-amber-950 shadow-md sm:right-4 sm:bottom-24">
+          <span className="underline decoration-red-700 decoration-wavy">abc</span> {lista.length}
         </button>
       )}
+      {/* en celular y tableta: una sola línea, para no tapar el acta; sin errores no sale nada */}
+      {conPanel && abierto && actual && (
+        <section ref={barra} data-sin-corrector aria-label="Sugerencias de ortografía" className="fixed inset-x-2 bottom-36 z-40 flex items-center gap-1 rounded-xl border border-slate-300 bg-white p-1 text-sm text-slate-900 shadow-md sm:right-4 sm:bottom-24 sm:left-auto sm:w-[28rem] xl:hidden">
+          <button type="button" onPointerDown={quieto} onClick={() => ir(posicion)} aria-label={`Cambiar «${actual.x.palabra}» a mano`} className="min-h-[44px] min-w-[44px] max-w-[35%] truncate px-1 font-semibold underline decoration-red-700 decoration-wavy">{actual.x.palabra}</button>
+          <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+            {actual.x.sugerencias.map((s) => (
+              <button key={s} type="button" onPointerDown={quieto} onClick={() => corregir(actual, s)} aria-label={`Cambiar ${actual.x.palabra} por ${s}`} className="min-h-[44px] min-w-[44px] shrink-0 rounded-lg bg-sky-50 px-3 font-semibold text-sky-900">{s}</button>
+            ))}
+            {!actual.x.sugerencias.length && <span className="self-center text-xs text-slate-600">Toca la palabra para cambiarla</span>}
+          </div>
+          {lista.length > 1 && <button type="button" onPointerDown={quieto} onClick={() => ir(posicion + 1)} aria-label={`Siguiente error (${posicion + 1} de ${lista.length})`} className="min-h-[44px] min-w-[44px] shrink-0 px-1 text-xs text-slate-600">{posicion + 1}/{lista.length} ›</button>}
+          <button type="button" onPointerDown={quieto} onClick={cerrar} aria-label="Ocultar las sugerencias" className="min-h-[44px] min-w-[44px] shrink-0 text-lg text-slate-500">×</button>
+        </section>
+      )}
       {conPanel && abierto && (
-        <section ref={panel} data-sin-corrector aria-label="Corrector de ortografía" className={`fixed inset-x-2 bottom-36 z-40 max-h-[30vh] flex-col gap-2 overflow-y-auto rounded-2xl border border-slate-300 bg-white p-3 text-sm text-slate-900 shadow-lg sm:inset-x-auto sm:right-4 sm:bottom-24 sm:max-h-[45vh] sm:w-96 xl:top-4 xl:max-h-none xl:w-80 ${actual ? 'flex' : 'hidden xl:flex'}`}>
+        <section ref={panel} data-sin-corrector aria-label="Corrector de ortografía" className="fixed top-4 right-4 bottom-24 z-40 hidden w-80 flex-col gap-2 overflow-y-auto rounded-2xl border border-slate-300 bg-white p-3 text-sm text-slate-900 shadow-lg xl:flex">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-lg font-bold text-sky-900">Revisión · Ortografía</h3>
             <button type="button" onPointerDown={quieto} onClick={cerrar} aria-label="Cerrar la revisión" className="min-h-[44px] min-w-[44px] rounded-lg text-xl">×</button>
@@ -244,9 +260,9 @@ export default function CorrectorOrtografico({ todo = false }: { todo?: boolean 
               <button type="button" onPointerDown={quieto} onClick={() => ir(posicion)} aria-label={`Ver «${actual.x.palabra}» en el acta`} className="min-h-[44px] break-words rounded-lg border border-slate-300 p-2 text-left"><Frase h={actual} /></button>
               <p className="text-xs text-slate-600">Sugerencias</p>
               {actual.x.sugerencias.length ? (
-                <ul className="flex flex-wrap gap-2 xl:flex-col xl:gap-0 xl:divide-y xl:divide-slate-200 xl:rounded-lg xl:border xl:border-slate-300">
+                <ul className="flex flex-col divide-y divide-slate-200 rounded-lg border border-slate-300">
                   {actual.x.sugerencias.map((s) => (
-                    <li key={s}><button type="button" onPointerDown={quieto} onClick={() => corregir(actual, s)} aria-label={`Cambiar ${actual.x.palabra} por ${s}`} className="min-h-[44px] min-w-[44px] rounded-lg border border-sky-700 px-3 text-left font-semibold text-sky-900 xl:w-full xl:rounded-none xl:border-0 xl:hover:bg-sky-50">{s}</button></li>
+                    <li key={s}><button type="button" onPointerDown={quieto} onClick={() => corregir(actual, s)} aria-label={`Cambiar ${actual.x.palabra} por ${s}`} className="min-h-[44px] w-full px-3 text-left font-semibold text-sky-900 hover:bg-sky-50">{s}</button></li>
                   ))}
                 </ul>
               ) : <p>Sin sugerencias: cámbiala a mano.</p>}
