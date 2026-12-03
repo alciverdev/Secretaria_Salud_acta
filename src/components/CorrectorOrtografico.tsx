@@ -196,11 +196,12 @@ export default function CorrectorOrtografico({ todo = false }: { todo?: boolean 
     setAbierto(false)
   }
   const conPanel = todo && hayCampos && listo && !fallo
-  // en pantallas anchas el panel va a un lado y el acta se corre, para que no la tape
+  // NOVEDAD:corrector-toda-el-acta: según el tamaño de la pantalla (web o app). Grande (1000 px de ancho y 600 de alto): panel a un lado; si no, barra.
+  // en pantallas grandes el panel va a un lado y el acta se corre, para que no la tape
   useEffect(() => {
     if (!conPanel || !abierto) return
-    document.body.classList.add('xl:pr-[21rem]')
-    return () => document.body.classList.remove('xl:pr-[21rem]')
+    document.body.classList.add('[@media(min-width:1000px)_and_(min-height:600px)]:pr-[19rem]')
+    return () => document.body.classList.remove('[@media(min-width:1000px)_and_(min-height:600px)]:pr-[19rem]')
   }, [conPanel, abierto])
   // tocar un botón del corrector no le quita el cursor al campo (en el celular no se esconde el teclado)
   const quieto = (e: { preventDefault: () => void }) => e.preventDefault()
@@ -234,9 +235,9 @@ export default function CorrectorOrtografico({ todo = false }: { todo?: boolean 
           <span className="underline decoration-red-700 decoration-wavy">abc</span> {lista.length}
         </button>
       )}
-      {/* en celular y tableta: una sola línea, para no tapar el acta; sin errores no sale nada */}
+      {/* en pantallas pequeñas: una sola línea, para no tapar el acta; sin errores no sale nada */}
       {conPanel && abierto && actual && (
-        <section ref={barra} data-sin-corrector aria-label="Sugerencias de ortografía" className="fixed inset-x-2 bottom-36 z-40 flex items-center gap-1 rounded-xl border border-slate-300 bg-white p-1 text-sm text-slate-900 shadow-md sm:right-4 sm:bottom-24 sm:left-auto sm:w-[28rem] xl:hidden">
+        <section ref={barra} data-sin-corrector aria-label="Sugerencias de ortografía" className="fixed inset-x-2 bottom-36 z-40 flex items-center gap-1 rounded-xl border border-slate-300 bg-white p-1 text-sm text-slate-900 shadow-md sm:right-4 sm:bottom-24 sm:left-auto sm:w-[28rem] [@media(min-width:1000px)_and_(min-height:600px)]:hidden">
           <button type="button" onPointerDown={quieto} onClick={() => ir(posicion)} aria-label={`Cambiar «${actual.x.palabra}» a mano`} className="min-h-[44px] min-w-[44px] max-w-[35%] truncate px-1 font-semibold underline decoration-red-700 decoration-wavy">{actual.x.palabra}</button>
           <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
             {actual.x.sugerencias.map((s) => (
@@ -249,7 +250,7 @@ export default function CorrectorOrtografico({ todo = false }: { todo?: boolean 
         </section>
       )}
       {conPanel && abierto && (
-        <section ref={panel} data-sin-corrector aria-label="Corrector de ortografía" className="fixed top-4 right-4 bottom-24 z-40 hidden w-80 flex-col gap-2 overflow-y-auto rounded-2xl border border-slate-300 bg-white p-3 text-sm text-slate-900 shadow-lg xl:flex">
+        <section ref={panel} data-sin-corrector aria-label="Corrector de ortografía" className="fixed top-4 right-4 bottom-24 z-40 hidden w-72 flex-col gap-2 overflow-y-auto rounded-2xl border border-slate-300 bg-white p-3 text-sm text-slate-900 shadow-lg [@media(min-width:1000px)_and_(min-height:600px)]:flex">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-lg font-bold text-sky-900">Revisión · Ortografía</h3>
             <button type="button" onPointerDown={quieto} onClick={cerrar} aria-label="Cerrar la revisión" className="min-h-[44px] min-w-[44px] rounded-lg text-xl">×</button>
